@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🐸 Frog Reader
+# Frog Reader
 
 **A modern, offline e-book reader and reading tracker for Android.**
 
@@ -29,23 +29,23 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 
 ---
 
-## ✨ Why Frog Reader
+## Why Frog Reader
 
-**🎨 Modern Material 3 UI**<br />
+**Modern Material 3 UI**<br />
 Clean, cover-first library with chapter progress, **Light / Beige / Midnight** themes with optional Material You dynamic colors, and switchable **Floating** or **Classic** reader controls.
 
-**🦀 Native Rust Reading Engine**<br />
+**Native Rust Reading Engine**<br />
 Renders books directly (not a WebView wrapper) while respecting publisher CSS, illustrations, tables, poetry, and footnotes. Supports paged (*Slide, Stack, Page curl*) and scroll modes, per-book typography, and custom TTF/OTF fonts.
 
-**📚 Offline Reading Tracker**<br />
+**Offline Reading Tracker**<br />
 Daily reading goals, streaks, quotes, and highlights, alongside a [Reading Queue](docs/reading-queue.md) and [Reading Log](docs/reading-log.md) for both digital and paper books — with statuses (*Reading, Finished, Abandoned*), reading dates, reviews, ratings, and rereads.
 
-**🔒 Local-First & Easy Backups**<br />
+**Local-First & Easy Backups**<br />
 No accounts, ads, or telemetry. Export full backups (with book files) or lightweight data-only snapshots, or schedule automatic backups to any local or synced folder (e.g., Google Drive or Dropbox).
 
 ---
 
-## 📖 Supported Formats
+## Supported Formats
 
 | Format | Supported Variants |
 | :--- | :--- |
@@ -61,7 +61,7 @@ No accounts, ads, or telemetry. Export full backups (with book files) or lightwe
 
 ---
 
-## 🗺️ Roadmap
+## Roadmap
 
 - [ ] **Text-to-speech (TTS)** — built-in read-aloud functionality with optional on-device AI narration.
 - [ ] **Reading analytics** — detailed statistics and insights into reading habits.
@@ -73,7 +73,7 @@ No accounts, ads, or telemetry. Export full backups (with book files) or lightwe
 
 ---
 
-## 🛠️ Build from Source
+## Build from Source
 
 **Prerequisites:**
 * **JDK 21**
@@ -92,7 +92,7 @@ Engine internals, benchmarks, and release signing are documented in [rust/README
 
 ---
 
-## 💬 Feedback & License
+## Feedback & License
 
 > [!TIP]
 > Reporting a crash or broken layout? Go to <kbd>Settings</kbd> → <kbd>About</kbd> → <kbd>Copy diagnostic info</kbd> and attach it to your report (along with a sample file if possible).
