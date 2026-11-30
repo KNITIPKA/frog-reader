@@ -6,15 +6,16 @@
 
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
-[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat&logo=android&logoColor=white)](https://developer.android.com/)
-[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&style=flat)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat)](LICENSE)
-
+[![Download](https://img.shields.io/badge/Download-BETA%203-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-3)
+[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
+[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
 <br />
+[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![Rust](https://img.shields.io/badge/Rust-CE422B?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
-[![Download BETA 3 APK](https://img.shields.io/badge/Download%20BETA%203%20APK-2f7356?style=for-the-badge&logo=android&logoColor=white)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-3)
-
-[Changelog](CHANGELOG.md) · [Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Formats](#-supported-formats) · [Roadmap](#-roadmap) · [Build](#-build-from-source) · [Issues](https://github.com/KNITIPKA/frog-reader/issues)
+[Changelog](CHANGELOG.md) · [All Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Report a Bug](https://github.com/KNITIPKA/frog-reader/issues)
 
 </div>
 
