@@ -1,38 +1,34 @@
 <div align="center">
 
-# 🐸 FrogReader
+# 🐸 Frog Reader
 
 **A modern, offline e-book reader and reading tracker for Android.**
 
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
-[![Release](https://img.shields.io/badge/Release-BETA%203-2f7356?style=for-the-badge&logo=android&logoColor=white)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-3)
-[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
-[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat&logo=android&logoColor=white)](https://developer.android.com/)
+[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&style=flat)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat)](LICENSE)
 
 <br />
 
-[![Download BETA 3](https://img.shields.io/badge/⬇%20Download%20BETA%203%20%28Android%209.0%2B%29-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-3)
+[![Download BETA 3 APK](https://img.shields.io/badge/Download%20BETA%203%20APK-2f7356?style=for-the-badge&logo=android&logoColor=white)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-3)
 
-[Changelog](CHANGELOG.md) · [All Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Formats](#-supported-formats) · [Roadmap](#-roadmap) · [Build](#-build-from-source) · [Report a Bug](https://github.com/KNITIPKA/frog-reader/issues)
+[Changelog](CHANGELOG.md) · [Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Formats](#-supported-formats) · [Roadmap](#-roadmap) · [Build](#-build-from-source) · [Issues](https://github.com/KNITIPKA/frog-reader/issues)
 
 </div>
 
-> [!WARNING]
-> **Beta software:** FrogReader is not on Google Play yet, and bugs remain. Export a backup before upgrading.
-
 <p align="center">
-  <img src="assets/banners/frogreader-light.webp" alt="FrogReader — Light & Beige Themes" width="100%" />
+  <img src="assets/banners/frogreader-light.webp" alt="Frog Reader — Light & Beige Themes" width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/banners/frogreader-dark.webp" alt="FrogReader — Midnight & Dark Themes" width="100%" />
+  <img src="assets/banners/frogreader-dark.webp" alt="Frog Reader — Midnight & Dark Themes" width="100%" />
 </p>
 
 ---
 
-## ✨ Why FrogReader
+## ✨ Why Frog Reader
 
 **🎨 Modern Material 3 UI**<br />
 Clean, cover-first library with chapter progress, **Light / Beige / Midnight** themes with optional Material You dynamic colors, and switchable **Floating** or **Classic** reader controls.
