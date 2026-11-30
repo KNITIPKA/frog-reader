@@ -19,11 +19,9 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 
 </div>
 
-> [!WARNING]
-> **Beta software:** FrogReader is not on Google Play yet, and bugs remain. Export a backup before upgrading.
-
 <p align="center">
-  <img src="assets/banners/frogreader-light.webp" alt="FrogReader — Light & Beige Themes" width="100%" />
+  <img src="assets/banners/frogreader-light.webp" alt="
+ width="100%" />
   <br />
   <sub><i>Light &amp; Beige themes</i></sub>
 </p>
@@ -31,8 +29,7 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 <p align="center">
   <img src="assets/banners/frogreader-dark.webp" alt="FrogReader — Midnight & Dark Themes" width="100%" />
   <br />
-  <sub><i>Midnight &amp; Dark themes</i></sub>
-</p>
+  <
 
 ---
 
