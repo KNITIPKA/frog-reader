@@ -32,16 +32,26 @@ Built natively with **Kotlin, Jetpack Compose, Material 3**, and a custom **Rust
 
 ## Formats
 
-**Supported:** EPUB 2/3 · FB2 / FB2 ZIP · MOBI / KF8 / AZW3 / PalmDoc · PDF · Markdown · TXT  
-**Not supported:** DRM-protected books, KFX, and fixed-layout EPUB/KF8.
+Format| Supported variants
+EPUB| EPUB 2, EPUB 3
+FictionBook| FB2, FB2 ZIP
+Kindle & Mobipocket| MOBI, KF8, AZW3, PalmDoc
+PDF| PDF documents
+Markdown| MD
+Plain text| TXT
 
-Technical details: [PDF support](docs/pdf-support.md) · [EPUB rendering audit](docs/epub-standard-ebooks-audit.md)
+Limitations: DRM-protected books, Amazon KFX, and fixed-layout EPUB/KF8 are currently unsupported.
 
-## Coming next
 
-- **TTS & optional on-device AI narration**
-- **Detailed reading statistics, achievements, and profile-wide search**
-- **True-black OLED theme**
+## Roadmap
+
+- Text-to-speech (TTS) — built-in read-aloud functionality with optional on-device AI narration.
+- Reading analytics — detailed statistics and insights into reading habits.
+- Achievements — reading milestones and unlockable achievements.
+- OLED theme — a true-black theme for OLED and AMOLED displays.
+- RTL support — full right-to-left text rendering, layout, and navigation for languages such as Arabic and Hebrew.
+- Localization — multilingual interface with translations beyond English.
+- F-Droid release — distribution through the F-Droid repository.
 
 ## Build from source
 
