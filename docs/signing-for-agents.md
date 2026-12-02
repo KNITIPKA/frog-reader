@@ -1,0 +1,62 @@
+# FrogReader — Release Signing Guide for AI Agents
+
+## 1. Where the Release Key Lives (Local Machine — Outside Git)
+
+- **Keystore**: `~/.frogreader-signing/frogreader-release.p12` (PKCS12, RSA-4096, alias `frogreader-release`, `CN=KNITIPKA, O=KNITIPKA`, valid until `2054-04-14`)
+- **Credentials file**: `~/.frogreader-signing/signing.properties` (`chmod 600`)
+  - Keys: `FROGREADER_KEYSTORE_PATH`, `FROGREADER_KEYSTORE_PASSWORD`, `FROGREADER_KEY_ALIAS`, `FROGREADER_KEY_PASSWORD`
+- **Expected public certificate SHA-256**:
+  - Colon-separated: `27:FA:5C:18:99:1F:E9:53:AC:25:BE:BD:7A:64:61:99:4A:90:42:AA:BA:93:E8:95:6A:AC:99:DA:6B:B9:A7:70`
+  - Lowercase without colons: `27fa5c18991fe953ac25bebd7a6461994a9042aaba93e8956aac99da6bb9a770`
+
+## 2. How to Build Signed Release Artifacts
+
+Use APK for GitHub / direct install and AAB for Google Play.
+
+- **macOS `JAVA_HOME`**: `"/Applications/Android Studio.app/Contents/jbr/Contents/Home"`
+- **Signed APK + AAB**:
+  ```sh
+  JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    ./gradlew :app:assembleRelease :app:bundleRelease \
+    -PsigningProperties="$HOME/.frogreader-signing/signing.properties"
+  ```
+- **Outputs**:
+  - `app/build/outputs/apk/release/app-release.apk`
+  - `app/build/outputs/bundle/release/app-release.aab`
+- **Alternative credential sources** supported by `app/build.gradle.kts`:
+  - Environment variables (`FROGREADER_KEYSTORE_PATH`, `FROGREADER_KEYSTORE_PASSWORD`, `FROGREADER_KEY_ALIAS`, `FROGREADER_KEY_PASSWORD`)
+  - A gitignored `signing.properties` at the repository root
+- **Unsigned F-Droid / CI release build**:
+  - Run `./gradlew :app:assembleRelease` with **no** signing properties or environment variables (`signingConfig = null`; `dependenciesInfo` is disabled in `app/build.gradle.kts`).
+
+## 3. Mandatory Post-Build Verification Commands
+
+Run these checks on every release APK before installing or uploading:
+
+1. **Verify 16 KB page alignment (`zipalign`)**:
+   ```sh
+   zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk
+   ```
+2. **Verify signature & public certificate SHA-256 (`apksigner`)**:
+   ```sh
+   apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+   ```
+   Confirm **V2 verified** AND that the certificate SHA-256 matches `27fa5c18991fe953ac25bebd7a6461994a9042aaba93e8956aac99da6bb9a770`.
+3. **Verify manifest & metadata (`aapt2`)**:
+   ```sh
+   aapt2 dump badging app/build/outputs/apk/release/app-release.apk
+   ```
+   Confirm `package: name='knitipka.frogreader'`, `application-label:'Frog Reader'`, non-debuggable, and the expected `versionCode` / `versionName`.
+4. **Generate checksums for GitHub Releases**:
+   ```sh
+   shasum -a 256 FrogReader-<VERSION>.apk > SHA256SUMS.txt
+   ```
+
+## 4. Hard Rules for AI Agents (NEVER Violate)
+
+- **NEVER** commit `*.p12`, `*.jks`, `*.keystore`, or `signing.properties` to Git.
+- **NEVER** print, log, or echo keystore passwords into chat, commit messages, logs, or docs.
+- **NEVER** overwrite or regenerate `~/.frogreader-signing/frogreader-release.p12` (changing the key breaks in-place updates for all installed users).
+- **NEVER** sign a release APK/AAB with `debug.keystore` or reintroduce any debug-signing fallback.
+- **ALWAYS** monotonically bump `code` in `version.properties` for each new release and verify with `apksigner` before installing or uploading.
+- **ALWAYS** remind the developer to keep an offline backup of `~/.frogreader-signing/`.

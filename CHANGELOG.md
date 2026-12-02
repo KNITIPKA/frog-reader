@@ -1,5 +1,40 @@
 # Changelog
 
+## BETA 4 — 2026-12-02
+
+Fourth beta release, introducing built-in GitHub updates, storage and cover optimization tools, Baseline Profile startup speedups, faster lazy EPUB/PDF loading, docked non-floating PDF bars, redesigned bottom navigation, Book Info/Edit, and Reading Log screens, and per-shelf sorting/filtering. The Android release label is **BETA 4**, version code **8**, requiring Android 9.0+ (`minSdk 28`). Moving from **BETA 3** to **BETA 4** works seamlessly in place via the permanent RSA-4096 signing certificate and Room 3 schema migration **`MIGRATION_2_3`** (version 3, adding per-shelf sort mode persistence and migrating legacy PDF Glass toolbar preferences to Solid).
+
+### In-app GitHub updates
+
+- Added the `githubRelease` build type (`GITHUB_UPDATES = true`) supporting automatic launch checks and manual checks in **Settings → Updates**.
+- Added an expressive update screen with a version-transition summary card, categorized multi-release changelog timeline (`UpdateChangelogParser`), Material 3 Expressive wavy progress indicators, and Unknown Sources permission guidance.
+- Added strict SHA-256 asset verification alongside permanent RSA-4096 production certificate checks (`UPDATE_PACKAGE`, `FLAG_DEBUGGABLE == 0`), foreground download service notifications, non-intrusive Library/Settings banners and Reader overlay pills, and `MY_PACKAGE_REPLACED` installer cleanup.
+- Preserved F-Droid and Play `release` purity (`GITHUB_UPDATES = false` with zero update permissions, services, or receivers in the merged `release` manifest).
+
+### Storage management
+
+- Added **Settings → Storage** (`StorageRepository`, `BookCoverOptimizer`, `StorageViewModel`) showing a categorized breakdown across books, covers, custom fonts, reader caches, and database files.
+- Added one-tap reader cache clearing and in-place oversized cover optimization with live progress feedback.
+
+### Performance & startup
+
+- Added Baseline and Startup Profiles (`baseline-prof.txt`, `startup-prof.txt`) plus deferred library/startup work for faster cold app startup.
+- Added lazy EPUB archive image loading (`EpubArchiveImageRef`, `EpubImageFetcher`) alongside Rust ZIP/FRB improvements so image-heavy chapters load faster with lower memory pressure.
+- Improved PDF opening and scrolling responsiveness via `PdfSandboxWarmup` and `PdfPageBitmapCache`.
+
+### Reader & PDF UX/UI
+
+- Redesigned PDF reader chrome into full-bleed docked **Solid** and **Clear** bars that extend seamlessly behind system bars for always-readable status indicators; removed floating PDF pill chrome and retired the **Glass** mode (automatically migrating existing Glass settings to Solid).
+- Added an optional **Reader debug performance overlay** in Settings displaying live engine loading stages and speed timings.
+- Added smooth **Classic ↔ Floating** reader bar morph animations, smoother responsive bottom progress bar scrubbing (including Scroll-mode offset alignment), and restored the **Pages left in chapter** indicator.
+- Fixed Scroll-mode completion page trapping so readers can freely scroll back up from the completion page, fixed visual chapter transitions across all supported formats, and auto-selected the previous search query when reopening in-book search.
+
+### Library, Profile & navigation
+
+- Redesigned the app bottom navigation dock across Library, Profile, and the Add FAB.
+- Completely redesigned **Reading Log** cards, filter chips, date pickers, rating editor, and entry/details views, as well as the **Book Info** and **Edit Metadata** screens.
+- Added per-shelf sorting and filtering options (`MIGRATION_2_3`), **Scan folder** import directly into a new or existing shelf, removed placeholder test achievements from **Profile Search**, and fixed **Reading Queue** book editor keyboard flickering/dismissing when switching fields.
+
 ## BETA 3 — 2026-11-26
 
 Third beta release, introducing unified Room 3 + SQLite FTS5 storage, native PDF reading, and the native Rust reading engine (`frogreader-core`). The Android release label is **BETA 3**, version code **7**, requiring Android 9.0+ (`minSdk 28`). Moving from BETA 2 or earlier to BETA 3 requires a clean reinstall due to both the new permanent RSA-4096 signing certificate and the switch from pre-SQLite storage/backups to Room 3 + SQLite backup format v4; pre-SQLite BETA 2 (format v2) backups cannot be restored directly—re-import your original ebook/PDF files. From BETA 3 onward, both in-place updates and format v4 SQLite backup restores work seamlessly.
