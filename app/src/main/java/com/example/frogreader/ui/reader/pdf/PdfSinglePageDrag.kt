@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.example.frogreader.ui.reader.pdf
 
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,23 +20,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** Observe a fitted page's horizontal drag without cancelling the native multi-touch stream. */
 @Composable
 internal fun Modifier.pdfSinglePageDrag(
     pager: PagerState,
     enabled: Boolean,
-    canShowPage: (Int) -> Boolean,
-    onGrab: () -> Unit,
+    canScrollVertically: Boolean,
+    onGrab: () -> Int?,
     onDragging: (Boolean) -> Unit,
     onRelease: (Int, Float) -> Unit,
 ): Modifier {
     val canDrag by rememberUpdatedState(enabled)
-    val pageReady by rememberUpdatedState(canShowPage)
+    val verticalScrollAvailable by rememberUpdatedState(canScrollVertically)
     val grabbed by rememberUpdatedState(onGrab)
     val draggingChanged by rememberUpdatedState(onDragging)
     val released by rememberUpdatedState(onRelease)
-    val flingVelocity = with(LocalDensity.current) { 500.dp.toPx() }
+    val flingVelocity = with(LocalDensity.current) { 240.dp.toPx() }
     val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
     return pointerInput(pager, flingVelocity, longPressTimeout) {
         var dragging = false
@@ -43,14 +48,19 @@ internal fun Modifier.pdfSinglePageDrag(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (!canDrag) return@awaitEachGesture
                 val interrupted = pager.isScrollInProgress
-                grabbed() // Cancel settling immediately, keeping the exact on-screen offset.
+                val interruptedTarget = grabbed() // Cancel settling immediately, keeping the exact on-screen offset.
                 startPage = pager.currentPage
-                var intendedOffset = pager.currentPageOffsetFraction
+                val initialOffset = pager.currentPageOffsetFraction
+                var intendedOffset = initialOffset
                 val start = down.position
                 val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, start) }
                 var previousX = start.x
                 var cancelled = false
                 var handedToPinch = false
+                val slop = viewConfiguration.touchSlop
+                val lastPage = (pager.pageCount - 1).coerceAtLeast(0)
+                val minOffset = if (startPage <= 0) 0f else -1f
+                val maxOffset = if (startPage >= lastPage) 0f else 1f
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id }
@@ -69,44 +79,59 @@ internal fun Modifier.pdfSinglePageDrag(
                         cancelled = true
                         break
                     }
-                    velocity.addPosition(change.uptimeMillis, change.position)
+                    // Record historical high-rate samples and only pressed movement points so a
+                    // stationary ACTION_UP pause never drags release velocity down toward zero.
+                    for (sample in change.historical) {
+                        velocity.addPosition(sample.uptimeMillis, sample.position)
+                    }
+                    if (change.pressed) {
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                    }
                     val dx = change.position.x - start.x
                     val dy = change.position.y - start.y
                     if (!dragging) {
-                        if (!change.pressed || change.uptimeMillis - down.uptimeMillis >= longPressTimeout ||
-                            abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) break
-                        if (abs(dx) <= viewConfiguration.touchSlop || abs(dx) <= abs(dy) * 1.5f) continue
+                        if (!change.pressed || change.uptimeMillis - down.uptimeMillis >= longPressTimeout) break
+                        if (verticalScrollAvailable) {
+                            if (abs(dy) > slop && abs(dy) > abs(dx) * 1.25f) break
+                            if (abs(dx) <= slop || abs(dx) <= abs(dy) * 1.05f) continue
+                        } else {
+                            // Fitted sheets have no vertical scroll to protect; allow natural
+                            // one-handed thumb arcs while still ignoring steep vertical drags.
+                            if (abs(dy) > slop * 2f && abs(dy) > abs(dx) * 2f) break
+                            if (abs(dx) <= slop * 0.75f || abs(dx) < abs(dy) * 0.85f) continue
+                        }
                         dragging = true
                         draggingChanged(true)
-                        // The fitted page cannot pan horizontally. Observe the same complete
-                        // stream as AndroidView so a later second finger can still start zooming.
-                        previousX = start.x + viewConfiguration.touchSlop * if (dx > 0f) 1f else -1f
+                        // Start dragging smoothly from the slop boundary without an initial jump.
+                        val anchorSlop = if (verticalScrollAvailable) slop else slop * 0.75f
+                        previousX = start.x + anchorSlop * if (dx > 0f) 1f else -1f
                     }
                     val pageSize = pager.layoutInfo.pageSize.toFloat()
                     if (pageSize > 0f) {
                         val position = pager.currentPage + pager.currentPageOffsetFraction - startPage
                         val requested = -(change.position.x - previousX)
-                        intendedOffset = (intendedOffset + requested / pageSize).coerceIn(-1f, 1f)
-                        val neighbour = startPage + when {
-                            intendedOffset > 0f -> 1
-                            intendedOffset < 0f -> -1
-                            else -> 0
-                        }
-                        // A slow renderer must not expose an empty incoming sheet. Keep the
-                        // gesture's intended distance so release can complete once it is ready.
-                        val shownOffset = if (pageReady(neighbour)) intendedOffset else 0f
-                        pager.dispatchRawDelta((shownOffset - position) * pageSize)
+                        intendedOffset = (intendedOffset + requested / pageSize).coerceIn(minOffset, maxOffset)
+                        pager.dispatchRawDelta((intendedOffset - position) * pageSize)
                     }
                     previousX = change.position.x
                     if (!change.pressed) break
                 }
                 if (dragging) {
-                    val targetDelta = if (cancelled) 0 else pdfDragTarget(intendedOffset, velocity.calculateVelocity().x, flingVelocity)
+                    val releaseVelocityX = if (cancelled) 0f else velocity.calculateVelocity().x
+                    val targetPage = if (cancelled) startPage else pdfDragReleaseTarget(
+                        startPage = startPage,
+                        initialOffset = initialOffset,
+                        intendedOffset = intendedOffset,
+                        velocityX = releaseVelocityX,
+                        minimumVelocity = flingVelocity,
+                        settlingTarget = interruptedTarget,
+                        pageCount = pager.pageCount,
+                    )
                     dragging = false
                     draggingChanged(false)
-                    released(startPage + targetDelta, if (cancelled) 0f else velocity.calculateVelocity().x)
+                    released(targetPage, releaseVelocityX)
                 } else if (interrupted && !handedToPinch) {
-                    released(startPage, 0f)
+                    released(interruptedTarget ?: startPage, 0f)
                 }
             }
         } finally {
@@ -131,7 +156,56 @@ internal fun pdfDragTarget(pageOffset: Float, velocityX: Float, minimumVelocity:
     else -> 0
 }
 
-/** Short, velocity-aware settling; a new press cancels the owning job without snapping. */
+/**
+ * Resolves the target page on drag release, including rapid consecutive flicks that interrupt an
+ * in-flight settle animation so fast paging never swallows the next flick.
+ */
+internal fun pdfDragReleaseTarget(
+    startPage: Int,
+    initialOffset: Float,
+    intendedOffset: Float,
+    velocityX: Float,
+    minimumVelocity: Float,
+    settlingTarget: Int?,
+    pageCount: Int,
+): Int {
+    if (pageCount <= 1) return 0
+    val lastPage = pageCount - 1
+    if (!initialOffset.isFinite() || !intendedOffset.isFinite() || !velocityX.isFinite()) {
+        return startPage.coerceIn(0, lastPage)
+    }
+    if (settlingTarget == null && abs(initialOffset) < 0.01f) {
+        return (startPage + pdfDragTarget(intendedOffset, velocityX, minimumVelocity)).coerceIn(0, lastPage)
+    }
+    val dragDelta = intendedOffset - initialOffset
+    val currentPos = startPage + intendedOffset
+    val initialPos = startPage + initialOffset
+    val hasFlick = abs(velocityX) >= minimumVelocity && abs(dragDelta) > 0.01f && dragDelta * (-velocityX) > 0f
+    val target = when {
+        hasFlick && velocityX < 0f -> {
+            if (settlingTarget != null && settlingTarget > initialPos + 0.01f) settlingTarget + 1
+            else floor(currentPos.toDouble()).toInt() + 1
+        }
+        hasFlick && velocityX > 0f -> {
+            if (settlingTarget != null && settlingTarget < initialPos - 0.01f) settlingTarget - 1
+            else ceil(currentPos.toDouble()).toInt() - 1
+        }
+        else -> {
+            val reversedFlick = abs(velocityX) >= minimumVelocity && dragDelta * (-velocityX) < 0f
+            if (reversedFlick) startPage
+            else when {
+                intendedOffset >= 0.25f && dragDelta >= 0f -> startPage + 1
+                intendedOffset <= -0.25f && dragDelta <= 0f -> startPage - 1
+                intendedOffset >= 0.5f -> startPage + 1
+                intendedOffset <= -0.5f -> startPage - 1
+                else -> startPage
+            }
+        }
+    }
+    return target.coerceIn(0, lastPage)
+}
+
+/** Crisp critically-damped spring settle carrying finger velocity directly without overshoot. */
 internal suspend fun settlePdfPage(pager: PagerState, target: Int, fingerVelocity: Float) {
     val pageSize = pager.layoutInfo.pageSize.toFloat()
     if (pageSize <= 0f) { pager.scrollToPage(target); return }
@@ -142,24 +216,24 @@ internal suspend fun settlePdfPage(pager: PagerState, target: Int, fingerVelocit
     }
     val distance = pages * pageSize
     if (abs(distance) < 0.5f) { pager.scrollToPage(target); return }
-    val forwardVelocity = (-fingerVelocity * if (distance > 0f) 1f else -1f).coerceAtLeast(0f)
-    val baseDuration = (60f + abs(pages) * 140f).coerceIn(60f, 200f)
-    val duration = if (forwardVelocity > 0f) {
-        minOf(baseDuration, 1800f * abs(distance) / forwardVelocity).coerceAtLeast(60f)
-    } else baseDuration
-    // Cubic Hermite interpolation carries the release velocity into a zero-velocity endpoint.
-    // A stationary release gets a prompt ease-out, rather than restarting a slow ease-in.
-    val tangent = if (forwardVelocity > 0f) {
-        (forwardVelocity * duration / (1000f * abs(distance))).coerceIn(0f, 3f)
-    } else 1.5f
+    // Convert finger pixel velocity (right = +) into pager scroll velocity (forward/next = +).
+    val scrollVelocity = if (fingerVelocity.isFinite()) (-fingerVelocity).coerceIn(-6_000f, 6_000f) else 0f
+    // Only carry initial velocity that moves toward the target; opposing velocity starts clean.
+    val initialVelocity = if (scrollVelocity * distance > 0f) scrollVelocity else 0f
     pager.scroll {
         var previous = 0f
-        animate(0f, 1f, animationSpec = tween(duration.toInt(), easing = LinearEasing)) { t, _ ->
-            val t2 = t * t
-            val t3 = t2 * t
-            val position = distance * (-2f * t3 + 3f * t2 + (t3 - 2f * t2 + t) * tangent)
-            scrollBy(position - previous)
-            previous = position
+        animate(
+            initialValue = 0f,
+            targetValue = distance,
+            initialVelocity = initialVelocity,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 750f,
+                visibilityThreshold = 0.5f,
+            ),
+        ) { value, _ ->
+            scrollBy(value - previous)
+            previous = value
         }
     }
     pager.scrollToPage(target)

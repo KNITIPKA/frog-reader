@@ -202,6 +202,14 @@ internal class Page(
         bitmapFetcher?.preparePreview(size)
     }
 
+    fun canSkipPreview(zoom: Float): Boolean {
+        val fetcher = bitmapFetcher
+        if (fetcher != null) return fetcher.canSkipPreview(zoom)
+        if (!zoom.isFinite() || zoom <= 0f) return false
+        val resolution = TileResolutionPolicy.resolve(zoom, null)
+        return !BitmapFetcher.needsTiling(pageSize, maxBitmapSizePx, resolution)
+    }
+
     fun hasContent(): Boolean = bitmapFetcher?.hasContent() == true
 
     fun retainPreviewOnly() { bitmapFetcher?.retainPreviewOnly() }

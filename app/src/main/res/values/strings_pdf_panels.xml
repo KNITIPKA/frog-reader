@@ -17,7 +17,6 @@
     <string name="pdf_outline_retry">Retry</string>
     <string name="pdf_outline_truncated">Only part of this PDF’s table of contents is shown.</string>
     <string name="pdf_outline_untitled">Untitled section</string>
-    <string name="pdf_outline_current_page">Current section · Page %1$d</string>
     <string name="pdf_panel_chapters">Chapters</string>
     <string name="pdf_panel_saved">Saved</string>
     <string name="pdf_panel_search">Search</string>
@@ -29,6 +28,7 @@
     <string name="pdf_search_mode_text">Text</string>
     <string name="pdf_search_mode_page">Page</string>
     <string name="pdf_search_placeholder">Search in PDF…</string>
+    <string name="pdf_search_clear">Clear search query</string>
     <string name="pdf_search_close">Close search</string>
     <string name="pdf_bookmark_page">Bookmark this page</string>
     <string name="pdf_bookmark_page_remove">Remove page bookmark</string>
@@ -38,11 +38,8 @@
     <string name="pdf_toolbar_appearance">Toolbar appearance</string>
     <string name="pdf_show_top_bar">Show top bar</string>
     <string name="pdf_toolbar_solid">Solid</string>
-    <string name="pdf_toolbar_glass">Glass</string>
     <string name="pdf_toolbar_clear">Clear</string>
     <string name="pdf_toolbar_solid_hint">Opaque panels for maximum readability.</string>
-    <string name="pdf_toolbar_glass_hint">Translucent glass with a soft blur that keeps the page visible.</string>
-    <string name="pdf_toolbar_glass_fallback_hint">Translucent glass tint without blur on this device.</string>
     <string name="pdf_toolbar_clear_hint">Keeps page details sharp and controls easy to read.</string>
     <string name="pdf_mode_scroll">Scroll</string>
     <string name="pdf_mode_pages">Pages</string>

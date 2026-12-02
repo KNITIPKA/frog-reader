@@ -31,6 +31,7 @@ import androidx.pdf.util.ExceptionUtils.isHandledRemoteException
 import androidx.pdf.util.PAGE_INFO_REQUEST_NAME
 import androidx.pdf.util.compatContentEquals
 import androidx.pdf.view.PdfFormFillingState
+import androidx.pdf.view.PdfSharedCacheDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +65,8 @@ internal class PageLayoutManager(
         PdfFormFillingState(pdfDocument.pageCount),
     private val errorFlow: MutableSharedFlow<Throwable>,
     internal var isFormFillingEnabled: () -> Boolean = { false },
+    initialPage: Int = 0,
+    internal var onPageShiftedAboveViewport: ((Float) -> Unit)? = null,
 ) {
     /** The 0-indexed maximum page number whose dimensions are known to this model */
     val reach
@@ -112,6 +115,19 @@ internal class PageLayoutManager(
     /** The 0-indexed maximum page whose dimensions have been requested */
     private var requestedReach: Int = paginationModel.reach
 
+    /** Tracks pages whose exact dimensions have been loaded (versus approximated gap pages). */
+    private val exactLoaded = BooleanArray(pdfDocument.pageCount)
+
+    /** Pages seeded synchronously from [PdfSharedCacheDocument] before collector startup. */
+    private val seededPages = mutableListOf<PdfDocument.PageInfo>()
+
+    private val loaderLock = Any()
+    private val urgentQueue = ArrayDeque<Int>()
+    private val urgentSet = HashSet<Int>()
+    private var bgTargetReach: Int = paginationModel.reach
+    private var bgCursor: Int = 0
+    private var dimensionLoaderJob: Job? = null
+
     /** The maximum width of the PDF content. */
     val maxContentWidth: Float
         get() = layoutStrategy.maxWidth
@@ -120,19 +136,13 @@ internal class PageLayoutManager(
     val contentHeight: Float
         get() = layoutStrategy.totalHeight
 
-    /**
-     * The current [Job] that is handling dimensions loading work
-     *
-     * In order to ensure dimensions are loaded sequentially, this [Job] is always [Job.join]ed at
-     * the beginning of any coroutine to load new dimensions
-     */
-    private var currentDimensionsJob: Job? = null
-
     init {
+        val safeInitial = initialPage.coerceIn(0, (pdfDocument.pageCount - 1).coerceAtLeast(0))
         // If we received a PaginationModel that already has some dimensions, emit those to the View
         // This is the restored instanceState case
         if (paginationModel.reach >= 0) {
             for (i in 0..paginationModel.reach) {
+                exactLoaded[i] = true
                 _pageInfos.tryEmit(
                     PdfDocument.PageInfo(
                         pageNum = i,
@@ -143,9 +153,50 @@ internal class PageLayoutManager(
                     )
                 )
             }
+            increaseReach(DEFAULT_PREFETCH_RADIUS)
+        } else {
+            val sharedCache = pdfDocument as? PdfSharedCacheDocument
+            val canUseDimensionCache =
+                sharedCache != null &&
+                    !(isFormFillingEnabled() && pdfDocument.formType != PdfDocument.PDF_FORM_TYPE_NONE)
+            if (canUseDimensionCache) {
+                for (i in 0 until pdfDocument.pageCount) {
+                    val cached = sharedCache.cachedPageInfo(i) ?: continue
+                    val size = Point(cached.width, cached.height)
+                    paginationModel.addPage(i, size)
+                    layoutStrategy.setPagePositions(i, size)
+                    pdfFormFillingState.addPageFormWidgetInfos(i, cached.formWidgetInfos)
+                    exactLoaded[i] = true
+                    seededPages += cached
+                }
+                requestedReach = paginationModel.reach
+                bgTargetReach = paginationModel.reach
+            }
+            if (safeInitial > 0 && layoutStrategy is SinglePageLayoutStrategy) {
+                enqueueUrgentPages(
+                    listOf(
+                        safeInitial,
+                        safeInitial - 1,
+                        safeInitial + 1,
+                        safeInitial - 2,
+                        safeInitial + 2,
+                    )
+                )
+            } else {
+                increaseReach(DEFAULT_PREFETCH_RADIUS)
+            }
         }
+    }
 
-        increaseReach(DEFAULT_PREFETCH_RADIUS)
+    internal fun consumeSeededPages(): List<PdfDocument.PageInfo> {
+        if (seededPages.isEmpty()) return emptyList()
+        val copy = seededPages.toList()
+        seededPages.clear()
+        return copy
+    }
+
+    internal fun isPageLoaded(pageNum: Int): Boolean = synchronized(loaderLock) {
+        pageNum in exactLoaded.indices && exactLoaded[pageNum]
     }
 
     /** Updates the layout strategy with a new configuration. */
@@ -306,11 +357,39 @@ internal class PageLayoutManager(
      * dimensions for
      */
     fun increaseReach(untilPage: Int) {
-        if (untilPage < requestedReach) return
-
-        for (i in requestedReach + 1..minOf(untilPage, paginationModel.numPages - 1)) {
-            loadPageDimensions(i)
+        val target = minOf(untilPage, paginationModel.numPages - 1)
+        if (target < 0) return
+        synchronized(loaderLock) {
+            if (target > bgTargetReach) {
+                bgTargetReach = target
+                requestedReach = maxOf(requestedReach, target)
+            }
         }
+        ensureDimensionLoaderRunning()
+    }
+
+    /** Loads [pageNum] (and its immediate neighbours) ahead of sequential background layout. */
+    fun requestPageUrgently(pageNum: Int) {
+        if (layoutStrategy !is SinglePageLayoutStrategy) {
+            increaseReach(pageNum)
+            return
+        }
+        enqueueUrgentPages(listOf(pageNum, pageNum - 1, pageNum + 1))
+    }
+
+    private fun enqueueUrgentPages(pages: List<Int>) {
+        var added = false
+        synchronized(loaderLock) {
+            for (page in pages) {
+                if (page !in 0 until paginationModel.numPages) continue
+                if (exactLoaded[page]) continue
+                if (urgentSet.add(page)) {
+                    urgentQueue.addLast(page)
+                    added = true
+                }
+            }
+        }
+        if (added) ensureDimensionLoaderRunning()
     }
 
     /**
@@ -326,14 +405,22 @@ internal class PageLayoutManager(
         layingOutPages = newPagesInViewport.layoutInProgress
         fullyVisiblePages = getVisiblePages(viewport, includePartial = false).pages
         if (prevVisible != visiblePages) {
-            val peekAhead =
-                if (layingOutPages) {
-                    minOf(visiblePages.upper + 2, 100)
-                } else {
-                    DEFAULT_PREFETCH_RADIUS
+            if (layingOutPages) {
+                val peekAhead = minOf(visiblePages.upper + 2, 100)
+                increaseReach(minOf(visiblePages.upper + peekAhead, paginationModel.numPages - 1))
+            } else {
+                // If an earlier approximated page enters or nears the viewport, load its exact
+                // dimensions urgently before sequential background scanning reaches it.
+                val start = (visiblePages.lower - 2).coerceAtLeast(0)
+                val end = (visiblePages.upper + 2).coerceAtMost(paginationModel.numPages - 1)
+                val missing = buildList {
+                    for (p in start..end) if (!exactLoaded[p]) add(p)
                 }
-            // If new pages are visible, start laying out more pages
-            increaseReach(minOf(visiblePages.upper + peekAhead, paginationModel.numPages - 1))
+                if (missing.isNotEmpty() && layoutStrategy is SinglePageLayoutStrategy) {
+                    enqueueUrgentPages(missing)
+                }
+                increaseReach(minOf(visiblePages.upper + DEFAULT_PREFETCH_RADIUS, paginationModel.numPages - 1))
+            }
         }
         return prevVisible != visiblePages || prevFullyVisible != fullyVisiblePages ||
             wasLayingOutPages != layingOutPages
@@ -379,56 +466,83 @@ internal class PageLayoutManager(
         return !prevAreas.compatContentEquals(visiblePageAreas)
     }
 
-    /** Waits for any outstanding dimensions to be loaded, then loads dimensions for [pageNum] */
-    private fun loadPageDimensions(pageNum: Int) {
-        requestedReach = pageNum
-        val previousDimensionsJob = currentDimensionsJob
-        currentDimensionsJob =
-            backgroundScope.launch {
-                previousDimensionsJob?.join()
-                try {
-                    val pageInfoFlags =
-                        if (
-                            isFormFillingEnabled() and
-                                (pdfDocument.formType != PdfDocument.PDF_FORM_TYPE_NONE)
-                        )
-                            PdfDocument.PAGE_INFO_INCLUDE_FORM_WIDGET
-                        else PdfDocument.PAGE_INFO_EXCLUDE_FORM_WIDGETS
-                    val pageMetadata = pdfDocument.getPageInfo(pageNum, pageInfoFlags)
+    private fun nextPageToLoad(): Int? = synchronized(loaderLock) {
+        while (urgentQueue.isNotEmpty()) {
+            val next = urgentQueue.removeFirst()
+            urgentSet.remove(next)
+            if (!exactLoaded[next]) return next
+        }
+        while (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages) {
+            val next = bgCursor++
+            if (!exactLoaded[next]) return next
+        }
+        null
+    }
 
-                    val size = Point(pageMetadata.width, pageMetadata.height)
-                    // Add the value to the model before emitting, and on the main thread
-                    withContext(Dispatchers.Main) {
-                        paginationModel.addPage(pageNum, size)
-                        layoutStrategy.setPagePositions(pageNum, size)
-                        pdfFormFillingState.addPageFormWidgetInfos(
-                            pageNum,
-                            pageMetadata.formWidgetInfos,
-                        )
+    private fun ensureDimensionLoaderRunning() {
+        synchronized(loaderLock) {
+            if (dimensionLoaderJob?.isActive == true) return
+            dimensionLoaderJob = backgroundScope.launch {
+                try {
+                    while (true) {
+                        val pageNum = nextPageToLoad() ?: break
+                        try {
+                            val pageInfoFlags =
+                                if (
+                                    isFormFillingEnabled() and
+                                        (pdfDocument.formType != PdfDocument.PDF_FORM_TYPE_NONE)
+                                )
+                                    PdfDocument.PAGE_INFO_INCLUDE_FORM_WIDGET
+                                else PdfDocument.PAGE_INFO_EXCLUDE_FORM_WIDGETS
+                            val pageMetadata = pdfDocument.getPageInfo(pageNum, pageInfoFlags)
+
+                            val size = Point(pageMetadata.width, pageMetadata.height)
+                            // Add the value to the model before emitting, and on the main thread
+                            withContext(Dispatchers.Main) {
+                                val anchorPage = visiblePages.lower
+                                val singleStrategy = layoutStrategy as? SinglePageLayoutStrategy
+                                val trackShift =
+                                    singleStrategy != null &&
+                                        pageNum < anchorPage &&
+                                        paginationModel.reach >= anchorPage
+                                val oldAnchorTop =
+                                    if (trackShift) singleStrategy.pageTopY(anchorPage) else 0f
+                                paginationModel.addPage(pageNum, size)
+                                layoutStrategy.setPagePositions(pageNum, size)
+                                pdfFormFillingState.addPageFormWidgetInfos(
+                                    pageNum,
+                                    pageMetadata.formWidgetInfos,
+                                )
+                                synchronized(loaderLock) { exactLoaded[pageNum] = true }
+                                if (trackShift) {
+                                    val deltaY = singleStrategy.pageTopY(anchorPage) - oldAnchorTop
+                                    if (deltaY != 0f) onPageShiftedAboveViewport?.invoke(deltaY)
+                                }
+                            }
+                            _pageInfos.emit(pageMetadata)
+                        } catch (e: RemoteException) {
+                            if (!e.isHandledRemoteException) throw e
+                            val exception =
+                                RequestFailedException(
+                                    requestMetadata =
+                                        RequestMetadata(
+                                            requestName = PAGE_INFO_REQUEST_NAME,
+                                            pageRange = pageNum..pageNum,
+                                        ),
+                                    throwable = e,
+                                )
+                            errorFlow.emit(exception)
+                        }
                     }
-                    _pageInfos.emit(pageMetadata)
-                }
-                // TODO(b/409465579): Propagate custom exception from SandboxedPdfDocument to
-                // decouple
-                // it from service specific exceptions
-                catch (e: RemoteException) {
-                    if (!e.isHandledRemoteException) throw e
-                    // An exception happened above because of service disconnection. Our marked
-                    // requestedReach is no longer correct. In subsequent calls the missed value
-                    // will be approximated by the next known value.
-                    // Propagate error event to UI to take appropriate action.
-                    val exception =
-                        RequestFailedException(
-                            requestMetadata =
-                                RequestMetadata(
-                                    requestName = PAGE_INFO_REQUEST_NAME,
-                                    pageRange = pageNum..pageNum,
-                                ),
-                            throwable = e,
-                        )
-                    errorFlow.emit(exception)
+                } finally {
+                    val hasMore = synchronized(loaderLock) {
+                        dimensionLoaderJob = null
+                        urgentQueue.isNotEmpty() || (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages)
+                    }
+                    if (hasMore) ensureDimensionLoaderRunning()
                 }
             }
+        }
     }
 
     companion object {

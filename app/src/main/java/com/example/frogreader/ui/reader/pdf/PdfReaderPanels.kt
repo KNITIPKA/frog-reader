@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.reader.pdf
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,8 +27,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +54,7 @@ import com.example.frogreader.ui.reader.QuoteColorChoices
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
+import com.example.frogreader.ui.reader.readableReaderForeground
 import com.example.frogreader.ui.theme.floatingSurface
 
 /** One-based input is converted only to a genuine PDF page, never a chapter. */
@@ -307,14 +317,30 @@ private fun PdfContents(
         }
         is PdfOutlineState.Ready -> {
             val outline = state.outline
-            val currentIndex = remember(outline.entries, currentPage, pageCount) {
+            val viewportIndex = remember(outline.entries, currentPage, pageCount) {
                 currentPdfOutlineIndex(outline.entries, currentPage, pageCount)
             }
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0))
+            var selection by remember(outline.entries) { mutableStateOf<PdfOutlineSelection?>(null) }
+            val tapped = selection
+            val tappedPage = tapped?.let { outline.entries[it.index].pageIndex }
+            // A distant page may need its dimensions loaded first. Keep the exact row selected
+            // while waiting and when multiple headings share the destination page.
+            val current = tapped?.takeIf { currentPage == tappedPage || currentPage == it.sourcePage }
+            val currentIndex = current?.index ?: viewportIndex
+            LaunchedEffect(tapped, currentPage) {
+                if (tapped != null) {
+                    selection = when (currentPage) {
+                        tappedPage -> tapped.copy(sourcePage = null)
+                        tapped.sourcePage -> tapped
+                        else -> null
+                    }
+                }
+            }
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (viewportIndex - 2).coerceAtLeast(0))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
-                val indent = if (compact) 8.dp else 12.dp
-                val maximumDepth = if (compact) 3 else 4
+                val indent = if (compact) 8.dp else 14.dp
+                val maximumDepth = if (compact) 5 else 7
                 LazyColumn(state = listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (outline.entries.isEmpty()) item("empty") {
@@ -323,26 +349,22 @@ private fun PdfContents(
                     items(outline.entries.size, key = { "outline:$it" }) { index ->
                         val entry = outline.entries[index]
                         val page = entry.pageIndex?.takeIf { it in 0 until pageCount }
-                        val current = index == currentIndex
-                        val ink = if (current) colors.onSelectedControl else colors.onChrome
-                        val captionInk = if (current) colors.onSelectedControl else colors.onChromeVariant
-                        Surface(color = if (current) colors.selectedControl else colors.controlButton,
-                            contentColor = ink, shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(start = indent * entry.depth.coerceIn(0, maximumDepth))) {
-                            Column(Modifier.fillMaxWidth()
-                                .semantics { selected = current }
-                                .then(if (page != null) Modifier.clickable { onNavigate(page) } else Modifier)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(entry.title.ifBlank { stringResource(R.string.pdf_outline_untitled) },
-                                    color = ink, style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (current || entry.depth == 0) FontWeight.SemiBold else FontWeight.Normal)
-                                if (page != null) Text(
-                                    stringResource(if (current) R.string.pdf_outline_current_page else R.string.saved_passage_pdf_page,
-                                        page + 1), color = captionInk, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                        val nextDepth = outline.entries.getOrNull(index + 1)?.depth ?: 0
+                        PdfOutlineRow(
+                            title = entry.title.ifBlank { stringResource(R.string.pdf_outline_untitled) },
+                            page = page,
+                            isHeading = entry.depth == 0 || nextDepth > entry.depth,
+                            current = index == currentIndex,
+                            revealFromBottom = current?.revealFromBottom == true,
+                            colors = colors,
+                            modifier = Modifier.padding(start = indent * entry.depth.coerceIn(0, maximumDepth)),
+                            onClick = {
+                                if (page != null) {
+                                    selection = PdfOutlineSelection(index, currentPage, index < currentIndex)
+                                    onNavigate(page)
+                                }
+                            },
+                        )
                     }
                     if (outline.truncated) item("limited") {
                         PdfEmptyHint(R.string.pdf_outline_truncated, colors)
@@ -350,6 +372,65 @@ private fun PdfContents(
                 }
             }
         }
+    }
+}
+
+private data class PdfOutlineSelection(val index: Int, val sourcePage: Int?, val revealFromBottom: Boolean)
+
+@Composable
+private fun PdfOutlineRow(
+    title: String,
+    page: Int?,
+    isHeading: Boolean,
+    current: Boolean,
+    revealFromBottom: Boolean,
+    colors: ReaderColors,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val highlight = remember { Animatable(if (current) 1f else 0f) }
+    var startsAtBottom by remember { mutableStateOf(false) }
+    LaunchedEffect(current) {
+        val target = if (current) 1f else 0f
+        if (highlight.value == target) return@LaunchedEffect
+        // Keep the direction while an interrupted transition is still visible.
+        if (current && highlight.value == 0f) startsAtBottom = revealFromBottom
+        highlight.animateTo(target, tween(durationMillis = 180))
+    }
+
+    val amount = highlight.value
+    val highlightFill = colors.selectedControl.copy(alpha = colors.selectedControl.alpha * amount)
+    val rowFill = highlightFill.compositeOver(colors.controlButton.compositeOver(colors.chrome))
+    val titleColor = readableReaderForeground(lerp(colors.onChrome, colors.onSelectedControl, amount), rowFill)
+    val captionColor = readableReaderForeground(lerp(colors.onChromeVariant, colors.onSelectedControl, amount), rowFill)
+
+    Column(
+        modifier = modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.controlButton)
+            .drawBehind {
+                if (amount > 0f) {
+                    val inset = 8.dp.toPx() * (1f - amount)
+                    drawRoundRect(
+                        color = highlightFill,
+                        topLeft = Offset(0f, if (startsAtBottom) inset else 0f),
+                        size = Size(size.width, size.height - inset),
+                        cornerRadius = CornerRadius(16.dp.toPx()),
+                    )
+                }
+            }
+            .semantics {
+                selected = current
+                if (isHeading) heading()
+            }
+            .then(if (page != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, color = titleColor, style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal)
+        if (page != null) Text(stringResource(R.string.saved_passage_pdf_page, page + 1),
+            color = captionColor, style = MaterialTheme.typography.labelMedium)
     }
 }
 

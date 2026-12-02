@@ -212,6 +212,52 @@ class CachedPdfDocumentTest {
         document.close()
         assertTrue(runCatching { document.getPageInfo(2) }.exceptionOrNull() is CancellationException)
         assertTrue(runCatching { document.getPageBitmapSource(2) }.exceptionOrNull() is CancellationException)
+        assertNull(document.cachedPageInfo(2))
         verify(source, times(1)).close()
+    }
+
+    @Test fun `priority page jumps ahead of queued prefetch calls while preserving mutual exclusion`() = runTest {
+        val blockerEntered = CompletableDeferred<Unit>()
+        val releaseBlocker = CompletableDeferred<Unit>()
+        val order = mutableListOf<Int>()
+        val source = object : PdfDocument by source() {
+            override suspend fun getPageInfo(pageNumber: Int): PdfDocument.PageInfo {
+                if (pageNumber == 0) {
+                    blockerEntered.complete(Unit)
+                    releaseBlocker.await()
+                }
+                order += pageNumber
+                return PdfDocument.PageInfo(pageNumber, 800, 600)
+            }
+        }
+        val document = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
+        document.priorityPage = 50
+        val first = async { document.getPageInfo(0) }
+        runCurrent()
+        blockerEntered.await()
+        val prefetchA = async { document.getPageInfo(10) }
+        val prefetchB = async { document.getPageInfo(11) }
+        val visible = async { document.getPageInfo(50) }
+        runCurrent()
+        releaseBlocker.complete(Unit)
+        first.await(); visible.await(); prefetchA.await(); prefetchB.await()
+        assertEquals(listOf(0, 50, 10, 11), order)
+        assertEquals(600, document.cachedPageInfo(50)?.width)
+    }
+
+    @Test fun `nearest cached page info falls back to closest known page dimensions`() = runTest {
+        val source = source()
+        whenever(source.getPageInfo(10)).thenReturn(PdfDocument.PageInfo(10, 800, 600))
+        whenever(source.getPageInfo(30)).thenReturn(PdfDocument.PageInfo(30, 500, 900))
+        val document = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
+        assertNull(document.nearestCachedPageInfo(12))
+        document.getPageInfo(10)
+        document.getPageInfo(30)
+        assertEquals(600, document.nearestCachedPageInfo(10)?.width)
+        assertEquals(600, document.nearestCachedPageInfo(11)?.width)
+        assertEquals(600, document.nearestCachedPageInfo(15)?.width)
+        assertEquals(900, document.nearestCachedPageInfo(28)?.width)
+        document.close()
+        assertNull(document.nearestCachedPageInfo(10))
     }
 }

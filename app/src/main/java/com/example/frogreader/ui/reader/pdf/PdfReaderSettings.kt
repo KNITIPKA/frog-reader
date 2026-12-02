@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -33,7 +32,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
@@ -43,6 +41,9 @@ import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.ui.reader.*
 import com.example.frogreader.ui.theme.readingPageBackground
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Fixed-layout preferences, using the same controls as the reflowable reader. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,13 +60,21 @@ internal fun PdfReaderSettings(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     fun readSystemBrightness() = runCatching {
         android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
     }.getOrDefault(0.5f)
-    var systemBrightness by remember(context) { mutableFloatStateOf(readSystemBrightness()) }
+    var systemBrightness by remember(context) { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(context) {
+        systemBrightness = withContext(Dispatchers.IO) { readSystemBrightness() }
+    }
     DisposableEffect(context) {
         val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { systemBrightness = readSystemBrightness() }
+            override fun onChange(selfChange: Boolean) {
+                scope.launch {
+                    systemBrightness = withContext(Dispatchers.IO) { readSystemBrightness() }
+                }
+            }
         }
         val registered = runCatching {
             context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(
@@ -185,11 +194,8 @@ private fun PdfToolbarSettings(
 ) {
     val haptics = LocalHapticFeedback.current
     val appearance = settings.pdfToolbarAppearance
-    val labels = listOf(R.string.pdf_toolbar_solid, R.string.pdf_toolbar_glass, R.string.pdf_toolbar_clear)
     val hint = when (appearance) {
         PdfToolbarAppearance.SOLID -> R.string.pdf_toolbar_solid_hint
-        PdfToolbarAppearance.GLASS -> if (pdfBackdropBlurSupported()) R.string.pdf_toolbar_glass_hint
-            else R.string.pdf_toolbar_glass_fallback_hint
         PdfToolbarAppearance.CLEAR -> R.string.pdf_toolbar_clear_hint
     }
     PanelSectionLabel(stringResource(R.string.pdf_toolbar_appearance), colors)
@@ -205,33 +211,15 @@ private fun PdfToolbarSettings(
         )
     }
     Spacer(Modifier.height(12.dp))
-    val segments = SegmentedButtonDefaults.colors(
-        activeContainerColor = colors.selectedControl,
-        activeContentColor = colors.onSelectedControl,
-        activeBorderColor = colors.selectedControl,
-        inactiveContainerColor = colors.controlStrong.compositeOver(colors.chrome),
-        inactiveContentColor = colors.onChrome,
-        inactiveBorderColor = colors.track.compositeOver(colors.chrome),
+    ChipRow(
+        options = listOf(stringResource(R.string.pdf_toolbar_solid), stringResource(R.string.pdf_toolbar_clear)),
+        selectedIndex = PdfToolbarAppearance.entries.indexOf(appearance),
+        colors = colors,
+        onSelect = { index ->
+            if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            onUpdate { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.entries[index]) }
+        },
     )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        labels.forEachIndexed { index, label ->
-            val mode = PdfToolbarAppearance.entries[index]
-            SegmentedButton(
-                selected = appearance == mode,
-                onClick = {
-                    if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    onUpdate { it.copy(pdfToolbarAppearance = mode) }
-                },
-                modifier = Modifier.weight(1f),
-                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
-                colors = segments,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                icon = {},
-            ) {
-                Text(stringResource(label), textAlign = TextAlign.Center)
-            }
-        }
-    }
     Text(
         stringResource(hint), color = colors.onChromeVariant,
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),

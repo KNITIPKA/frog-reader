@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 
 internal class PdfViewScroller(private val pdfView: PdfView) {
 
-    fun scrollToPage(pageNum: Int, onScrollDeferred: (DeferredScrollTarget) -> Unit) {
+    fun scrollToPage(pageNum: Int, onDeferredScrollTargetChanged: (DeferredScrollTarget?) -> Unit) {
         with(pdfView) {
             val localPageLayoutManager =
                 getPageLayoutManagerOrThrow(pageLayoutManager, "scrollToPage")
@@ -32,11 +32,12 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
                 "Page $pageNum not in document"
             }
 
-            if (localPageLayoutManager.reach >= pageNum) {
+            if (localPageLayoutManager.isPageLoaded(pageNum)) {
+                onDeferredScrollTargetChanged(null)
                 gotoPage(pageNum)
             } else {
-                localPageLayoutManager.increaseReach(pageNum)
-                onScrollDeferred(DeferredScrollTarget.ToPage(pageNum))
+                localPageLayoutManager.requestPageUrgently(pageNum)
+                onDeferredScrollTargetChanged(DeferredScrollTarget.ToPage(pageNum))
             }
         }
     }
@@ -44,7 +45,7 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
     fun scrollToPosition(
         position: PdfPoint,
         @ScrollAlignmentDef alignment: Int,
-        onScrollDeferred: (DeferredScrollTarget) -> Unit,
+        onDeferredScrollTargetChanged: (DeferredScrollTarget?) -> Unit,
     ) {
         with(pdfView) {
             val localPageLayoutManager =
@@ -54,11 +55,12 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
                 return
             }
 
-            if (localPageLayoutManager.reach >= position.pageNum) {
+            if (localPageLayoutManager.isPageLoaded(position.pageNum)) {
+                onDeferredScrollTargetChanged(null)
                 gotoPoint(position, alignment)
             } else {
-                localPageLayoutManager.increaseReach(position.pageNum)
-                onScrollDeferred(DeferredScrollTarget.ToPosition(position))
+                localPageLayoutManager.requestPageUrgently(position.pageNum)
+                onDeferredScrollTargetChanged(DeferredScrollTarget.ToPosition(position))
             }
         }
     }

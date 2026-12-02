@@ -38,8 +38,11 @@ import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.DocumentLocation
+import com.example.frogreader.data.model.PdfOutline
+import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ReadingProgress
+import com.example.frogreader.data.pdf.PdfOutlineRepository
 import com.example.frogreader.ui.reader.pdf.PdfDocumentSession
 import com.example.frogreader.ui.reader.pdf.PdfReaderState
 import com.example.frogreader.ui.reader.pdf.PdfReaderViewModel
@@ -120,6 +123,8 @@ class PdfSinglePageTestActivity : ComponentActivity() {
                     File(fixtureRoot, "settings.preferences_pb")
                 }
                 val settings = SettingsRepository(fixtureContext, preferences)
+                val includeNestedOutline = intent.getBooleanExtra(EXTRA_NESTED_OUTLINE, false)
+                val outlineRepository = PdfOutlineRepository(fixtureContext)
                 intent.getStringExtra(EXTRA_TOOLBAR_APPEARANCE)?.let { mode ->
                     settings.updateApp { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.valueOf(mode)) }
                 }
@@ -128,6 +133,10 @@ class PdfSinglePageTestActivity : ComponentActivity() {
                         PdfReaderViewModel(
                             fixtureContext, repository, settings,
                             StatsRepository(fixtureContext), BookId, session,
+                            outlineLoader = { bookFile, hash, password, pages ->
+                                if (includeNestedOutline) nestedOutline
+                                else outlineRepository.load(bookFile, hash, password, pages)
+                            },
                         )
                     }
                 })["fixture", PdfReaderViewModel::class.java]
@@ -138,7 +147,8 @@ class PdfSinglePageTestActivity : ComponentActivity() {
             readerModel?.let { model ->
                 val state by model.state.collectAsStateWithLifecycle()
                 val book by model.book.collectAsStateWithLifecycle()
-                val theme = book?.readerSettings?.pdfTheme ?: AppTheme.WHITE
+                val settings by model.settings.collectAsStateWithLifecycle()
+                val theme = settings.pdfTheme ?: AppTheme.WHITE
                 FrogReaderTheme(theme = theme, dynamicColor = false) {
                     val opened = state as? PdfReaderState.Ready
                     if (opened != null && book != null) PdfReadingSurface(
@@ -251,5 +261,11 @@ class PdfSinglePageTestActivity : ComponentActivity() {
         const val EXTRA_INITIAL_ZOOM = "pdf_fixture_initial_zoom"
         const val EXTRA_TOOLBAR_APPEARANCE = "pdf_fixture_toolbar_appearance"
         const val EXTRA_PAUSE_FAST_SCROLL_DESTINATION = "pdf_fixture_pause_fast_scroll"
+        const val EXTRA_NESTED_OUTLINE = "pdf_fixture_nested_outline"
+        val nestedOutline = PdfOutline(listOf(
+            PdfOutlineEntry("Opening part", 0),
+            PdfOutlineEntry("Nested chapter", 2, 1),
+            PdfOutlineEntry("Nested subsection", 2, 2),
+        ))
     }
 }

@@ -129,8 +129,8 @@ private val pdfPreviewOutline = PdfOutline(
 @Preview(name = "PDF toolbar · Light · Solid", widthDp = 393, heightDp = 160)
 @Composable private fun PdfBottomBarLight() = PdfBottomBarPreview(AppTheme.WHITE, PdfToolbarAppearance.SOLID)
 
-@Preview(name = "PDF toolbar · Beige · Glass", widthDp = 393, heightDp = 160)
-@Composable private fun PdfBottomBarBeige() = PdfBottomBarPreview(AppTheme.SEPIA, PdfToolbarAppearance.GLASS)
+@Preview(name = "PDF toolbar · Beige · Clear", widthDp = 393, heightDp = 160)
+@Composable private fun PdfBottomBarBeige() = PdfBottomBarPreview(AppTheme.SEPIA, PdfToolbarAppearance.CLEAR)
 
 @Preview(name = "PDF toolbar · Midnight · Clear", widthDp = 393, heightDp = 160)
 @Composable private fun PdfBottomBarMidnight() = PdfBottomBarPreview(AppTheme.OLED, PdfToolbarAppearance.CLEAR)
@@ -177,7 +177,7 @@ private val pdfPreviewOutline = PdfOutline(
             PdfBottomBar(
                 modifier = Modifier.wrapContentHeight(Alignment.Bottom),
                 colors = colors,
-                appearance = PdfToolbarAppearance.GLASS,
+                appearance = PdfToolbarAppearance.CLEAR,
                 page = 27,
                 pageCount = 432,
                 showCollapsedHandle = false,

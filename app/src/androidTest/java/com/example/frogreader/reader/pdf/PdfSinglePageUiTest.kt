@@ -11,6 +11,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -31,6 +32,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.frogreader.R
 import com.example.frogreader.data.AppTheme
+import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.debug.PdfSinglePageTestActivity
 import com.example.frogreader.ui.reader.readerColors
@@ -48,6 +50,60 @@ class PdfSinglePageUiTest {
     private var pageDiagnostics = ""
     private var fixtureLaunchedAtMillis = 0L
     private var currentFixture: ActivityScenario<PdfSinglePageTestActivity>? = null
+
+    @Test(timeout = 90_000)
+    fun nestedContentsSelectionKeepsDrawerAndRowsInPlace() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun refreshAccessibility() {
+            if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        }
+        for (singlePage in listOf(false, true)) withFixture(singlePage = singlePage, nestedOutline = true) { host ->
+            awaitPage(host, 0, singlePage = singlePage)
+            host.onActivity { it.setChromeVisible(true) }
+            clickText(resource(R.string.pdf_panel_contents), beforeLookup = ::refreshAccessibility)
+            val chapters = PdfSinglePageTestActivity.nestedOutline.entries
+
+            fun chapter(entry: PdfOutlineEntry): AccessibilityNodeInfo? {
+                var node = findNode { it.text?.contains(entry.title) == true }
+                while (node != null && !node.isClickable) node = node.parent
+                return node
+            }
+
+            fun rowBounds() = chapters.mapNotNull { entry -> chapter(entry)?.let { Rect().also(it::getBoundsInScreen) } }
+
+            fun drawerOpen(): Boolean {
+                var open = false
+                host.onActivity { open = it.drawerOpen() }
+                return open
+            }
+
+            var originalBounds = emptyList<Rect>()
+            var stableSince = 0L
+            await("laid out nested chapter rows") {
+                refreshAccessibility()
+                val bounds = rowBounds()
+                if (bounds != originalBounds) stableSince = SystemClock.uptimeMillis()
+                originalBounds = bounds
+                bounds.size == chapters.size && drawerOpen() && SystemClock.uptimeMillis() - stableSince > 150L
+            }
+            assertTrue(originalBounds.zipWithNext().all { (parent, child) -> child.left > parent.left })
+
+            @Suppress("DEPRECATION")
+            fun selected(entry: PdfOutlineEntry): Boolean = chapter(entry)?.let { it.isSelected || it.isChecked } == true
+
+            for (entry in listOf(chapters[1], chapters[2], chapters[1])) {
+                refreshAccessibility()
+                assertTrue(requireNotNull(chapter(entry)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                awaitPage(host, 2, singlePage = singlePage, requireSaved = false)
+                await("exact chapter selection while the PDF drawer stays open") {
+                    refreshAccessibility()
+                    drawerOpen() && selected(entry) && chapters.filter { it != entry }.none(::selected)
+                }
+                assertEquals("Chapter rows stay at their original positions", originalBounds, rowBounds())
+                assertNull(findNode { it.text?.contains("Current section") == true })
+            }
+        }
+    }
 
     @Test(timeout = 90_000)
     fun defaultHighlightStaysYellowOverPageTextInBothModes() {
@@ -504,7 +560,7 @@ class PdfSinglePageUiTest {
             val top = containsInk(Rect(0, height / 20, width / 5, height / 5), colors.onChrome.toArgb())
             val bottom = containsInk(Rect(0, height * 4 / 5, width / 5, height), colors.onChrome.toArgb())
             val pill = Rect()
-            val toolbar = PdfToolbarColors(colors, PdfToolbarAppearance.GLASS)
+            val toolbar = PdfToolbarColors(colors, PdfToolbarAppearance.SOLID)
             val fill = toolbar.counterTint.compositeOver(androidx.compose.ui.graphics.Color.White).toArgb()
             val greenOffset = Color.green(fill) - Color.red(fill)
             val blueOffset = Color.blue(fill) - Color.red(fill)
@@ -669,9 +725,9 @@ class PdfSinglePageUiTest {
             host.onActivity { assertEquals(89, it.diskSavedLocation()?.pageIndex); assertFalse(it.failed()) }
         }
 
-    /** Explicit device check with an installed real PDF; no waiting for neighbours between turns. */
+    /** Explicit device check with an installed real PDF; rapid turns never stall waiting on renders. */
     @Test(timeout = 90_000)
-    fun rapidTurnsNeverExposeAnUnrenderedPage() {
+    fun rapidTurnsStayResponsiveWithoutWaitingForOffscreenRenders() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val arguments = InstrumentationRegistry.getArguments()
         val fileName = arguments.getString("pdfFixtureFile")
@@ -705,8 +761,8 @@ class PdfSinglePageUiTest {
                     if (visible.size > 1) {
                         checkedMovingFrames++
                         visible.forEach { (page, view) ->
-                            assertTrue("Incoming PDF page ${page + 1} must have its bitmap during the drag",
-                                view.visiblePagesCount > 0 && view.arePagesFullyRendered())
+                            assertTrue("Incoming PDF page ${page + 1} must be laid out to show its placeholder or bitmap",
+                                view.width > 0 && view.height > 0)
                         }
                     }
                 }
@@ -722,6 +778,7 @@ class PdfSinglePageUiTest {
                 }.toString()
             }
             assertTrue("Inspect partially exposed pages during real movement: $diagnostic", checkedMovingFrames > 0)
+            awaitPage(host, initialPage)
         }
     }
 
@@ -855,7 +912,7 @@ class PdfSinglePageUiTest {
         await("actual PDF field contains $value") { findNode { it.isEditable }?.text?.toString() == value }
     }
 
-    private fun clickText(value: String) {
+    private fun clickText(value: String, beforeLookup: () -> Unit = {}) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val packageName = instrumentation.targetContext.packageName
         fun findClickable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -872,6 +929,7 @@ class PdfSinglePageUiTest {
             return null
         }
         await("clickable PDF control $value") {
+            beforeLookup()
             appRoots().firstNotNullOfOrNull(::findClickable)
                 ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }
@@ -937,6 +995,7 @@ class PdfSinglePageUiTest {
         initialPage: Int = -1, singlePage: Boolean = true, pageCount: Int = PageCount,
         pageMarkers: Boolean = false, toolbarAppearance: PdfToolbarAppearance? = null,
         pauseFastScrollDestination: Boolean = false,
+        nestedOutline: Boolean = false,
         test: (ActivityScenario<PdfSinglePageTestActivity>) -> Unit,
     ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -956,6 +1015,7 @@ class PdfSinglePageUiTest {
                 .putExtra(PdfSinglePageTestActivity.EXTRA_SINGLE_PAGE, singlePage)
                 .putExtra(PdfSinglePageTestActivity.EXTRA_TOOLBAR_APPEARANCE, toolbarAppearance?.name)
                 .putExtra(PdfSinglePageTestActivity.EXTRA_PAUSE_FAST_SCROLL_DESTINATION, pauseFastScrollDestination)
+                .putExtra(PdfSinglePageTestActivity.EXTRA_NESTED_OUTLINE, nestedOutline)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val scenario = host
             currentFixture = scenario

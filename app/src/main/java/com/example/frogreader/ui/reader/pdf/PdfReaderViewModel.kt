@@ -61,8 +61,9 @@ internal class PdfReaderViewModel(
     val writeSessionId: String = UUID.randomUUID().toString()
     val book = repository.books.map { books -> books.firstOrNull { it.id == bookId } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repository.bookById(bookId))
-    val settings = book.map { it?.readerSettings ?: ReaderSettings.defaultFor(BookFormat.PDF) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, book.value?.readerSettings ?: ReaderSettings.defaultFor(BookFormat.PDF))
+    private var pendingSettings: ReaderSettings? = null
+    private val _settings = MutableStateFlow(book.value?.readerSettings ?: ReaderSettings.defaultFor(BookFormat.PDF))
+    val settings = _settings.asStateFlow()
     val appSettings = settingsRepository.appSettings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     private val _state = MutableStateFlow<PdfReaderState>(PdfReaderState.Loading)
     val state = _state.asStateFlow()
@@ -137,8 +138,10 @@ internal class PdfReaderViewModel(
                     enqueue { repository.noteOpened(bookId) }
                 }
                 // Small first-page cover from the isolated renderer; never parse the PDF in-app.
+                // Yield briefly so cover rasterization never contends with the first visible page.
                 if (currentBook.coverFileName == null && currentBook.generatePdfCover) launch(Dispatchers.IO) {
                     try {
+                        delay(500)
                         val page = document.getPageInfo(0)
                         if (page.width <= 0 || page.height <= 0) return@launch
                         val scale = minOf(360f / page.width, 540f / page.height)
@@ -335,7 +338,18 @@ internal class PdfReaderViewModel(
     }
 
     fun updateSettings(transform: (ReaderSettings) -> ReaderSettings) {
-        enqueue { repository.saveReaderSettings(bookId, transform(repository.bookById(bookId)?.readerSettings ?: settings.value)) }
+        val current = pendingSettings ?: _settings.value
+        val next = transform(current)
+        pendingSettings = next
+        _settings.value = next
+        enqueue {
+            val saved = transform(repository.bookById(bookId)?.readerSettings ?: current)
+            repository.saveReaderSettings(bookId, saved)
+            if (pendingSettings == next) {
+                pendingSettings = null
+                _settings.value = saved
+            }
+        }
     }
     fun updateAppSettings(transform: (AppSettings) -> AppSettings) = enqueue { settingsRepository.updateApp(transform) }
     suspend fun setDefaultTextApp(action: ExternalTextAction, id: String) = settingsRepository.updateApp {
@@ -346,7 +360,9 @@ internal class PdfReaderViewModel(
         }
     }
 
-    fun setSearchInput(input: String) = search(input)
+    fun setSearchInput(input: String) {
+        if (input != _searchInput.value) search(input)
+    }
 
     fun search(query: String) {
         searchJob?.cancel()
@@ -399,7 +415,16 @@ internal class PdfReaderViewModel(
         super.onCleared()
     }
 
-    init { load() }
+    init {
+        viewModelScope.launch {
+            book.collect { live ->
+                if (pendingSettings == null) {
+                    _settings.value = live?.readerSettings ?: ReaderSettings.defaultFor(BookFormat.PDF)
+                }
+            }
+        }
+        load()
+    }
     companion object {
         fun factory(bookId: String) = viewModelFactory { initializer {
             val app = this[APPLICATION_KEY] as FrogReaderApp

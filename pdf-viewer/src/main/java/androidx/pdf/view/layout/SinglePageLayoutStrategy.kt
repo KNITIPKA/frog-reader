@@ -195,6 +195,8 @@ internal class SinglePageLayoutStrategy(val pageCount: Int, val verticalPageSpac
             ((pageBottoms[lastKnownPage] - lastKnownPage * verticalPageSpacingPx) /
                 (lastKnownPage + 1)).coerceAtLeast(1f)
 
+    internal fun pageTopY(pageNum: Int): Float = if (lastKnownPage < 0) 0f else pageTop(pageNum)
+
     private fun pageTop(page: Int): Float =
         if (page <= lastKnownPage) pageTops[page] else
             pageBottoms[lastKnownPage] + verticalPageSpacingPx +

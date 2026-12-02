@@ -13,7 +13,13 @@ import kotlin.coroutines.coroutineContext
  * An in-flight native call is allowed to finish safely before admitting its successor.
  */
 internal class PdfRenderQueue {
-    private class Request(val page: Int, val preview: Boolean, val area: RectF?, val owner: Job?) {
+    private class Request(
+        val page: Int,
+        val preview: Boolean,
+        val area: RectF?,
+        val owner: Job?,
+        val urgent: Boolean,
+    ) {
         val ready = CompletableDeferred<Unit>()
     }
     private val lock = Any()
@@ -34,8 +40,14 @@ internal class PdfRenderQueue {
         protectIncomingPreviews = protectIncoming
     }
 
-    suspend fun <T> render(page: Int, preview: Boolean, area: RectF? = null, block: suspend () -> T): T {
-        val request = Request(page, preview, area, coroutineContext[Job])
+    suspend fun <T> render(
+        page: Int,
+        preview: Boolean,
+        area: RectF? = null,
+        urgent: Boolean = false,
+        block: suspend () -> T,
+    ): T {
+        val request = Request(page, preview, area, coroutineContext[Job], urgent)
         synchronized(lock) {
             pending += request
             dispatchLocked()
@@ -63,7 +75,7 @@ internal class PdfRenderQueue {
         val nearby = ahead.asSequence().filter { it !in visible }.take(2).toSet()
         val next = pending.minByOrNull { request ->
             when {
-                request.preview && request.page in visible -> 0
+                (request.preview || request.urgent) && request.page in visible -> 0
                 request.preview && request.page in nearby && protectIncomingPreviews -> 1
                 request.page in visible && (request.area == null || visibleAreas[request.page]?.let {
                     RectF.intersects(it, request.area) } != false) -> 2

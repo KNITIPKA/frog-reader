@@ -291,11 +291,12 @@ class PdfReaderViewModelTest {
         verify(valid, never()).close()
     }
 
-    @Test fun `search follows the opened document capability and clears the editable query on close`() = runTest(dispatcher) {
+    @Test fun `retained query keeps the PDF search results until explicitly cleared`() = runTest(dispatcher) {
         val repository = repository()
         val document = document(1)
         @Suppress("UNCHECKED_CAST")
         val results = mock(SparseArray::class.java) as SparseArray<List<PageMatchBounds>>
+        whenever(results[0]).thenReturn(listOf(PageMatchBounds(emptyList(), 0)))
         whenever(document.isFeatureSupported(PdfFeature.SEARCH)).thenReturn(true)
         whenever(document.searchDocument(any(), any())).thenReturn(results)
         val model = model(repository, document, textAvailable = null)
@@ -303,7 +304,11 @@ class PdfReaderViewModelTest {
         model.setSearchInput("  Café  ")
         assertEquals("  Café  ", model.searchInput.value)
         runCurrent()
-        model.search.first { it.query == "Café" && !it.searching }
+        val completed = model.search.first { it.query == "Café" && !it.searching }
+        assertEquals(1, completed.matches.size)
+        model.setSearchInput("  Café  ")
+        runCurrent()
+        assertSame(completed, model.search.value)
         verify(document).searchDocument("Café", 0..0)
         model.setSearchInput("")
         assertEquals("", model.searchInput.value)
@@ -478,5 +483,23 @@ class PdfReaderViewModelTest {
         entered.await()
         stores.single().clear()
         cancelled.await()
+    }
+
+    @Test fun `settings updates apply optimistically before repository persistence completes`() = runTest(dispatcher) {
+        val repository = repository()
+        val model = model(repository)
+        ready(model, repository)
+        assertFalse(model.settings.value.pdfSinglePage)
+        assertNull(model.settings.value.pdfTheme)
+        model.updateSettings { it.copy(pdfSinglePage = true, pdfTheme = AppTheme.OLED) }
+        // Immediately reflected on StateFlow without waiting for async SQLite write.
+        assertTrue(model.settings.value.pdfSinglePage)
+        assertEquals(AppTheme.OLED, model.settings.value.pdfTheme)
+        repository.books.first {
+            val saved = it.single().readerSettings
+            saved?.pdfSinglePage == true && saved.pdfTheme == AppTheme.OLED
+        }
+        assertTrue(model.settings.value.pdfSinglePage)
+        assertEquals(AppTheme.OLED, model.settings.value.pdfTheme)
     }
 }

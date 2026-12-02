@@ -86,8 +86,6 @@ class PdfChromeUiTest {
                     val sharpness = difference(3).toFloat() / spread
                     if (mode == PdfToolbarAppearance.CLEAR) {
                         assertTrue("$surface in Clear keeps a sharp edge: $sharpness", sharpness > 0.85f)
-                    } else if (Build.VERSION.SDK_INT >= 31) {
-                        assertTrue("$surface in Glass softens the PDF edge: $sharpness", sharpness < 0.7f)
                     }
                 }
             }
@@ -104,27 +102,15 @@ class PdfChromeUiTest {
                     if (mode == PdfToolbarAppearance.SOLID) {
                         val x = bitmap.width * 3 / 4
                         val solid = readerColors(AppTheme.OLED).chrome.toArgb()
-                        val firstSolidRow = (safeTop..safeTop + (20 * density).roundToInt())
-                            .firstOrNull { bitmap.getPixel(x, it) == solid }
-                        assertNotNull("The header starts directly below the safe area", firstSolidRow)
-                        val expectedRow = safeTop + (4 * density).roundToInt()
-                        assertEquals(expectedRow.toFloat(), firstSolidRow!!.toFloat(), 3f)
+                        assertEquals("Docked SOLID header starts flush at the top edge", solid, bitmap.getPixel(x, 0))
+                        assertEquals("Docked SOLID header covers through the safe area", solid, bitmap.getPixel(x, safeTop))
                     }
-                    checkSurface(bitmap, requireNotNull(frame.topY) + frame.topHeight - 16 * density, mode, "Header")
-                    val y = requireNotNull(frame.bottomY) + 12 * density
+                    checkSurface(bitmap, requireNotNull(frame.topY) + frame.topHeight - 4 * density, mode, "Header")
+                    val y = requireNotNull(frame.bottomY) + 4 * density
                     checkSurface(bitmap, y, mode, "Toolbar")
                     if (mode == PdfToolbarAppearance.CLEAR && Build.VERSION.SDK_INT >= 33) {
                         val blue = bitmap.getPixel(bitmap.width / 2 + (36 * density).toInt(), y.toInt())
                         assertTrue("Adaptive Clear preserves color in areas that already have enough contrast",
-                            Color.blue(blue) - Color.green(blue) > 50)
-                    }
-                    if (mode == PdfToolbarAppearance.GLASS && Build.VERSION.SDK_INT >= 33) {
-                        val white = bitmap.getPixel(bitmap.width / 2 - (36 * density).toInt(), y.toInt())
-                        val blue = bitmap.getPixel(bitmap.width / 2 + (36 * density).toInt(), y.toInt())
-                        val ink = readerColors(AppTheme.OLED).onChrome.toArgb()
-                        val contrast = (Color.luminance(ink) + 0.05f) / (Color.luminance(white) + 0.05f)
-                        assertTrue("Glass keeps light labels readable over white paper: $contrast", contrast >= 4.5f)
-                        assertTrue("Glass retains color where the page is already dark enough",
                             Color.blue(blue) - Color.green(blue) > 50)
                     }
                 } finally {
@@ -142,7 +128,7 @@ class PdfChromeUiTest {
                 val frame = awaitStableBar(host, searchVisible = false)
                 val bitmap = requireNotNull(automation.takeScreenshot())
                 try {
-                    val y = requireNotNull(frame.bottomY) + 12 * density
+                    val y = requireNotNull(frame.bottomY) + 4 * density
                     checkSurface(bitmap, y, mode, "Settings")
                     if (mode == PdfToolbarAppearance.CLEAR) {
                         val left = bitmap.getPixel(bitmap.width / 2 - (36 * density).toInt(), y.toInt())
@@ -155,55 +141,6 @@ class PdfChromeUiTest {
                 }
             }
             assertEquals(originalViewport, viewport())
-        }
-
-    @Test(timeout = 60_000)
-    @SdkSuppress(minSdkVersion = 31)
-    fun glassSuppressesMovingTextLinesWhileThePdfKeepsScrolling() =
-        withFixture(AppTheme.WHITE, showTextLines = true) { host ->
-            host.onActivity {
-                it.setToolbarAppearance(PdfToolbarAppearance.GLASS)
-                it.setChromeVisible(true)
-            }
-            val frame = awaitChromeSettled(host, visible = true, systemBarsVisible = true)
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            val display = instrumentation.targetContext.resources.displayMetrics
-            val density = display.density
-            val headerCenter = (requireNotNull(frame.topY) + frame.topHeight - 40 * density).toInt()
-            val radius = (12 * density).toInt()
-            val point = PointF(display.widthPixels / 2f, display.heightPixels * 0.60f)
-            var startScroll = 0
-            host.onActivity { startScroll = requireNotNull(it.nativeViewer()).scrollY }
-            val downTime = SystemClock.uptimeMillis()
-            sendTouch(downTime, MotionEvent.ACTION_DOWN, point)
-            try {
-                for (step in 1..8) {
-                    SystemClock.sleep(45)
-                    point.y -= 5 * density
-                    sendTouch(downTime, MotionEvent.ACTION_MOVE, point)
-                    if (step < 3) continue
-                    val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-                    try {
-                        val x = bitmap.width / 4
-                        fun lineContrast(center: Int): Int {
-                            val levels = (center - radius..center + radius).map { Color.red(bitmap.getPixel(x, it)) }
-                            return levels.max() - levels.min()
-                        }
-                        val paper = lineContrast(bitmap.height / 2)
-                        val glass = lineContrast(headerCenter)
-                        assertTrue("The moving PDF still contains strong text lines: $paper", paper > 120)
-                        assertTrue("Glass suppresses moving lines in the header: $glass", glass <= 22)
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }
-            } finally {
-                sendTouch(downTime, MotionEvent.ACTION_UP, point)
-            }
-            host.onActivity {
-                assertTrue("The slow drag scrolls the PDF under the glass",
-                    requireNotNull(it.nativeViewer()).scrollY - startScroll > 15 * density)
-            }
         }
 
     @Test(timeout = 90_000)
@@ -313,7 +250,10 @@ class PdfChromeUiTest {
         clickAccessibilityResource(R.string.pdf_panel_search)
         val originalField = awaitFocusedSearchField(R.string.pdf_search_placeholder)
         val originalBar = awaitStableBar(host, searchVisible = true, imeVisible = true)
-        setEditableText("Close and reopen the outgoing editor")
+        val query = "Close and reopen the outgoing editor"
+        setEditableText(query)
+        clickAccessibilityResource(R.string.pdf_next_result)
+        await("second result before closing") { hasAccessibilityText(resourceText(R.string.pdf_search_count, 2, 3)) }
         var captured = emptyList<ChromeMotionFrame>()
         host.onActivity { it.startMotionCapture(); it.rapidlyReopenSearch() }
         try {
@@ -326,7 +266,11 @@ class PdfChromeUiTest {
             val reopenedBar = awaitStableBar(host, searchVisible = true, imeVisible = true)
             assertEquals("The regression requires reusing the outgoing editor, rather than creating another field",
                 originalField, reopenedField)
-            assertEquals("A new entry clears the prior search query", "", reopenedField.text?.toString())
+            assertEquals("Reopening keeps the previous search query", query, reopenedField.text?.toString())
+            await("the entire retained query is selected") {
+                findEditableField()?.let { it.textSelectionStart == 0 && it.textSelectionEnd == query.length } == true
+            }
+            assertTrue("Reopening keeps the current result", hasAccessibilityText(resourceText(R.string.pdf_search_count, 2, 3)))
             assertSameBarHeight(originalBar, reopenedBar)
             assertImeAndFocusRemainVisible(host, 220)
             host.onActivity {
@@ -340,6 +284,13 @@ class PdfChromeUiTest {
             captured.any { !it.searchVisible })
         assertTrue("The reopened search must be rendered with the keyboard visible",
             captured.any { it.searchVisible && it.imeBottom > it.navigationBottom })
+        clickAccessibilityResource(R.string.pdf_search_clear)
+        awaitFocusedSearchField(R.string.pdf_search_placeholder)
+        await("clear empties only the query") {
+            var cleared = false
+            host.onActivity { cleared = it.searchVisible && it.searchQuery.isEmpty() }
+            cleared
+        }
     }
 
     @Test(timeout = 60_000)
@@ -852,17 +803,28 @@ class PdfChromeUiTest {
                 oldViewer = it.nativeViewer()
                 it.switchTheme(theme)
             }
-            await("native viewer recreated and loaded in $theme") {
-                var reloaded = false
+            await("native viewer refreshes theme in place without recreating in $theme") {
+                var refreshed = false
                 host.onActivity { activity ->
                     activity.loadFailure?.let { throw AssertionError("PDF theme switch failed", it) }
-                    reloaded = activity.contentReady && activity.nativeViewer() !== oldViewer
+                    val view = activity.nativeViewer()
+                    val label = TypedValue()
+                    val resolved = view?.context?.theme?.resolveAttribute(
+                        com.google.android.material.R.attr.colorOnSurface, label, true,
+                    ) == true
+                    val labelColor = if (view != null && resolved) {
+                        if (label.resourceId != 0) view.context.getColor(label.resourceId) else label.data
+                    } else 0
+                    refreshed = activity.contentReady && view === oldViewer &&
+                        view?.arePagesFullyRendered() == true &&
+                        resolved && labelColor == readerColors(theme).onChrome.toArgb()
                 }
-                reloaded
+                refreshed
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             host.onActivity { activity ->
                 val view = requireNotNull(activity.nativeViewer())
+                assertSame("Theme switch keeps the existing PdfView alive without reloading", oldViewer, view)
                 val label = TypedValue()
                 assertTrue(view.context.theme.resolveAttribute(com.google.android.material.R.attr.colorOnSurface, label, true))
                 val labelColor = if (label.resourceId != 0) view.context.getColor(label.resourceId) else label.data

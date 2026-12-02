@@ -172,5 +172,23 @@ class PdfAnnotationRepositoryTest {
         assertEquals("Newest exported note", snapshots.last().single().note)
         assertTrue(shared.file.readText().contains("Newest exported note"))
         assertEquals(1, snapshots.size)
+        assertEquals(listOf(repository.bookById(book.id)!!.fileName), File(temporary.root, "books").list()!!.toList())
+    }
+
+    @Test fun `committing PDF annotations removes superseded original PDF file`() = runTest {
+        val book = seed()
+        val originalFile = File(temporary.root, "books/original.pdf")
+        assertTrue(originalFile.exists())
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _ ->
+            source.copyTo(target)
+            Unit
+        }, pdfAnnotationScope = pausedWorkerScope())
+
+        repository.addPdfNote(book.id, quote())
+        val updated = repository.ensurePdfAnnotations(book.id)!!
+
+        assertNotEquals(book.fileName, updated.fileName)
+        assertFalse("Original PDF must be removed after annotated generation commits", originalFile.exists())
+        assertEquals(listOf(updated.fileName), File(temporary.root, "books").list()!!.toList())
     }
 }

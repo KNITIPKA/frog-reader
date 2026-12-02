@@ -43,15 +43,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -78,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfToolbarAppearance
+import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.ui.components.FrogSegmentedControl
 import com.example.frogreader.ui.reader.ReaderBookHeader
 import com.example.frogreader.ui.reader.ReaderColors
@@ -85,8 +90,10 @@ import com.example.frogreader.ui.reader.ReaderPanelHandle
 import com.example.frogreader.ui.reader.ReaderPanelHandleHeight
 import com.example.frogreader.ui.reader.ReaderPanelMotion
 import com.example.frogreader.ui.reader.ReaderPanelNestedScrollConnection
+import com.example.frogreader.ui.reader.selectEntireSearchQuery
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** What the drawer pulled out of the PDF bottom bar is showing. */
 internal enum class PdfBarPanel { CONTENTS, SAVED, SETTINGS }
@@ -97,7 +104,7 @@ internal enum class PdfSearchMode { TEXT, PAGE }
 private val PdfToolbarHeight = 76.dp
 
 internal val WindowInsets.Companion.pdfControlsSafeInsets: WindowInsets
-    @Composable get() = navigationBarsIgnoringVisibility.union(displayCutout)
+    @Composable get() = systemBarsIgnoringVisibility.union(displayCutout)
 
 @Composable
 private fun PdfChromePanel(
@@ -105,10 +112,13 @@ private fun PdfChromePanel(
     backdrop: PdfChromeBackdrop?,
     modifier: Modifier = Modifier,
     dense: Boolean = false,
+    shape: Shape = RectangleShape,
+    topEdge: Boolean = false,
+    bottomEdge: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Surface(
-        modifier = modifier.pdfChromeSurface(colors, backdrop, dense),
+        modifier = modifier.pdfChromeSurface(colors, backdrop, dense, shape, topEdge, bottomEdge),
         color = Color.Transparent,
         contentColor = colors.ink,
         content = content,
@@ -128,14 +138,35 @@ internal fun PdfBookHeader(
     modifier: Modifier = Modifier,
     visible: Boolean = true,
 ) {
-    if (!visible) return
     val toolbarColors = remember(colors, appearance) { PdfToolbarColors(colors, appearance) }
+    if (!visible) {
+        PdfChromePanel(
+            colors = toolbarColors,
+            backdrop = backdrop,
+            modifier = modifier.fillMaxWidth(),
+            shape = RectangleShape,
+            bottomEdge = true,
+        ) {
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBarsIgnoringVisibility
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top),
+                    ),
+            )
+        }
+        return
+    }
     val safeInsets = WindowInsets.pdfControlsSafeInsets
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     PdfChromePanel(
-        toolbarColors, backdrop,
-        modifier.windowInsetsPadding(safeInsets).padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 12.dp)
-            .fillMaxWidth(),
+        colors = toolbarColors,
+        backdrop = backdrop,
+        modifier = modifier.fillMaxWidth(),
+        shape = RectangleShape,
+        bottomEdge = true,
     ) {
         ReaderBookHeader(
             title = title,
@@ -143,17 +174,20 @@ internal fun PdfBookHeader(
             colors = toolbarColors.panelColors.copy(control = Color.Transparent),
             onBack = onBack,
             onSearch = onBookmark,
+            chromeStyle = ReaderChromeStyle.REGULAR,
+            modifier = Modifier.windowInsetsPadding(safeInsets),
             actionIcon = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
             actionDescription = stringResource(
                 if (bookmarked) R.string.pdf_bookmark_page_remove else R.string.pdf_bookmark_page,
             ),
             actionSelected = bookmarked,
+            floatingProgress = 0f,
         )
     }
 }
 
 /**
- * The PDF reader's bottom bar. Contents, Saved and Settings pull out of the bar itself
+ * The PDF reader's docked bottom bar. Contents, Saved and Settings pull out of the bar itself
  * (no modal sheet), with the same half/full stops, drag and predictive Back as the EPUB reader.
  */
 @Composable
@@ -177,6 +211,8 @@ internal fun PdfBottomBar(
     searchContent: @Composable (ReaderColors) -> Unit = {},
     backdrop: PdfChromeBackdrop? = null,
     scrubbing: Boolean = false,
+    viewportBelowNoticePx: Int? = null,
+    topBarHeightPx: Int = 0,
     panelContent: @Composable ColumnScope.(PdfBarPanel, ReaderColors) -> Unit,
 ) {
     val toolbarColors = remember(colors, appearance) { PdfToolbarColors(colors, appearance) }
@@ -185,20 +221,21 @@ internal fun PdfBottomBar(
     val scope = rememberCoroutineScope()
     // Keep the same inset owner while entering/leaving search, including the IME's last frames.
     val controlsInsets = WindowInsets.pdfControlsSafeInsets
-    val safeInsets = controlsInsets.union(WindowInsets.ime).only(
+    val bottomBarInsets = controlsInsets.union(WindowInsets.ime).only(
         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-    ).asPaddingValues()
-    val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
-    val safeTopPx = controlsInsets.getTop(density)
+    )
+    val windowHeightPx = viewportBelowNoticePx?.toFloat() ?: LocalWindowInfo.current.containerSize.height.toFloat()
+    val safeTopPx = if (viewportBelowNoticePx != null) 0 else controlsInsets.getTop(density)
+    val topClearancePx = maxOf(safeTopPx, topBarHeightPx)
     val safeBottomPx = controlsInsets.getBottom(density)
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val currentLiveBottomInsetPx by rememberUpdatedState(maxOf(safeBottomPx, imeBottomPx))
     val panelMotion = remember(scope) { ReaderPanelMotion(scope) }
     val panelHeight = panelMotion.height
-    val panelOpen = panelMotion.isOpen
+    val panelOpen by remember(panelMotion) { derivedStateOf { panelMotion.isOpen } }
+    val panelMounted by remember(panelHeight) { derivedStateOf { panelHeight.value > 0.5f } }
     var barChromePx by remember { mutableFloatStateOf(with(density) { PdfToolbarHeight.toPx() }) }
-    val fullPx = (
-        windowHeightPx - safeTopPx - safeBottomPx -
-            with(density) { 16.dp.toPx() } - barChromePx
-        ).coerceAtLeast(0f)
+    val fullPx = (windowHeightPx - topClearancePx - safeBottomPx - barChromePx).coerceAtLeast(0f)
     val halfPx = (windowHeightPx * 0.5f).coerceAtMost(fullPx)
     var panel by remember { mutableStateOf(PdfBarPanel.CONTENTS) }
 
@@ -264,104 +301,204 @@ internal fun PdfBottomBar(
         }
     }
 
-    val panelDp = with(density) { panelHeight.value.toDp() }
-    val expanded = panelOpen && panelMotion.targetHeight >= fullPx - 1f
-    val handleFraction = if (showCollapsedHandle) 1f else (panelDp / 48.dp).coerceIn(0f, 1f)
+    val expanded by remember(panelMotion, fullPx) {
+        derivedStateOf { panelMotion.isOpen && panelMotion.targetHeight >= fullPx - 1f }
+    }
+    val handleRevealPx = with(density) { 48.dp.toPx() }
+    val handleFullPx = with(density) { ReaderPanelHandleHeight.roundToPx() }
     Column(
-        modifier.padding(safeInsets).padding(horizontal = 12.dp, vertical = 8.dp)
+        modifier
             .fillMaxWidth()
-            .onSizeChanged { barChromePx = it.height - panelHeight.value }
             .then(if (searchVisible || scrubbing) Modifier else panelDrag),
     ) {
-        if (!scrubbing && !searchVisible && (panelDp > 0.dp || handleFraction > 0f)) {
-            PdfChromePanel(toolbarColors, backdrop, dense = true) {
-                Column {
-                    Box(
-                        Modifier.fillMaxWidth().height(ReaderPanelHandleHeight * handleFraction)
-                            .graphicsLayer { alpha = handleFraction; clip = true },
-                    ) {
-                        ReaderPanelHandle(
-                            colors = toolbarColors.panelColors, expanded = expanded, open = panelOpen,
-                            onToggleExpand = {
-                                if (!panelOpen) toggle(panel) else {
-                                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    panelMotion.animateTo(
-                                        if (!expanded) fullPx else if (halfPx < fullPx - 1f) halfPx else 0f,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                    if (panelDp > 0.dp) {
-                        Column(
-                            Modifier.fillMaxWidth().height(panelDp)
-                                .then(if (expandOnSwipe) Modifier.nestedScroll(panelNestedScroll) else Modifier),
-                        ) { panelContent(panel, toolbarColors.panelColors) }
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp * handleFraction))
+        if (showFinish && !panelOpen && !scrubbing && !searchVisible) {
+            TextButton(
+                onClick = onFinish,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 8.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = colors.accent,
+                    containerColor = colors.chrome,
+                ),
+            ) { Text(stringResource(R.string.pdf_finish_reading)) }
         }
-        AnimatedContent(
-            targetState = searchVisible && !scrubbing,
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.BottomCenter,
-            transitionSpec = {
-                (fadeIn(tween(160, delayMillis = 30)) togetherWith fadeOut(tween(100)))
-                    .using(SizeTransform(clip = false) { _, _ -> tween(220) })
-            },
-            label = "pdfBottomBarMode",
-        ) { searching ->
-            if (searching) {
-                PdfChromePanel(
-                    toolbarColors, backdrop, Modifier.fillMaxWidth().heightIn(min = pdfFooterHeight()), dense = true,
+        if (scrubbing) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        controlsInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    )
+                    .height(PdfToolbarHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(2f))
+                PdfPageIndicator(
+                    page, pageCount, toolbarColors,
+                    {
+                        if (panelOpen) panelMotion.animateTo(0f)
+                        onPageIndicator()
+                    },
+                    Modifier.weight(1f),
+                    scrubbing = true,
+                )
+                Spacer(Modifier.weight(2f))
+            }
+        } else {
+            PdfChromePanel(
+                colors = toolbarColors,
+                backdrop = backdrop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        val visiblePx = panelHeight.value.roundToInt().coerceAtLeast(0)
+                        val frac = if (showCollapsedHandle) 1f
+                            else (panelHeight.value / handleRevealPx).coerceIn(0f, 1f)
+                        val extraOpenChromePx = if (!searchVisible) {
+                            handleFullPx - (handleFullPx * frac).roundToInt()
+                        } else 0
+                        val measuredChromePx = (size.height - visiblePx - currentLiveBottomInsetPx + extraOpenChromePx)
+                            .coerceAtLeast(0).toFloat()
+                        if (abs(measuredChromePx - barChromePx) > 1.5f) {
+                            barChromePx = measuredChromePx
+                        }
+                    },
+                dense = panelMounted || searchVisible,
+                shape = RectangleShape,
+                topEdge = true,
+                bottomEdge = false,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(bottomBarInsets),
                 ) {
-                    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { searchContent(toolbarColors.panelColors) }
-                }
-            } else {
-                Column {
-                    if (showFinish && !panelOpen && !scrubbing) TextButton(
-                        onClick = onFinish, modifier = Modifier.align(Alignment.CenterHorizontally),
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = colors.accent, containerColor = colors.chrome,
-                        ),
-                    ) { Text(stringResource(R.string.pdf_finish_reading)) }
-                    val surface = if (scrubbing) Modifier
-                        else Modifier.pdfChromeSurface(toolbarColors, backdrop)
-                    Row(
-                        Modifier.fillMaxWidth().height(PdfToolbarHeight).then(surface),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val action = Modifier.weight(1f)
-                        if (scrubbing) {
-                            Spacer(Modifier.weight(2f))
-                        } else {
-                            PdfBarItem(
-                                Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.pdf_panel_contents), toolbarColors,
-                                panelOpen && panel == PdfBarPanel.CONTENTS, { toggle(PdfBarPanel.CONTENTS) }, action,
-                            )
-                            PdfBarItem(
-                                Icons.Rounded.BookmarkBorder, stringResource(R.string.pdf_panel_saved), toolbarColors,
-                                panelOpen && panel == PdfBarPanel.SAVED, { toggle(PdfBarPanel.SAVED) }, action,
+                    if (!searchVisible && (panelMounted || showCollapsedHandle)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    alpha = if (showCollapsedHandle) 1f
+                                        else (panelHeight.value / handleRevealPx).coerceIn(0f, 1f)
+                                    clip = true
+                                }
+                                .layout { measurable, constraints ->
+                                    val fraction = if (showCollapsedHandle) 1f
+                                        else (panelHeight.value / handleRevealPx).coerceIn(0f, 1f)
+                                    val visibleHandlePx = (handleFullPx * fraction).roundToInt().coerceAtLeast(0)
+                                    val placeable = measurable.measure(
+                                        constraints.copy(minHeight = handleFullPx, maxHeight = handleFullPx),
+                                    )
+                                    layout(placeable.width, visibleHandlePx) {
+                                        placeable.place(0, 0)
+                                    }
+                                },
+                        ) {
+                            ReaderPanelHandle(
+                                colors = toolbarColors.panelColors,
+                                expanded = expanded,
+                                open = panelOpen,
+                                onToggleExpand = {
+                                    if (!panelOpen) toggle(panel) else {
+                                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                        panelMotion.animateTo(
+                                            if (!expanded) fullPx else if (halfPx < fullPx - 1f) halfPx else 0f,
+                                        )
+                                    }
+                                },
                             )
                         }
-                        PdfPageIndicator(page, pageCount, toolbarColors, {
-                            if (panelOpen) panelMotion.animateTo(0f)
-                            onPageIndicator()
-                        }, action, scrubbing)
-                        if (scrubbing) {
-                            Spacer(Modifier.weight(2f))
+                        if (panelMounted) {
+                            val panelMeasureState = remember { intArrayOf(0) }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                                    .layout { measurable, constraints ->
+                                        val visiblePx = panelHeight.value.roundToInt().coerceIn(0, constraints.maxHeight)
+                                        val targetPx = panelMotion.targetHeight.roundToInt().coerceIn(0, constraints.maxHeight)
+                                        val maxPx = fullPx.roundToInt().coerceIn(0, constraints.maxHeight)
+                                        val peekPx = halfPx.roundToInt().coerceIn(0, maxPx)
+                                        var measurePx = panelMeasureState[0].coerceAtMost(constraints.maxHeight)
+                                        if (panelMotion.isDragging) {
+                                            if (visiblePx > measurePx || measurePx == 0) {
+                                                measurePx = if (visiblePx <= peekPx && peekPx > 0) peekPx else maxPx
+                                            }
+                                        } else if (targetPx > 0) {
+                                            if (targetPx > measurePx || visiblePx <= targetPx) {
+                                                measurePx = targetPx
+                                            }
+                                        } else if (measurePx == 0) {
+                                            measurePx = peekPx.coerceAtLeast(visiblePx)
+                                        }
+                                        measurePx = measurePx.coerceIn(visiblePx, constraints.maxHeight)
+                                        panelMeasureState[0] = measurePx
+                                        val placeable = measurable.measure(
+                                            constraints.copy(minHeight = measurePx, maxHeight = measurePx),
+                                        )
+                                        layout(placeable.width, visiblePx) {
+                                            placeable.place(0, 0)
+                                        }
+                                    },
+                            ) {
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .then(if (expandOnSwipe) Modifier.nestedScroll(panelNestedScroll) else Modifier),
+                                ) { panelContent(panel, toolbarColors.panelColors) }
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = toolbarColors.edge)
+                        }
+                    }
+                    AnimatedContent(
+                        targetState = searchVisible,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter,
+                        transitionSpec = {
+                            (fadeIn(tween(160, delayMillis = 30)) togetherWith fadeOut(tween(100)))
+                                .using(SizeTransform(clip = false) { _, _ -> tween(220) })
+                        },
+                        label = "pdfBottomBarMode",
+                    ) { searching ->
+                        if (searching) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = pdfFooterHeight())
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) { searchContent(toolbarColors.panelColors) }
                         } else {
-                            PdfBarItem(
-                                Icons.Rounded.Search, stringResource(R.string.pdf_panel_search), toolbarColors, false, {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(PdfToolbarHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val action = Modifier.weight(1f)
+                                PdfBarItem(
+                                    Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.pdf_panel_contents), toolbarColors,
+                                    panelOpen && panel == PdfBarPanel.CONTENTS, { toggle(PdfBarPanel.CONTENTS) }, action,
+                                )
+                                PdfBarItem(
+                                    Icons.Rounded.BookmarkBorder, stringResource(R.string.pdf_panel_saved), toolbarColors,
+                                    panelOpen && panel == PdfBarPanel.SAVED, { toggle(PdfBarPanel.SAVED) }, action,
+                                )
+                                PdfPageIndicator(page, pageCount, toolbarColors, {
                                     if (panelOpen) panelMotion.animateTo(0f)
-                                    onSearch()
-                                }, action,
-                            )
-                            PdfBarItem(
-                                Icons.Rounded.Settings, stringResource(R.string.pdf_panel_settings), toolbarColors,
-                                panelOpen && panel == PdfBarPanel.SETTINGS, { toggle(PdfBarPanel.SETTINGS) }, action,
-                            )
+                                    onPageIndicator()
+                                }, action, scrubbing = false)
+                                PdfBarItem(
+                                    Icons.Rounded.Search, stringResource(R.string.pdf_panel_search), toolbarColors, false, {
+                                        if (panelOpen) panelMotion.animateTo(0f)
+                                        onSearch()
+                                    }, action,
+                                )
+                                PdfBarItem(
+                                    Icons.Rounded.Settings, stringResource(R.string.pdf_panel_settings), toolbarColors,
+                                    panelOpen && panel == PdfBarPanel.SETTINGS, { toggle(PdfBarPanel.SETTINGS) }, action,
+                                )
+                            }
                         }
                     }
                 }
@@ -471,10 +608,9 @@ internal fun PdfSearchContent(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
-    var textDraft by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    var textDraft by remember { mutableStateOf(TextFieldValue(query).selectEntireSearchQuery()) }
     var pageDraft by remember {
-        val initial = (currentPage + 1).toString()
-        mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
+        mutableStateOf(TextFieldValue((currentPage + 1).toString()).selectEntireSearchQuery())
     }
     var editorMode by remember { mutableStateOf(mode) }
     val initialDraft = if (mode == PdfSearchMode.TEXT) textDraft else pageDraft
@@ -497,9 +633,8 @@ internal fun PdfSearchContent(
 
     LaunchedEffect(active) {
         if (active) {
-            val initial = (currentPage + 1).toString()
-            pageDraft = TextFieldValue(initial, TextRange(0, initial.length))
-            textDraft = TextFieldValue(query, TextRange(query.length))
+            pageDraft = TextFieldValue((currentPage + 1).toString()).selectEntireSearchQuery()
+            textDraft = TextFieldValue(query).selectEntireSearchQuery()
             editorMode = mode
             editor.replacePdfDraft(if (mode == PdfSearchMode.TEXT) textDraft else pageDraft)
             focusRequester.requestFocus()
@@ -573,6 +708,22 @@ internal fun PdfSearchContent(
                         .semantics { hintText = fieldHint },
                 )
             }
+            if (editorMode == PdfSearchMode.TEXT && editor.text.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        val empty = TextFieldValue()
+                        textDraft = empty
+                        editor.replacePdfDraft(empty)
+                        currentOnQueryChange("")
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    },
+                    enabled = active,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.pdf_search_clear), tint = colors.onChromeVariant)
+                }
+            }
             IconButton(onClick = onClose, enabled = active, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.Close, stringResource(R.string.pdf_search_close), tint = colors.onChrome)
             }
@@ -624,7 +775,7 @@ private fun TextFieldState.replacePdfDraft(draft: TextFieldValue) {
         edit { selection = if (selection != TextRange.Zero) TextRange.Zero else TextRange(length) }
     }
     edit {
-        replace(0, length, draft.text)
+        if (!asCharSequence().contentEquals(draft.text)) replace(0, length, draft.text)
         selection = draft.selection
     }
 }

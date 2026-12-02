@@ -15,6 +15,9 @@ import androidx.pdf.content.PageMatchBounds
 import androidx.pdf.content.PageSelection
 import androidx.pdf.content.PdfPageTextContent
 import androidx.pdf.content.SelectionBoundary
+import androidx.pdf.view.PdfPageBitmapCache
+import androidx.pdf.view.PdfSharedCacheDocument
+import com.example.frogreader.data.pdf.PdfCapabilities
 import com.example.frogreader.data.pdf.compat.PdfTextBackend
 import com.example.frogreader.data.pdf.compat.PdfTextBoundary
 import com.example.frogreader.data.pdf.compat.PdfTextClient
@@ -23,6 +26,8 @@ import com.example.frogreader.data.pdf.compat.PdfTextSelectionData
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
@@ -37,10 +42,19 @@ import kotlinx.coroutines.flow.asSharedFlow
 internal class CompatibilityPdfDocument(
     internal val renderer: PdfDocument,
     private val text: PdfTextBackend,
-) : PdfDocument by renderer {
+) : PdfDocument by renderer, PdfSharedCacheDocument {
     private val closed = AtomicBoolean(false)
     private val failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val selectionFailures = failures.asSharedFlow()
+
+    override val bitmapCache: PdfPageBitmapCache
+        get() = (renderer as? PdfSharedCacheDocument)?.bitmapCache ?: EmptyCompatBitmapCache
+
+    override fun cachePageIndex(localPageNum: Int): Int =
+        (renderer as? PdfSharedCacheDocument)?.cachePageIndex(localPageNum) ?: localPageNum
+
+    override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? =
+        (renderer as? PdfSharedCacheDocument)?.cachedPageInfo(localPageNum)
 
     init { require(renderer.pageCount == text.pageCount) { "PDF engines disagree about the page count" } }
 
@@ -112,9 +126,18 @@ internal class CompatibilityPdfDocument(
 
 internal class StabilizedPdfDocument(
     val delegate: PdfDocument,
-) : PdfDocument by delegate {
+) : PdfDocument by delegate, PdfSharedCacheDocument {
     private val pageLinesCache = java.util.concurrent.ConcurrentHashMap<Int, List<RectF>>()
     private val activeAnchors = java.util.concurrent.ConcurrentHashMap<Int, AnchorInfo>()
+
+    override val bitmapCache: PdfPageBitmapCache
+        get() = (delegate as? PdfSharedCacheDocument)?.bitmapCache ?: EmptyCompatBitmapCache
+
+    override fun cachePageIndex(localPageNum: Int): Int =
+        (delegate as? PdfSharedCacheDocument)?.cachePageIndex(localPageNum) ?: localPageNum
+
+    override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? =
+        (delegate as? PdfSharedCacheDocument)?.cachedPageInfo(localPageNum)
 
     val selectionFailures: kotlinx.coroutines.flow.SharedFlow<Unit>?
         get() = (delegate as? CompatibilityPdfDocument)?.selectionFailures
@@ -294,26 +317,51 @@ internal suspend fun openReaderPdfDocument(
     uri: Uri,
     password: String?,
     forceCompatibilityText: Boolean = false,
-): PdfDocument {
-    val renderer = CachedPdfDocument(openSandboxedPdfDocument(context, uri, password))
+): PdfDocument = coroutineScope {
+    // On older Android (or when forced), start the isolated text worker in parallel with the
+    // sandboxed renderer so both isolated processes warm up and open the file concurrently.
+    val preconnectText = forceCompatibilityText || !PdfCapabilities.canUseText()
+    val openedText = java.util.concurrent.atomic.AtomicReference<PdfTextBackend?>(null)
+    val textDeferred = if (preconnectText) {
+        async {
+            runCatching {
+                PdfTextClient.connect(context, uri, password).also { client ->
+                    openedText.set(client)
+                }
+            }
+        }
+    } else null
+    var renderer: CachedPdfDocument? = null
     try {
-        val document = if (!forceCompatibilityText && renderer.supportsTextSearch() && renderer.supportsTextSelection()) {
-            renderer
+        val openedRenderer = CachedPdfDocument(openSandboxedPdfDocument(context, uri, password))
+        renderer = openedRenderer
+        val needsCompatibilityText = forceCompatibilityText ||
+            !(openedRenderer.supportsTextSearch() && openedRenderer.supportsTextSelection())
+        val document = if (!needsCompatibilityText) {
+            textDeferred?.cancel()
+            runCatching { openedText.getAndSet(null)?.close() }
+            openedRenderer
         } else {
-            val backend = PdfTextClient.connect(context, uri, password)
+            val backend = textDeferred?.await()?.getOrThrow()
+                ?: PdfTextClient.connect(context, uri, password)
+            openedText.set(null)
             try {
-                CompatibilityPdfDocument(renderer, backend)
+                CompatibilityPdfDocument(openedRenderer, backend)
             } catch (failure: Throwable) {
                 runCatching { backend.close() }
                 throw failure
             }
         }
-        return StabilizedPdfDocument(document)
+        StabilizedPdfDocument(document)
     } catch (failure: Throwable) {
-        runCatching { renderer.close() }
+        textDeferred?.cancel()
+        runCatching { openedText.getAndSet(null)?.close() }
+        runCatching { renderer?.close() }
         throw failure
     }
 }
+
+private val EmptyCompatBitmapCache = PdfPageBitmapCache(0L)
 
 private fun snapPointToLines(lines: List<RectF>, x: Float, y: Float): PointF {
     if (lines.isEmpty()) return PointF(x, y)

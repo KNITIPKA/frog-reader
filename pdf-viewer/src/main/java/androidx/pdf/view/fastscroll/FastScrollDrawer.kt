@@ -82,6 +82,16 @@ public class FastScrollDrawer(
             textPaint.alpha = value
         }
 
+    internal fun refreshThemeColors() {
+        textPaint.color =
+            MaterialColors.getColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurface,
+                Color.BLACK,
+            )
+        textPaint.alpha = alpha
+    }
+
     internal var currentPageIndicatorLabel: String = ""
 
     internal var thumbBounds = RectF()

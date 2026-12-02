@@ -195,8 +195,13 @@ internal class PageManager(
             pages[page]?.setInvisible()
         }
         for (preview in previews) {
-            pages[preview.page]?.preparePreview(Size(preview.width, preview.height))
-            if (preview.page !in visible && preview.page !in detailPages) pages[preview.page]?.retainPreviewOnly()
+            val page = pages[preview.page]
+            // A stationary visible page that fits in a single full-page raster can render once at
+            // target resolution instead of rendering a low-res preview and immediately replacing it.
+            val skipPreview = preview.page in visible && stablePosition && !pauseBitmapFetch &&
+                page?.canSkipPreview(currentZoomLevel) == true
+            if (!skipPreview) page?.preparePreview(Size(preview.width, preview.height))
+            if (preview.page !in visible && preview.page !in detailPages) page?.retainPreviewOnly()
         }
         for (page in visible) pages[page]?.setVisible(currentZoomLevel,
             visiblePageAreas[page], stablePosition, pauseBitmapFetch, detailedAreas[page], detailLimits[page] ?: 0)
@@ -250,8 +255,10 @@ internal class PageManager(
                     backgroundScope,
                     maxBitmapSizePx,
                     onBitmapReady = {
-                        backgroundScope.launch {
-                            _bitmapUpdatedFlow.emit(PageBitmapState.PageBitmapReady(pageNum))
+                        if (!_bitmapUpdatedFlow.tryEmit(PageBitmapState.PageBitmapReady(pageNum))) {
+                            backgroundScope.launch {
+                                _bitmapUpdatedFlow.emit(PageBitmapState.PageBitmapReady(pageNum))
+                            }
                         }
                         _invalidationSignalFlow.tryEmit(Unit)
                     },

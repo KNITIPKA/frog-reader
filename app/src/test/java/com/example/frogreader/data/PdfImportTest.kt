@@ -420,6 +420,7 @@ class PdfImportTest {
         val removed = repository.saveBookMetadata(book.id, book.fileName, repository.editableMetadata(book.id).second, CoverEdit.Remove)
         assertNull(removed.coverFileName)
         assertFalse(removed.generatePdfCover)
+        assertTrue("Superseded PDF cover file must be removed", File(temp.root, "files/covers").list().orEmpty().isEmpty())
         val restarted = repository(source)
         restarted.savePdfCoverIfMissing(book.id, byteArrayOf(4, 5, 6), book.contentHash)
         assertEquals(removed, restarted.bookById(book.id))

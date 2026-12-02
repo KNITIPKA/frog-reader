@@ -21,6 +21,8 @@ import androidx.pdf.content.PdfPageGotoLinkContent
 import androidx.pdf.content.PdfPageLinkContent
 import androidx.pdf.content.SelectionBoundary
 import androidx.pdf.models.FormWidgetInfo
+import androidx.pdf.view.PdfPageBitmapCache
+import androidx.pdf.view.PdfSharedCacheDocument
 import java.util.IdentityHashMap
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -36,7 +38,21 @@ import java.util.concurrent.Executor
 internal class SinglePagePdfDocument(
     private val delegate: PdfDocument,
     val sourcePageIndex: Int,
-) : PdfDocument by delegate {
+) : PdfDocument by delegate, PdfSharedCacheDocument {
+    internal val sourceDocument: PdfDocument get() = delegate
+
+    override val bitmapCache: PdfPageBitmapCache
+        get() = (delegate as? PdfSharedCacheDocument)?.bitmapCache ?: EmptyPageBitmapCache
+
+    override fun cachePageIndex(localPageNum: Int): Int {
+        sourcePage(localPageNum)
+        return (delegate as? PdfSharedCacheDocument)?.cachePageIndex(sourcePageIndex) ?: sourcePageIndex
+    }
+
+    override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? {
+        sourcePage(localPageNum)
+        return (delegate as? PdfSharedCacheDocument)?.cachedPageInfo(sourcePageIndex)?.toLocal()
+    }
     init {
         require(sourcePageIndex in 0 until delegate.pageCount) { "PDF source page out of range" }
     }
@@ -202,3 +218,5 @@ internal class SinglePagePdfDocument(
         internalLinks.clear()
     }
 }
+
+private val EmptyPageBitmapCache = PdfPageBitmapCache(0L)

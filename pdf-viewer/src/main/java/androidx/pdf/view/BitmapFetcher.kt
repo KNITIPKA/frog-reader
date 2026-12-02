@@ -62,6 +62,8 @@ internal class BitmapFetcher(
     private val renderQueue: PdfRenderQueue,
 ) : AutoCloseable {
     private val bitmapSource = pdfDocument.getPageBitmapSource(pageNum)
+    private val sharedCache: PdfSharedCacheDocument? = pdfDocument as? PdfSharedCacheDocument
+    private val cachePageIndex: Int = sharedCache?.cachePageIndex(pageNum) ?: pageNum
     private var contents: PageContents? = null
     private var previewBitmap: FullPageBitmap? = null
     private var previewJob: Job? = null
@@ -87,14 +89,28 @@ internal class BitmapFetcher(
 
     val pageBitmaps: PageContents? get() = contents ?: previewBitmap
 
+    internal fun canSkipPreview(scale: Float): Boolean {
+        if (closed || previewBitmap != null || contents != null || !scale.isFinite() || scale <= 0f) return false
+        val resolution = TileResolutionPolicy.resolve(scale, renderScale)
+        return !needsTiling(resolution)
+    }
+
     fun preparePreview(size: Size) {
         if (closed || previewBitmap != null || previewJob?.isActive == true) return
         previewSize = size
+        sharedCache?.bitmapCache?.getBest(cachePageIndex)?.let { cached ->
+            previewBitmap = FullPageBitmap(cached.bitmap, cached.scale)
+            (contents as? TileBoard)?.let { if (it.fullPageBitmap == null) it.fullPageBitmap = cached.bitmap }
+            presentation.offer(pageBitmaps, visibleArea)
+            onBitmapReady(pageNum)
+            return
+        }
         val expected = previewGeneration
         previewJob = fetch(size, preview = true) { bitmap ->
             if (expected != previewGeneration) return@fetch false
-            previewBitmap = FullPageBitmap(bitmap, minOf(size.width.toFloat() / pageSize.x,
-                size.height.toFloat() / pageSize.y))
+            val scale = minOf(size.width.toFloat() / pageSize.x, size.height.toFloat() / pageSize.y)
+            sharedCache?.bitmapCache?.put(cachePageIndex, bitmap, scale)
+            previewBitmap = FullPageBitmap(bitmap, scale)
             (contents as? TileBoard)?.let { if (it.fullPageBitmap == null) it.fullPageBitmap = bitmap }
             true
         }
@@ -123,6 +139,7 @@ internal class BitmapFetcher(
         prefetchTileLimit = aheadTileLimit
         if (hasFormStateChanged) {
             // Content mutations invalidate every resolution, including previews and retained detail.
+            sharedCache?.bitmapCache?.invalidatePage(cachePageIndex)
             previewGeneration++
             previewJob?.cancel()
             previewBitmap = null
@@ -156,20 +173,41 @@ internal class BitmapFetcher(
                 board.fullPageBitmap = when (previous) {
                     is FullPageBitmap -> previous.bitmap
                     is TileBoard -> previous.fullPageBitmap
-                    else -> previewBitmap?.bitmap
+                    else -> previewBitmap?.bitmap ?: sharedCache?.bitmapCache?.getBest(cachePageIndex)?.bitmap
                 }
                 contents = board
                 if (board.fullPageBitmap == null) preparePreview(limitedSize(resolution,
                     Point(maxBitmapSizePx.x / 2, maxBitmapSizePx.y / 2)))
+                else {
+                    presentation.offer(board, visibleArea)
+                    onBitmapReady(pageNum)
+                }
             }
         }
         if (needsTiling(resolution)) {
             updateTiles(contents as TileBoard)
         } else if ((contents as? FullPageBitmap)?.bitmapScale != resolution && fullPageJob?.isActive != true) {
+            val targetSize = scaledSize(resolution)
+            val exactHit = sharedCache?.bitmapCache?.getExact(cachePageIndex, targetSize.width, targetSize.height)
+            if (exactHit != null) {
+                contents = FullPageBitmap(exactHit.bitmap, resolution)
+                presentation.offer(contents, visibleArea)
+                onBitmapReady(pageNum)
+                return
+            }
+            if (previewBitmap == null && contents == null) {
+                sharedCache?.bitmapCache?.getBest(cachePageIndex)?.let { best ->
+                    previewBitmap = FullPageBitmap(best.bitmap, best.scale)
+                    presentation.offer(previewBitmap, visibleArea)
+                    onBitmapReady(pageNum)
+                }
+            }
             val expected = generation
-            fullPageJob = fetch(scaledSize(resolution)) { bitmap ->
+            val urgent = previewBitmap == null && contents == null && !visibleArea.isEmpty
+            fullPageJob = fetch(targetSize, urgent = urgent) { bitmap ->
                 if (generation != expected) return@fetch false
                 fullPageJob = null
+                sharedCache?.bitmapCache?.put(cachePageIndex, bitmap, resolution)
                 contents = FullPageBitmap(bitmap, resolution)
                 presentation.offer(contents, visibleArea)
                 refineLatestScale()
@@ -380,10 +418,10 @@ internal class BitmapFetcher(
 
     /** A callback accepts ownership on Main, after cancellation and generation checks. */
     private fun fetch(size: Size, region: Rect? = null, preview: Boolean = false, area: RectF? = null,
-        publish: (Bitmap) -> Boolean): Job = backgroundScope.launch {
+        urgent: Boolean = false, publish: (Bitmap) -> Boolean): Job = backgroundScope.launch {
         var produced: Bitmap? = null
         try {
-            val bitmap = renderQueue.render(pageNum, preview, area) {
+            val bitmap = renderQueue.render(pageNum, preview, area, urgent = urgent) {
                 bitmapSource.getBitmap(size, region).also { produced = it }
             }
             ensureActive()
@@ -411,9 +449,7 @@ internal class BitmapFetcher(
         (pageSize.x * scale).roundToInt().coerceAtLeast(1),
         (pageSize.y * scale).roundToInt().coerceAtLeast(1))
 
-    private fun needsTiling(scale: Float) =
-        pageSize.x * scale >= maxBitmapSizePx.x || pageSize.y * scale >= maxBitmapSizePx.y ||
-            pageSize.x.toDouble() * pageSize.y * scale * scale > MAX_VIEWPORT_PIXELS
+    private fun needsTiling(scale: Float) = needsTiling(pageSize, maxBitmapSizePx, scale)
 
     private fun limitedSize(scale: Float, maxSize: Point): Size = scaledSize(minOf(scale,
         maxSize.x.toFloat() / pageSize.x, maxSize.y.toFloat() / pageSize.y))
@@ -434,6 +470,10 @@ internal class BitmapFetcher(
         private const val PAN_CACHE_BYTES = 8L * 1024 * 1024
         private const val MAX_VIEWPORT_PIXELS = 8L * 1024 * 1024
         private const val MAX_RASTER_DIMENSION = 4096
+
+        internal fun needsTiling(pageSize: Point, maxBitmapSizePx: Point, scale: Float): Boolean =
+            pageSize.x * scale >= maxBitmapSizePx.x || pageSize.y * scale >= maxBitmapSizePx.y ||
+                pageSize.x.toDouble() * pageSize.y * scale * scale > MAX_VIEWPORT_PIXELS
     }
 }
 

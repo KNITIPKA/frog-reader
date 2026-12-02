@@ -469,6 +469,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     public var zoom: Float = DEFAULT_INIT_ZOOM
         set(value) {
             checkMainThread()
+            if (!value.isFinite() || value <= 0f) return
             field = value
             onViewportChanged()
         }
@@ -712,11 +713,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     }
 
     /**
-     * The [CoroutineScope] used to make suspending calls to [PdfDocument]. The size of the fixed
-     * thread pool is arbitrary and subject to tuning.
+     * The [CoroutineScope] used to make suspending calls to [PdfDocument]. Shares a bounded
+     * process-wide worker pool with a per-view [SupervisorJob] so rapid paging never leaks OS
+     * threads across short-lived [PdfView] instances.
      */
     internal var backgroundScope: CoroutineScope =
-        CoroutineScope(Executors.newFixedThreadPool(5).asCoroutineDispatcher() + SupervisorJob())
+        CoroutineScope(SHARED_BACKGROUND_DISPATCHER + SupervisorJob())
 
     private lateinit var mainDispatcher: CoroutineDispatcher
 
@@ -725,7 +727,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     private var pageManager: PageManager? = null
     private var detailRenderAhead = DetailRenderAheadPolicy()
-    private val selectionMenuManager: SelectionMenuManager = SelectionMenuManager(context)
+    private val selectionMenuManager: SelectionMenuManager by lazy(LazyThreadSafetyMode.NONE) {
+        SelectionMenuManager(context)
+    }
     private var formWidgetInteractionHandler: FormWidgetInteractionHandler? = null
     private var formWidgetMetadataLoader: FormWidgetMetadataLoader? = null
     private var layoutInfoCollector: Job? = null
@@ -737,7 +741,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private var hintTextCollector: Job? = null
 
     private var deferredScrollTarget: DeferredScrollTarget? = null
-    private val onScrollDeferred: (DeferredScrollTarget) -> Unit = { deferredScrollTarget = it }
+    private val onDeferredScrollTargetChanged: (DeferredScrollTarget?) -> Unit = { deferredScrollTarget = it }
+    private var pendingInitialViewport: PdfInitialViewport? = null
+    private var suppressFastScrollerOnShift: Boolean = false
 
     private var lastOrientation: Int = resources.configuration.orientation
 
@@ -849,6 +855,22 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     @set:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public var onFastScrollTargetPageChanged: ((Int?) -> Unit)? = null
 
+    /**
+     * Suppresses single-finger scroll/fling/long-press/tap while an enclosing pager owns a
+     * horizontal page drag, keeping the complete touch stream alive for a delayed pinch finger.
+     */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @set:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public var isExternalPageDragActive: Boolean = false
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public val canScrollHorizontallyInViewport: Boolean
+        get() = computeHorizontalScrollRange() > 2
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public val canScrollVerticallyInViewport: Boolean
+        get() = computeVerticalScrollRange() > 4
+
     private var fastScrollTopInset = 0
     private var fastScrollBottomInset = 0
 
@@ -859,6 +881,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         if (fastScrollTopInset == topInset && fastScrollBottomInset == bottomInset) return
         fastScrollTopInset = topInset
         fastScrollBottomInset = bottomInset
+        invalidate()
+    }
+
+    /** Refreshes fast-scroll label ink and redraws without recreating this view or its bitmaps. */
+    public fun refreshThemeColors() {
+        fastScroller?.fastScrollDrawer?.refreshThemeColors()
         invalidate()
     }
 
@@ -914,6 +942,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     // To avoid allocations during drawing
     private val visibleAreaRect = RectF()
+    private val fallbackViewportRect = RectF()
+    private val fallbackPageRect = RectF()
     private val pageLoadingPlaceholder = PageLoadingPlaceholder()
     private var fastScrollFraction: Double? = null
     private var fastScrollTargetPage: Int? = null
@@ -1062,7 +1092,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     public fun scrollToPage(pageNum: Int) {
         checkMainThread()
         clearFastScrollPosition()
-        scrollDelegate.scrollToPage(pageNum, onScrollDeferred)
+        scrollDelegate.scrollToPage(pageNum, onDeferredScrollTargetChanged)
     }
 
     /**
@@ -1076,7 +1106,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     public fun scrollToPosition(position: PdfPoint) {
         checkMainThread()
         clearFastScrollPosition()
-        scrollDelegate.scrollToPosition(position, ScrollAlignment.CENTRE, onScrollDeferred)
+        scrollDelegate.scrollToPosition(position, ScrollAlignment.CENTRE, onDeferredScrollTargetChanged)
     }
 
     /**
@@ -1090,7 +1120,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
      */
     internal fun scrollToPosition(position: PdfPoint, @ScrollAlignmentDef alignment: Int) {
         clearFastScrollPosition()
-        scrollDelegate.scrollToPosition(position, alignment, onScrollDeferred)
+        scrollDelegate.scrollToPosition(position, alignment, onDeferredScrollTargetChanged)
     }
 
     /**
@@ -1315,6 +1345,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val localPageLayoutManager = pageLayoutManager ?: return
+        val pending = pendingInitialViewport
+        if (pending != null || localPageLayoutManager.reach < 0) {
+            drawPendingPlaceholder(canvas, pending)
+            return
+        }
         canvas.save()
         if (clipToPadding) {
             canvas.clipRect(
@@ -1349,7 +1384,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             }
 
             if (isAnyBitmapAvailable && notifyFirstContentLoad) {
-                post { onFirstContentLoadListeners.forEach { it.onFirstContentLoad() } }
+                post {
+                    onFirstContentLoadListeners.forEach { it.onFirstContentLoad() }
+                    if (!startedFetchingAllDimensions && pageLayoutManager != null) {
+                        startedFetchingAllDimensions = true
+                        pageLayoutManager?.fetchAllPageDimensionsInBgGradually()
+                    }
+                }
                 notifyFirstContentLoad = false
                 isFirstPageRendered = true
             }
@@ -1362,6 +1403,32 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         if (enableDefaultFastScrollerRendering) {
             drawFastScroller(canvas, Point(scrollX, scrollY))
         }
+    }
+
+    private fun drawPendingPlaceholder(canvas: Canvas, pending: PdfInitialViewport?) {
+        val w = viewportWidth.toFloat()
+        val h = viewportHeight.toFloat()
+        val effectivePending = pending ?: context.findHostConfig()?.initialViewport()
+        val fw = effectivePending?.fallbackPageWidth ?: 0
+        val fh = effectivePending?.fallbackPageHeight ?: 0
+        if (!computeFallbackPageRect(w, h, fw, fh, effectivePending?.fitWholePage == true, fallbackPageRect)) {
+            return
+        }
+        canvas.save()
+        if (clipToPadding) {
+            canvas.clipRect(
+                scrollX + paddingLeft.toFloat(),
+                scrollY + paddingTop.toFloat(),
+                scrollX + (width.toFloat() - paddingRight),
+                scrollY + (height.toFloat() - paddingBottom),
+            )
+        }
+        canvas.translate(scrollX + paddingLeft.toFloat(), scrollY + paddingTop.toFloat())
+        fallbackViewportRect.set(0f, 0f, w, h)
+        pageLoadingPlaceholder.beginFrame(fallbackViewportRect)
+        pageLoadingPlaceholder.draw(canvas, fallbackPageRect)
+        canvas.restore()
+        if (pageLoadingPlaceholder.animating) postInvalidateOnAnimation()
     }
 
     /** Draws the fast scroller UI in view coordinates. */
@@ -1556,7 +1623,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         super.onScrollChanged(l, t, oldl, oldt)
         // TODO(b/390003204): Prevent showing of the scrubber when the document only been
         //  translated on the x-axis
-        if (t != oldt) {
+        if (t != oldt && !suppressFastScrollerOnShift) {
             maybeShowFastScroller()
         }
         manageActionModeOnScroll()
@@ -1564,7 +1631,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (pendingZoomRecalculation) {
+        if (pendingInitialViewport != null) {
+            tryApplyPendingInitialViewport()
+        } else if (pendingZoomRecalculation) {
             this.zoom = getFitToWidthZoom()
             pendingZoomRecalculation = false
         }
@@ -1608,30 +1677,36 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private fun maybeAdjustZoomAndScroll() {
         val localScrollPosition = scrollPositionToRestore
         val localOldWidth = oldWidth
+        if (width <= 0 || height <= 0) return
         /**
          * We only want to adjust zoom if we're restoring from a saved state or PdfView's size has
          * changed, i.e. we'll have a valid [oldWidth] to use.
          *
          * For view init scenario, [getFitToWidthZoom] should be enough to fit to width.
          */
-        if (localOldWidth != null) {
+        if (localOldWidth != null && localOldWidth > 0) {
             // Either we're restoring or view size has changed; adjust zoom by factor of w / oldW.
             val factor = width.toFloat() / localOldWidth
-            val resolvedZoom = zoomToRestore ?: zoom
+            val resolvedZoom = (zoomToRestore ?: zoom).takeIf { it.isFinite() && it > 0f } ?: DEFAULT_INIT_ZOOM
 
             // Calculate new zoom, clamped between min and max zoom possible.
             val newZoom = (resolvedZoom * factor).coerceIn(minZoom, maxZoom)
-            this.zoom = newZoom
-            zoomToRestore = null
+            if (newZoom.isFinite() && newZoom > 0f) {
+                this.zoom = newZoom
+                zoomToRestore = null
 
-            /**
-             * If view isn't recreated, we won't have a scroll position from bundle. In this case,
-             * adjust view's current scrollX and scrollY according to change in zoom.
-             */
-            if (localScrollPosition == null) {
-                val newScrollX = (scrollX * (newZoom / resolvedZoom)).roundToInt()
-                val newScrollY = (scrollY * (newZoom / resolvedZoom)).roundToInt()
-                scrollTo(newScrollX, newScrollY)
+                /**
+                 * If view isn't recreated, we won't have a scroll position from bundle. In this case,
+                 * adjust view's current scrollX and scrollY according to change in zoom.
+                 */
+                if (localScrollPosition == null) {
+                    val ratio = newZoom / resolvedZoom
+                    if (ratio.isFinite()) {
+                        val newScrollX = (scrollX * ratio).roundToInt()
+                        val newScrollY = (scrollY * ratio).roundToInt()
+                        scrollTo(newScrollX, newScrollY)
+                    }
+                }
             }
         }
 
@@ -1658,6 +1733,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
         accessibilityManager.addAccessibilityStateChangeListener(accessibilityStateChangeHandler)
         formWidgetInteractionHandler?.interactionListener = pdfAutofillHandler?.interactionListener
+        // If this view was previously detached before dimensions arrived, resume loading them.
+        pageLayoutManager?.let { manager ->
+            if (manager.reach < 0) {
+                manager.requestPageUrgently(pendingInitialViewport?.pageIndex ?: 0)
+            }
+        }
         // PageManager is being reset on onDetachToWindow we should make sure we set it back.
         maybeUpdatePageVisibility()
     }
@@ -1678,7 +1759,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         stopCollectingData()
         onSelectionUiSignal(SelectionUiSignal.ToggleActionMode(show = false))
         awaitingFirstLayout = true
+        startedFetchingAllDimensions = false
         pageManager?.cleanup()
+        backgroundScope.coroutineContext.cancelChildren()
 
         pdfDocument?.removeOnPdfContentInvalidatedListener(onPdfContentInvalidatedListener)
         accessibilityManager.removeAccessibilityStateChangeListener(accessibilityStateChangeHandler)
@@ -1689,6 +1772,21 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     override fun onSaveInstanceState(): Parcelable? {
         val superState = super.onSaveInstanceState()
+        val localPageLayoutManager = pageLayoutManager
+        // Do not persist unlaid-out, unfitted, or empty layout state (e.g. from fast pager prefetch
+        // churn): restoring viewWidth=0 or reach=-1 would blow up zoom or crash with NaN.
+        if (
+            pendingInitialViewport != null ||
+                localPageLayoutManager == null ||
+                localPageLayoutManager.reach < 0 ||
+                width <= 0 ||
+                viewportWidth <= 0 ||
+                viewportHeight <= 0 ||
+                !zoom.isFinite() ||
+                zoom <= 0f
+        ) {
+            return superState
+        }
         val state = PdfViewSavedState(superState)
         state.zoom = zoom
         state.viewWidth = width
@@ -1706,9 +1804,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         state.horizontalPageSpacing = horizontalPageSpacing
         state.verticalPageSpacing = verticalPageSpacing
         state.documentUri = pdfDocument?.uri
-        state.paginationModel = pageLayoutManager?.paginationModel
-        state.layoutStrategy = pageLayoutManager?.layoutStrategy
-        state.pdfFormFillingState = pageLayoutManager?.pdfFormFillingState
+        state.paginationModel = localPageLayoutManager.paginationModel
+        state.layoutStrategy = localPageLayoutManager.layoutStrategy
+        state.pdfFormFillingState = localPageLayoutManager.pdfFormFillingState
         val isChangingConfigurations = context.findActivity()?.isChangingConfigurations == true
         state.selectionModel =
             selectionStateManager?.selectionModel?.value?.let {
@@ -1850,7 +1948,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         val localPdfDocument = pdfDocument ?: return false
         if (
             localPdfDocument.uri != localStateToRestore.documentUri ||
-                !localStateToRestore.hasEnoughStateToRestore
+                !localStateToRestore.hasEnoughStateToRestore ||
+                localStateToRestore.paginationModel?.numPages != localPdfDocument.pageCount
         ) {
             stateToRestore = null
             return false
@@ -1924,6 +2023,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     }
 
     private fun scrollToRestoredPosition(position: PointF, zoom: Float) {
+        if (
+            !position.x.isFinite() ||
+                !position.y.isFinite() ||
+                !zoom.isFinite() ||
+                zoom <= 0f ||
+                viewportWidth <= 0 ||
+                viewportHeight <= 0
+        ) {
+            scrollPositionToRestore = null
+            zoomToRestore = null
+            return
+        }
         this.zoom = zoom
         val scrollX = (position.x * zoom - viewportWidth / 2f).roundToInt()
         val scrollY = (position.y * zoom - viewportHeight / 2f).roundToInt()
@@ -2180,6 +2291,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         // We'll either create our layout and selection managers from restored state, or
         // instantiate new ones
         if (!maybeRestoreState()) {
+            val initialViewport = context.findHostConfig()?.initialViewport()?.let { config ->
+                config.copy(pageIndex = config.pageIndex.coerceIn(0, localPdfDocument.pageCount - 1))
+            }
+            pendingInitialViewport = initialViewport
+            val initialPage = initialViewport?.pageIndex ?: 0
             pageLayoutManager =
                 PageLayoutManager(
                         localPdfDocument,
@@ -2189,8 +2305,36 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                         verticalPageSpacingPx = verticalPageSpacing.toFloat(),
                         errorFlow = errorFlow,
                         isFormFillingEnabled = { isFormFillingEnabled },
+                        initialPage = initialPage,
+                        onPageShiftedAboveViewport = ::adjustScrollForLayoutShift,
                     )
-                    .apply { onViewportChanged() }
+                    .also { manager ->
+                        val formConfig = PdfFormFillingConfig(
+                            { isFormFillingEnabled },
+                            context.getColor(R.color.form_fields_highlight_color),
+                        )
+                        val seeded = manager.consumeSeededPages()
+                        for (pageInfo in seeded) {
+                            pageManager?.addPage(
+                                pageInfo.pageNum,
+                                Point(pageInfo.width, pageInfo.height),
+                                zoom,
+                                positionIsStable,
+                                viewArea = null,
+                                pauseBitmapFetch = true,
+                                pdfFormFillingConfig = formConfig,
+                                formWidgetInfos = pageInfo.formWidgetInfos,
+                            )
+                        }
+                        if (pendingInitialViewport != null) {
+                            tryApplyPendingInitialViewport()
+                        } else {
+                            onViewportChanged()
+                            if (seeded.any { it.pageNum == minOf(localPdfDocument.pageCount - 1, pagesPerRow - 1) }) {
+                                setInitialZoomScroll()
+                            }
+                        }
+                    }
 
             val isImageSelectionAvailable =
                 isImageSelectionAvailableInSdk() && isImageSelectionEnabled
@@ -2223,10 +2367,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         // If not, we'll start doing this when we _are_ attached to a visible window
         if (isAttachedToVisibleWindow) {
             startCollectingData()
-        } else {
-            // Fetch the page dimensions upfront.
-            startedFetchingAllDimensions = true
-            pageLayoutManager?.fetchAllPageDimensionsInBgGradually()
         }
     }
 
@@ -2373,6 +2513,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         pageLayoutManager = null
         formFillingEditText = null
         startedFetchingAllDimensions = false
+        pendingInitialViewport = null
+        deferredScrollTarget = null
         backgroundScope.coroutineContext.cancelChildren()
         pdfDocument?.removeOnPdfContentInvalidatedListener(onPdfContentInvalidatedListener)
         stopCollectingData()
@@ -2386,7 +2528,61 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         zoom = DEFAULT_INIT_ZOOM
     }
 
+    private fun tryApplyPendingInitialViewport(): Boolean {
+        val pending = pendingInitialViewport ?: return false
+        val localPageLayoutManager = pageLayoutManager ?: return false
+        if (viewportWidth <= 0 || viewportHeight <= 0) return false
+        if (!localPageLayoutManager.isPageLoaded(pending.pageIndex)) return false
+        val pageSize = localPageLayoutManager.getPageSize(pending.pageIndex) ?: return false
+        if (pageSize.x <= 0 || pageSize.y <= 0) return false
+
+        pendingInitialViewport = null
+        pendingZoomRecalculation = false
+        val targetZoom = when {
+            pending.zoom != null && pending.zoom.isFinite() && pending.zoom > 0f ->
+                pending.zoom.coerceAtMost(maxZoom)
+            pending.fitWholePage ->
+                minOf(viewportWidth.toFloat() / pageSize.x, viewportHeight.toFloat() / pageSize.y)
+                    .coerceAtMost(maxZoom)
+            else -> getFitToWidthZoom()
+        }
+        val targetPoint = PdfPoint(
+            pending.pageIndex,
+            PointF(pending.x ?: (pageSize.x / 2f), pending.y ?: (pageSize.y / 2f)),
+        )
+        deferViewportUpdate = true
+        suppressFastScrollerOnShift = true
+        try {
+            this.zoom = targetZoom
+            scrollDelegate.scrollToPosition(targetPoint, ScrollAlignment.CENTRE) {}
+            prevScrollY = scrollY
+        } finally {
+            suppressFastScrollerOnShift = false
+            deferViewportUpdate = false
+        }
+        onViewportChanged()
+        invalidate()
+        return true
+    }
+
+    private fun adjustScrollForLayoutShift(deltaY: Float) {
+        if (deltaY == 0f || pendingInitialViewport != null) return
+        val pixelDelta = (deltaY * zoom).roundToInt()
+        if (pixelDelta == 0) return
+        val targetY = (scrollY + pixelDelta).coerceIn(minVerticalScrollPosition..computeVerticalScrollRange())
+        if (targetY != scrollY) {
+            suppressFastScrollerOnShift = true
+            try {
+                super.scrollTo(scrollX, targetY)
+                prevScrollY = scrollY
+            } finally {
+                suppressFastScrollerOnShift = false
+            }
+        }
+    }
+
     private fun maybeUpdatePageVisibility() {
+        if (pendingInitialViewport != null) return
         val localPageLayoutManager = pageLayoutManager ?: return
         val visiblePageAreas = localPageLayoutManager.visiblePageAreas
         val viewport = RectF(getVisibleAreaInContentCoords())
@@ -2422,7 +2618,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 !gestureTracker.matches(GestureTracker.Gesture.ZOOM) && doubleTapAnimator?.isRunning != true,
         )
 
-        if (!startedFetchingAllDimensions) {
+        if (!startedFetchingAllDimensions && isFirstPageRendered) {
             startedFetchingAllDimensions = true
             pageLayoutManager?.fetchAllPageDimensionsInBgGradually()
         }
@@ -2430,6 +2626,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     /** Sets the initial zoom to fit the content width and centers the view. */
     private fun setInitialZoomScroll() {
+        if (pendingInitialViewport != null) return
         // Only set default zoom if zoom is still the initial value
         if (zoom == DEFAULT_INIT_ZOOM) {
             this.zoom = getFitToWidthZoom()
@@ -2447,20 +2644,24 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         val formWidgetInfos = pageInfo.formWidgetInfos
 
         val localPageLayoutManager = pageLayoutManager ?: return
-        val visiblePageArea = localPageLayoutManager.visiblePageAreas.get(pageNum)
+        val visiblePageArea = if (pendingInitialViewport != null) null else localPageLayoutManager.visiblePageAreas.get(pageNum)
         pageManager?.addPage(
             pageNum,
             size,
             zoom,
             positionIsStable,
             visiblePageArea,
-            localPageLayoutManager.layingOutPages,
+            localPageLayoutManager.layingOutPages || pendingInitialViewport != null,
             PdfFormFillingConfig(
                 { isFormFillingEnabled },
                 context.getColor(R.color.form_fields_highlight_color),
             ),
             formWidgetInfos,
         )
+        if (pendingInitialViewport != null) {
+            tryApplyPendingInitialViewport()
+            return
+        }
         // Resolve the same thumb position against the improved geometry before publishing it.
         if (fastScrollFraction != null) {
             applyFastScrollPosition()
@@ -2479,13 +2680,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
         when (val target = deferredScrollTarget) {
             is DeferredScrollTarget.ToPage -> {
-                if (target.pageNum <= pageInfo.pageNum) {
+                if (localPageLayoutManager.isPageLoaded(target.pageNum)) {
                     scrollDelegate.scrollToPage(target.pageNum) {}
                     deferredScrollTarget = null
                 }
             }
             is DeferredScrollTarget.ToPosition -> {
-                if (target.position.pageNum <= pageInfo.pageNum) {
+                if (localPageLayoutManager.isPageLoaded(target.position.pageNum)) {
                     scrollDelegate.scrollToPosition(target.position, ScrollAlignment.CENTRE) {}
                     deferredScrollTarget = null
                 }
@@ -2726,6 +2927,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             distanceX: Float,
             distanceY: Float,
         ): Boolean {
+            if (isExternalPageDragActive) return false
             var dx = distanceX.roundToInt()
             val dy = distanceY.roundToInt()
 
@@ -2767,6 +2969,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             velocityX: Float,
             velocityY: Float,
         ): Boolean {
+            if (isExternalPageDragActive) return false
             // Assume a fling in a roughly vertical direction was meant to be exactly vertical.
             val myVelocityX =
                 if (velocityY / velocityX > SCROLL_CORRECTION_RATIO) {
@@ -2792,6 +2995,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         }
 
         override fun onLongPress(e: MotionEvent) {
+            if (isExternalPageDragActive) return
             super.onLongPress(e)
             this@PdfView.requestFocus()
             val localPageLayoutManager = pageLayoutManager ?: return super.onLongPress(e)
@@ -2872,6 +3076,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            if (isExternalPageDragActive) return false
             this@PdfView.requestFocus()
             commitFormFillingEditText()
             selectionStateManager?.clearCurrentSelection()
@@ -3042,6 +3247,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         /** The amount to control how much it scrolls while selection */
         private const val AUTO_SCROLL_BY_VALUE = 20
 
+        private val SHARED_BACKGROUND_DISPATCHER: CoroutineDispatcher =
+            Executors.newFixedThreadPool(5) { runnable ->
+                Thread(runnable, "PdfView-Worker").apply { isDaemon = true }
+            }.asCoroutineDispatcher()
+
         private val ZOOM_OR_SCROLL_GESTURES =
             setOf(
                 GestureTracker.Gesture.ZOOM,
@@ -3067,6 +3277,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             when (this) {
                 is Activity -> this
                 is ContextWrapper -> baseContext.findActivity()
+                else -> null
+            }
+
+        internal tailrec fun Context.findHostConfig(): PdfViewHostConfig? =
+            when (this) {
+                is PdfViewHostConfig -> this
+                is ContextWrapper -> baseContext.findHostConfig()
                 else -> null
             }
 

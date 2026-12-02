@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,6 +55,9 @@ import androidx.pdf.PdfDocument
 import androidx.pdf.PdfPoint
 import androidx.pdf.PdfRect
 import androidx.pdf.compose.PdfViewerState
+import androidx.pdf.view.PdfInitialViewport
+import androidx.pdf.view.PdfSharedCacheDocument
+import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.MainActivity
 import com.example.frogreader.R
 import com.example.frogreader.data.effectiveTheme
@@ -86,11 +90,13 @@ internal fun PdfReaderScreen(
     onBack: () -> Unit,
     onExitToLibrary: () -> Unit,
     contentMotion: Modifier = Modifier,
+    updateNotice: ReaderUpdateNotice? = null,
 ) {
     val model: PdfReaderViewModel = viewModel(key = "pdf-reader-$bookId", factory = PdfReaderViewModel.factory(bookId))
     val notes = rememberPdfNotesState(bookId, model.writeSessionId)
     val state by model.state.collectAsStateWithLifecycle()
     val book by model.book.collectAsStateWithLifecycle()
+    val readerSettings by model.settings.collectAsStateWithLifecycle()
     val appSettings by model.appSettings.collectAsStateWithLifecycle()
     val saveError by model.saveError.collectAsStateWithLifecycle()
     val pdfAnnotationError by model.pdfAnnotationError.collectAsStateWithLifecycle()
@@ -100,7 +106,7 @@ internal fun PdfReaderScreen(
     val finished by model.finished.collectAsStateWithLifecycle()
     val review by model.completionReview.collectAsStateWithLifecycle()
     val appTheme = appSettings.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme())
-    val theme = book?.readerSettings?.pdfTheme ?: appTheme
+    val theme = readerSettings.pdfTheme ?: appTheme
     var chrome by rememberSaveable(bookId) { mutableStateOf(false) }
     var panel by rememberSaveable(bookId) { mutableIntStateOf(0) }
     var searchVisible by rememberSaveable(bookId) { mutableStateOf(false) }
@@ -109,12 +115,14 @@ internal fun PdfReaderScreen(
     var brightness by remember { mutableStateOf<Float?>(null) }
     val activity = LocalActivity.current
     val owner = LocalLifecycleOwner.current
+    LaunchedEffect(activity) {
+        (activity?.applicationContext as? FrogReaderApp)?.pdfSandboxWarmup?.markPdfLibraryPresent()
+    }
     SystemBarsEffect(
         theme = if (panel == 3) appTheme else theme,
         chromeVisible = chrome || drawerOpen || panel != 0 || searchVisible || finished ||
             notes.draft.value != null || notes.viewedId.value != null || state !is PdfReaderState.Ready,
         restoreTheme = appTheme,
-        hideStatusBar = panel != 3,
     )
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -167,14 +175,15 @@ internal fun PdfReaderScreen(
     BackHandler(panel != 0 || searchVisible || finished) {
         when {
             panel != 0 -> panel = 0
-            searchVisible -> { searchVisible = false; model.setSearchInput("") }
+            searchVisible -> searchVisible = false
             finished -> model.saveCompletionReview(onExitToLibrary)
         }
     }
     FrogReaderTheme(theme, appSettings.dynamicColor) {
         val scheme = MaterialTheme.colorScheme
         val colors = readerColors(theme, scheme)
-        Box(Modifier.fillMaxSize().background(colors.background)) {
+        val notice = updateNotice.takeIf { state is PdfReaderState.Ready && book != null }
+        ReaderUpdateLayout(notice, colors, ReaderChromeStyle.REGULAR) {
             when (val current = state) {
                 PdfReaderState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 is PdfReaderState.Password -> PdfPasswordPrompt(current.textAvailable, onBack, model::load)
@@ -194,6 +203,8 @@ internal fun PdfReaderScreen(
                             drawerOpen, { drawerOpen = it }, brightness, changeBrightness,
                             interactionsEnabled = resumed && panel == 0 && !offerReread && !finished && !saveError,
                             notes = notes,
+                            // ReaderUpdateLayout is an overlay and never shrinks the reader viewport.
+                            hasUpdateNotice = false,
                         )
                         if (panel == 3) FrogReaderTheme(appTheme, appSettings.dynamicColor) {
                             com.example.frogreader.ui.library.BookInfoScreen(bookId = bookId, onBack = { panel = 0 })
@@ -251,6 +262,7 @@ internal fun PdfReadingSurface(
     changeBrightness: (Float?) -> Unit,
     interactionsEnabled: Boolean = active,
     notes: PdfNotesState = rememberPdfNotesState(book.id, model.writeSessionId),
+    hasUpdateNotice: Boolean = false,
 ) {
     val readerSettings by model.settings.collectAsStateWithLifecycle()
     val background = colors.background
@@ -263,16 +275,53 @@ internal fun PdfReadingSurface(
     var currentLocation by remember { mutableStateOf(initialLocation) }
     var singlePageIndex by remember { mutableIntStateOf(initialLocation?.pageIndex ?: 0) }
     var singlePage by remember { mutableStateOf(readerSettings.pdfSinglePage) }
+    var incomingSinglePage by remember { mutableStateOf<Boolean?>(null) }
+    var incomingPageIndex by remember { mutableIntStateOf(initialLocation?.pageIndex ?: 0) }
+    var continuousGeneration by remember { mutableIntStateOf(0) }
+    var pagesGeneration by remember { mutableIntStateOf(0) }
+    var continuousTarget by remember { mutableStateOf(initialLocation) }
+    var pagesTarget by remember { mutableStateOf(initialLocation) }
     var pendingLocation by remember { mutableStateOf<DocumentLocation.Pdf?>(null) }
-    val pageViewports = remember(document, singlePage) { PdfPageViewports(document) }
+    var initialOpenComplete by remember { mutableStateOf(false) }
+    val mountContinuous = !singlePage || incomingSinglePage == false
+    val mountPages = singlePage || incomingSinglePage == true
+    val pageViewports = remember(document, pagesGeneration) {
+        val loc = pagesTarget
+        val startPage = if (incomingSinglePage == true) incomingPageIndex else singlePageIndex
+        val fallback = document.unwrapCachedPdfDocument()?.nearestCachedPageInfo(startPage)
+        PdfPageViewports(
+            source = document,
+            initialPage = startPage,
+            initialTarget = if (loc != null && loc.pageIndex == startPage) PdfInitialViewport(
+                pageIndex = 0, x = loc.x, y = loc.y, zoom = loc.zoom, fitWholePage = true,
+                fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
+            ) else PdfInitialViewport(
+                pageIndex = 0, fitWholePage = true,
+                fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
+            ),
+        )
+    }
     DisposableEffect(pageViewports) { onDispose { pageViewports.close() } }
-    val continuousViewport = remember(document, singlePage) { PdfPageViewport(document) }
-    val pager = key(document, singlePage) {
-        rememberPagerState(initialPage = singlePageIndex) { document.pageCount }
+    val continuousViewport = remember(document, continuousGeneration) {
+        val loc = continuousTarget
+        val startPage = loc?.pageIndex ?: 0
+        val fallback = document.unwrapCachedPdfDocument()?.nearestCachedPageInfo(startPage)
+        PdfPageViewport(
+            document = document,
+            initialTarget = if (loc != null) PdfInitialViewport(
+                pageIndex = loc.pageIndex, x = loc.x, y = loc.y, zoom = loc.zoom, fitWholePage = false,
+                fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
+            ) else PdfInitialViewport(
+                pageIndex = 0, fitWholePage = false,
+                fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
+            ),
+        )
+    }
+    val pager = key(document, pagesGeneration) {
+        val startPage = if (incomingSinglePage == true) incomingPageIndex else singlePageIndex
+        rememberPagerState(initialPage = startPage) { document.pageCount }
     }
     val currentPager by rememberUpdatedState(pager)
-    val currentPageViewports by rememberUpdatedState(pageViewports)
-    SideEffect { pageViewports.trim(pager.currentPage) }
     val viewport = if (singlePage) pageViewports.page(singlePageIndex) else continuousViewport
     val currentViewport by rememberUpdatedState(viewport)
     val renderDocument = viewport.document
@@ -288,6 +337,8 @@ internal fun PdfReadingSurface(
     var pointerDown by remember { mutableStateOf(false) }
     var draggingPage by remember { mutableStateOf(false) }
     var pageTurnJob by remember { mutableStateOf<Job?>(null) }
+    var settlingTarget by remember { mutableStateOf<Int?>(null) }
+    SideEffect { if (mountPages) pageViewports.trim(if (draggingPage) pager.currentPage else singlePageIndex) }
     val composeView = androidx.compose.ui.platform.LocalView.current
     var loadedViewer by viewport::nativeView
     var fastScrolling by remember(loadedViewer) { mutableStateOf(false) }
@@ -307,6 +358,7 @@ internal fun PdfReadingSurface(
     val query by model.searchInput.collectAsStateWithLifecycle()
     var matchIndex by remember { mutableIntStateOf(0) }
     val search by model.search.collectAsStateWithLifecycle()
+    val visibleSearchMatches = if (searchVisible) search.matches else emptyList()
     val outline by model.outline.collectAsStateWithLifecycle()
     val navigation by model.navigation.collectAsStateWithLifecycle()
     val app by model.appSettings.collectAsStateWithLifecycle()
@@ -346,28 +398,66 @@ internal fun PdfReadingSurface(
     }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(readerSettings.pdfSinglePage) {
-        if (singlePage != readerSettings.pdfSinglePage) {
-            pageTurnJob?.cancel()
-            pendingLocation = currentLocation ?: DocumentLocation.Pdf(singlePageIndex)
-            singlePageIndex = currentLocation?.pageIndex ?: singlePageIndex
-            restored = false
-            // A pager that is not composed has no layout: scrolling it before enabling
-            // Pages suspends indefinitely and prevents the mode change from taking effect.
-            singlePage = readerSettings.pdfSinglePage
-            // The new mode gets a fresh pager at this source page. Its old, detached layout
-            // and any gesture callbacks must not retain the previous mode's viewports.
-        }
-    }
-    val page by remember(viewer, document, composeView, singlePage, singlePageIndex) {
+    val page by remember(viewer, document, composeView, singlePage, singlePageIndex, draggingPage, pager) {
         derivedStateOf {
-            if (singlePage) singlePageIndex else viewer.pageAtCenter(
+            if (singlePage) {
+                if (draggingPage) pager.currentPage else singlePageIndex
+            } else viewer.pageAtCenter(
                 size = size,
                 pageCount = document.pageCount,
                 viewportReady = loadedViewer != null && loadedViewer === composeView.findPdfView(renderDocument),
                 lastLocation = currentLocation,
             )
         }
+    }
+    SideEffect {
+        val activePage = when (incomingSinglePage) {
+            true -> incomingPageIndex
+            false -> continuousTarget?.pageIndex ?: singlePageIndex
+            null -> if (singlePage) singlePageIndex else page
+        }
+        setPdfPriorityPage(document, activePage)
+    }
+    LaunchedEffect(readerSettings.pdfSinglePage) {
+        val desired = readerSettings.pdfSinglePage
+        if (desired == singlePage) {
+            // Cancel an in-flight switch back to the already-displayed mode without reloading.
+            if (incomingSinglePage != null) {
+                incomingSinglePage = null
+                if (singlePage) continuousGeneration++ else pagesGeneration++
+            }
+            return@LaunchedEffect
+        }
+        if (incomingSinglePage == desired) return@LaunchedEffect
+        settlingTarget = null
+        pageTurnJob?.cancel()
+        val live = currentLocation ?: DocumentLocation.Pdf(if (singlePage) singlePageIndex else page)
+        val safe = PdfCapabilities.normalizeLocation(live, document.pageCount)
+        setPdfPriorityPage(document, safe.pageIndex)
+        if (!initialOpenComplete || size.width == 0 || size.height == 0) {
+            pendingLocation = safe
+            singlePageIndex = safe.pageIndex
+            if (desired) {
+                pagesTarget = safe
+                pagesGeneration++
+            } else {
+                continuousTarget = safe
+                continuousGeneration++
+            }
+            restored = false
+            singlePage = desired
+            incomingSinglePage = null
+            return@LaunchedEffect
+        }
+        if (desired) {
+            pagesTarget = safe
+            incomingPageIndex = safe.pageIndex
+            pagesGeneration++
+        } else {
+            continuousTarget = safe
+            continuousGeneration++
+        }
+        incomingSinglePage = desired
     }
     val requestGate = remember { Mutex() }
     val translate = rememberExternalTextAction(ExternalTextAction.TRANSLATE, app.defaultTranslator,
@@ -380,7 +470,6 @@ internal fun PdfReadingSurface(
 
     fun closeSearch() {
         setSearchVisible(false)
-        model.setSearchInput("")
         focus.clearFocus()
         keyboard?.hide()
     }
@@ -399,12 +488,13 @@ internal fun PdfReadingSurface(
     }
 
     suspend fun applyLocation(location: DocumentLocation.Pdf) {
-        if (!singlePage) preparePdfPageLayout(document, location.pageIndex)
+        setPdfPriorityPage(document, location.pageIndex)
         val targetViewer = currentViewport.viewer
         targetViewer.zoomScroll { zoomTo(location.zoom) }
         targetViewer.scrollToPosition(PdfPoint(if (singlePage) 0 else location.pageIndex, location.x, location.y))
     }
     suspend fun navigate(location: DocumentLocation.Pdf) {
+        settlingTarget = null
         pageTurnJob?.cancel()
         currentViewport.viewer.clearCurrentSelection()
         val safe = PdfCapabilities.normalizeLocation(location, document.pageCount)
@@ -426,59 +516,65 @@ internal fun PdfReadingSurface(
             singlePageIndex = target
         }
     }
-    fun canShowPage(index: Int): Boolean = currentPageViewports.composedPage(index)?.isRendered(size) == true
-    val pageRenderError = stringResource(R.string.pdf_page_render_error)
     fun goToPage(target: Int, fingerVelocity: Float = 0f) {
         val safe = target.coerceIn(0, document.pageCount - 1)
         pageTurnJob?.cancel()
         currentViewport.viewer.clearCurrentSelection()
-        pageTurnJob = scope.launch {
-            if (singlePage) {
-                val targetPager = currentPager
-                if (kotlin.math.abs(safe - targetPager.currentPage) > 1) targetPager.scrollToPage(safe)
-                else {
-                    // Composition/layout alone does not mean the incoming page has an image.
-                    // A fast sequence may catch up with prefetch, particularly on scanned PDFs.
-                    val rendered = withTimeoutOrNull(20_000) {
-                        while (!canShowPage(safe)) withFrameNanos { }
-                        true
-                    } ?: false
-                    if (!rendered) {
-                        snackbar.showSnackbar(pageRenderError)
-                        return@launch
+        setPdfPriorityPage(document, safe)
+        if (singlePage) {
+            // Update the active page immediately so the bottom counter, priority queue, and
+            // prefetch window advance on frame 0 without waiting for settling or rendering.
+            adoptPage(safe)
+            settlingTarget = safe
+            pageTurnJob = scope.launch {
+                try {
+                    val targetPager = currentPager
+                    if (kotlin.math.abs(safe - targetPager.currentPage) > 3) {
+                        targetPager.scrollToPage(safe)
+                    } else {
+                        settlePdfPage(targetPager, safe, fingerVelocity)
                     }
-                    settlePdfPage(targetPager, safe, fingerVelocity)
+                } finally {
+                    if (settlingTarget == safe) settlingTarget = null
                 }
-                adoptPage(safe)
-            } else {
-                preparePdfPageLayout(document, safe)
+            }
+        } else {
+            settlingTarget = null
+            pageTurnJob = scope.launch {
                 currentViewport.viewer.scrollToPage(safe)
             }
         }
     }
     fun turnPage(delta: Int) {
-        if (restored && !draggingPage) goToPage((if (singlePage) currentPager.currentPage else currentLocation?.pageIndex ?: page) + delta)
+        if (restored && !draggingPage) goToPage((if (singlePage) singlePageIndex else page) + delta)
     }
     LaunchedEffect(ready, renderDocument, size, pendingLocation, viewportInitialized) {
         if (!ready || size.width == 0 || size.height == 0) return@LaunchedEffect
         if (singlePage && !viewportInitialized) return@LaunchedEffect
         if (viewportInitialized && pendingLocation == null && restored) return@LaunchedEffect
-        val target = pendingLocation ?: initialLocation.takeIf { !restored }
+        val explicitPending = pendingLocation
+        val target = explicitPending ?: initialLocation.takeIf { !restored }
         if (singlePage && target != null &&
             (renderDocument as? SinglePagePdfDocument)?.sourcePageIndex != target.pageIndex) return@LaunchedEffect
         fallbackFitZoom = viewer.zoom
-        val info = try {
-            withContext(Dispatchers.IO) { renderDocument.getPageInfo(if (singlePage) 0 else page) }
+        val infoPage = if (singlePage) 0 else target?.pageIndex ?: page
+        val info = (renderDocument as? PdfSharedCacheDocument)?.cachedPageInfo(infoPage) ?: try {
+            withContext(Dispatchers.IO) { renderDocument.getPageInfo(infoPage) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { null } // A transient metadata failure must not take down the reader.
         pageWidth = info?.width ?: 0
         if (target != null) {
-            applyLocation(target)
-            // AndroidX may defer a distant scroll until preceding page sizes arrive. Keep
+            val handledNatively = explicitPending == null && viewport.initialTarget != null &&
+                ((singlePage && viewport.initialTarget.zoom != null) ||
+                    (!singlePage && viewport.initialTarget.pageIndex == target.pageIndex))
+            if (!handledNatively) {
+                applyLocation(target)
+            }
+            // AndroidX may defer a distant scroll until target dimensions arrive. Keep
             // the opening cover in place until the destination, rather than page zero, renders.
             val rendered = withTimeoutOrNull(20_000) {
                 while (true) {
-                    val native = loadedViewer
+                    val native = loadedViewer ?: composeView.findPdfView(renderDocument)
                     val targetPage = if (singlePage) 0 else target.pageIndex
                     if (native?.pdfDocument === renderDocument &&
                         targetPage >= native.firstVisiblePage &&
@@ -489,11 +585,11 @@ internal fun PdfReadingSurface(
                 true
             } ?: false
             if (!rendered) { openingSlow = true; return@LaunchedEffect }
-            withFrameNanos { }
         }
         pendingLocation = null
         viewportInitialized = true
         restored = true
+        initialOpenComplete = true
     }
     LaunchedEffect(ready, viewportInitialized, restored, renderDocument) {
         openingSlow = false
@@ -567,28 +663,89 @@ internal fun PdfReadingSurface(
             ?.bounds.orEmpty().filter { it.pageIndex in visiblePages }.map {
                 Highlight(it.viewerRect(), PDF_YELLOW_HIGHLIGHT_ARGB)
             }
-        val found = search.matches.flatMapIndexed { index, match -> match.bounds.filter { it.pageIndex in visiblePages }.map {
+        val found = visibleSearchMatches.flatMapIndexed { index, match -> match.bounds.filter { it.pageIndex in visiblePages }.map {
             Highlight(it.viewerRect(), (if (index == matchIndex) colors.selection else colors.quoteHighlight).toArgb())
         } }
         return saved + draft + found
     }
-    LaunchedEffect(book.quotes, noteDraft?.bounds, search.matches, matchIndex, colors, ready, loadedViewer, renderDocument, viewer.firstVisiblePage, viewer.visiblePagesCount) {
+    LaunchedEffect(book.quotes, noteDraft?.bounds, visibleSearchMatches, matchIndex, colors, ready, loadedViewer, renderDocument, viewer.firstVisiblePage, viewer.visiblePagesCount) {
         val native = loadedViewer ?: return@LaunchedEffect
         if (singlePage || !ready || !native.isAttachedToWindow || native.pdfDocument !== renderDocument) return@LaunchedEffect
-        // The Compose state can already point at the empty replacement during a palette change.
-        // Continuous mode also limits overlays to the nearby source pages.
+        // Continuous mode limits overlays to the nearby source pages.
         native.setHighlights(pageHighlights((native.firstVisiblePage - 1).coerceAtLeast(0)..
             (native.firstVisiblePage + native.visiblePagesCount).coerceAtMost(document.pageCount - 1), false))
     }
+    LaunchedEffect(incomingSinglePage, pagesGeneration, continuousGeneration, size) {
+        val targetMode = incomingSinglePage ?: return@LaunchedEffect
+        if (size.width == 0 || size.height == 0) return@LaunchedEffect
+        if (targetMode) {
+            val targetPage = incomingPageIndex
+            val sheet = pageViewports.page(targetPage)
+            withTimeoutOrNull(10_000) {
+                while (!sheet.hasDisplayContent(size)) withFrameNanos { }
+            }
+            sheet.nativeView?.takeIf { it.isAttachedToWindow && it.pdfDocument === sheet.document }?.let { native ->
+                native.isAutoScrollingEnabled = false
+                native.setHighlights(pageHighlights(targetPage..targetPage, true))
+            }
+            sheet.ready = true
+            sheet.initialized = true
+            singlePageIndex = targetPage
+            pendingLocation = null
+            singlePage = true
+            incomingSinglePage = null
+            continuousGeneration++
+            restored = true
+            initialOpenComplete = true
+        } else {
+            val targetPage = continuousTarget?.pageIndex ?: singlePageIndex
+            val readyNative = withTimeoutOrNull(10_000) {
+                while (true) {
+                    val native = continuousViewport.nativeView ?: composeView.findPdfView(document)
+                    if (native != null && native.pdfDocument === document &&
+                        native.width == size.width && native.height == size.height &&
+                        targetPage >= native.firstVisiblePage &&
+                        targetPage < native.firstVisiblePage + native.visiblePagesCount &&
+                        (native.arePagesFullyRendered() || native.hasVisiblePageContent())
+                    ) {
+                        return@withTimeoutOrNull native
+                    }
+                    withFrameNanos { }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                null
+            }
+            readyNative?.let { native ->
+                native.isAutoScrollingEnabled = false
+                continuousViewport.nativeView = native
+                continuousViewport.fallbackFitZoom = native.zoom
+                val cachedInfo = (document as? PdfSharedCacheDocument)?.cachedPageInfo(targetPage)
+                if (cachedInfo != null) continuousViewport.pageWidth = cachedInfo.width
+                if (native.isAttachedToWindow) {
+                    native.setHighlights(pageHighlights((native.firstVisiblePage - 1).coerceAtLeast(0)..
+                        (native.firstVisiblePage + native.visiblePagesCount).coerceAtMost(document.pageCount - 1), false))
+                }
+            }
+            continuousViewport.ready = true
+            continuousViewport.initialized = true
+            pendingLocation = null
+            singlePage = false
+            incomingSinglePage = null
+            pagesGeneration++
+            restored = true
+            initialOpenComplete = true
+        }
+    }
     LaunchedEffect(search.query) { matchIndex = 0 }
     LaunchedEffect(search.query, search.matches.firstOrNull()) {
+        if (!searchVisible) return@LaunchedEffect
         val first = search.matches.firstOrNull()?.bounds?.firstOrNull() ?: return@LaunchedEffect
         matchIndex = 0
         navigate(DocumentLocation.Pdf(first.pageIndex, (first.left + first.right) / 2, (first.top + first.bottom) / 2,
             currentLocation?.zoom ?: 1f))
     }
     val mainActivity = LocalActivity.current as? MainActivity
-    val keysEnabled by rememberUpdatedState(app.volumeKeyPaging && interactionsEnabled && restored && ready && viewportInitialized && rawSelection == null && !noteOpen)
+    val keysEnabled by rememberUpdatedState(app.volumeKeyPaging && interactionsEnabled && restored && (singlePage || (ready && viewportInitialized)) && rawSelection == null && !noteOpen)
     val currentTurnPage by rememberUpdatedState(::turnPage)
     DisposableEffect(mainActivity) {
         val handler: (Boolean) -> Boolean = handler@{ forward ->
@@ -605,13 +762,37 @@ internal fun PdfReadingSurface(
     val previousLabel = stringResource(R.string.pdf_previous_page)
     val nextLabel = stringResource(R.string.pdf_next_page)
     val noteOpenLabel = stringResource(R.string.pdf_note_open, "%s")
-    val pageFitsHorizontally by remember(viewer, pageWidth, size, fallbackFitZoom) {
+    val pageFitsHorizontally by remember(viewer, pageWidth, size, fallbackFitZoom, loadedViewer) {
         derivedStateOf {
-            if (pageWidth > 0) viewer.zoom * pageWidth <= size.width * 1.02f
-            else viewer.zoom <= fallbackFitZoom * 1.02f
+            // Subscribe to Compose zoom state so pinch-zoom invalidates this check immediately.
+            val currentZoom = viewer.zoom
+            val native = loadedViewer
+            if (native != null && native.width > 0 && !native.canScrollHorizontallyInViewport) true
+            else if (pageWidth > 0) currentZoom * pageWidth <= size.width * 1.05f
+            else currentZoom <= fallbackFitZoom * 1.05f
         }
     }
+    val pageScrollsVertically by remember(viewer, viewport.pageHeight, size, loadedViewer) {
+        derivedStateOf {
+            val currentZoom = viewer.zoom
+            val native = loadedViewer
+            if (native != null && native.height > 0) native.canScrollVerticallyInViewport
+            else viewport.pageHeight > 0 && currentZoom * viewport.pageHeight > size.height * 1.02f
+        }
+    }
+    DisposableEffect(loadedViewer, draggingPage, pager.currentPage, singlePageIndex, pageViewports, singlePage) {
+        val views = buildSet {
+            loadedViewer?.let(::add)
+            if (singlePage) {
+                pageViewports.composedPage(pager.currentPage)?.nativeView?.let(::add)
+                pageViewports.composedPage(singlePageIndex)?.nativeView?.let(::add)
+            }
+        }
+        views.forEach { it.isExternalPageDragActive = draggingPage }
+        onDispose { views.forEach { it.isExternalPageDragActive = false } }
+    }
     var pressedNoteId by remember { mutableStateOf<String?>(null) }
+    var lastLinkOpenUptime by remember { mutableLongStateOf(0L) }
     val chromeVisible = (chrome || searchVisible) && rawSelection == null
     val chromeMotion = remember { PdfChromeMotion(chromeVisible) }
     val backdrop = rememberPdfChromeBackdrop(
@@ -645,12 +826,14 @@ internal fun PdfReadingSurface(
             } }
             .pdfSinglePageDrag(
                 pager = pager,
-                canShowPage = ::canShowPage,
+                canScrollVertically = pageScrollsVertically,
                 enabled = singlePage && interactionsEnabled && restored && !drawerOpen && !noteOpen &&
                     rawSelection == null && (!viewportInitialized || pageFitsHorizontally),
                 onGrab = {
+                    val activeTarget = settlingTarget
+                    settlingTarget = null
                     pageTurnJob?.cancel()
-                    adoptPage(pager.currentPage)
+                    activeTarget
                 },
                 onDragging = { draggingPage = it },
                 onRelease = ::goToPage,
@@ -661,8 +844,32 @@ internal fun PdfReadingSurface(
                 onPress = { pressedNoteId = noteAtScreen(it)?.id },
                 onTap = { screenOffset ->
                     val note = noteAtScreen(screenOffset)
-                    if (note != null) viewedNoteId = note.id
-                    note != null
+                    if (note != null) {
+                        viewedNoteId = note.id
+                        true
+                    } else if (
+                        singlePage && !chrome && !searchVisible && !drawerOpen && !noteOpen &&
+                        interactionsEnabled && restored && (!viewportInitialized || pageFitsHorizontally) && size.width > 0 &&
+                        android.os.SystemClock.uptimeMillis() - lastLinkOpenUptime > 350L
+                    ) {
+                        val native = currentViewport.nativeView
+                        val origin = IntArray(2)
+                        native?.getLocationOnScreen(origin)
+                        val localX = screenOffset.x - origin[0]
+                        when {
+                            localX < size.width * 0.22f -> {
+                                if (singlePageIndex > 0) turnPage(-1)
+                                true
+                            }
+                            localX > size.width * 0.78f -> {
+                                if (singlePageIndex < document.pageCount - 1) turnPage(1)
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
                 },
                 onToggle = toggleChrome,
             )
@@ -670,6 +877,7 @@ internal fun PdfReadingSurface(
             // Native link recognition and our tap observer can confirm the same press in either
             // order. A note on linked text must open its note sheet without also leaving the page.
             pressedNoteId?.let { viewedNoteId = it; pressedNoteId = null; return true }
+            lastLinkOpenUptime = android.os.SystemClock.uptimeMillis()
             val destination = (pageDocument as? SinglePagePdfDocument)?.resolveInternalLink(uri)
             return if (destination != null) {
                 scope.launch { navigate(DocumentLocation.Pdf(destination.pageNumber, destination.xCoordinate,
@@ -677,44 +885,73 @@ internal fun PdfReadingSurface(
                 true
             } else uri.scheme?.lowercase() !in setOf("http", "https", "mailto", "tel")
         }
-        if (!retrying) {
-            if (singlePage) {
-                // PDF page order is physical and does not reverse with the UI language.
-                CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                    HorizontalPager(
-                        state = pager, beyondViewportPageCount = PdfPrefetchPages, userScrollEnabled = false,
-                        modifier = viewerModifier.onSizeChanged { size = it },
-                        key = { it },
-                    ) { index ->
-                        // Compose may prefetch beyond the requested window. Keep that extra
-                        // composition lightweight instead of opening another native renderer.
-                        if (kotlin.math.abs(index - pager.currentPage) > PdfPrefetchPages) {
-                            Spacer(Modifier.fillMaxSize())
-                            return@HorizontalPager
-                        }
-                        key(pageViewports, index) {
-                            val sheet = pageViewports.page(index)
-                            DisposableEffect(sheet) {
-                                pageViewports.retain(index, sheet)
-                                onDispose { pageViewports.release(index, sheet) }
-                            }
-                            LaunchedEffect(sheet, sheet.initialized, sheet.nativeView, book.quotes, noteDraft?.bounds, search.matches, matchIndex, colors) {
-                                val native = sheet.nativeView
-                                if (sheet.initialized && native?.isAttachedToWindow == true && native.pdfDocument === sheet.document) {
-                                    native.setHighlights(pageHighlights(index..index, true))
-                                }
-                            }
-                            PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize()) { openLink(it, sheet.document) }
-                        }
+        @Composable
+        fun PagesLayer(isIncoming: Boolean, layerModifier: Modifier) {
+            // Defer offscreen neighbor sheets while opening or switching so the target page
+            // renders with zero contention, then mount the full prefetch window immediately.
+            val prefetchCount = if (!isIncoming && initialOpenComplete && incomingSinglePage == null) PdfPrefetchPages else 0
+            // PDF page order is physical and does not reverse with the UI language.
+            CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                HorizontalPager(
+                    state = pager, beyondViewportPageCount = prefetchCount, userScrollEnabled = false,
+                    modifier = layerModifier,
+                    key = { it },
+                ) { index ->
+                    // Compose may prefetch beyond the requested window. Keep that extra
+                    // composition lightweight instead of opening another native renderer.
+                    val inWindow = kotlin.math.abs(index - pager.currentPage) <= prefetchCount ||
+                        kotlin.math.abs(index - singlePageIndex) <= prefetchCount
+                    if (!inWindow) {
+                        Spacer(Modifier.fillMaxSize())
+                        return@HorizontalPager
                     }
-                }
-            } else key(renderDocument) {
-                PdfPageViewer(viewport, colors, size, viewerModifier.onSizeChanged { size = it }) {
-                    openLink(it, renderDocument)
+                    key(pageViewports, index) {
+                        val sheet = pageViewports.page(index)
+                        DisposableEffect(sheet) {
+                            pageViewports.retain(index, sheet)
+                            onDispose { pageViewports.release(index, sheet) }
+                        }
+                        LaunchedEffect(sheet, sheet.initialized, sheet.nativeView, book.quotes, noteDraft?.bounds, visibleSearchMatches, matchIndex, colors) {
+                            val native = sheet.nativeView
+                            if (sheet.initialized && native?.isAttachedToWindow == true && native.pdfDocument === sheet.document) {
+                                native.setHighlights(pageHighlights(index..index, true))
+                            }
+                        }
+                        PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize()) { openLink(it, sheet.document) }
+                    }
                 }
             }
         }
-        if (!restored || ((!ready || !viewportInitialized) && (!singlePage || openingSlow))) Box(
+        @Composable
+        fun ContinuousLayer(layerModifier: Modifier) {
+            key(document, continuousGeneration) {
+                PdfPageViewer(continuousViewport, colors, size, layerModifier) {
+                    openLink(it, document)
+                }
+            }
+        }
+        if (!retrying) {
+            // Fixed composition slots keep the incoming viewer instance alive across the swap
+            // (zero View recreation or re-render), while zIndex(-1f) keeps it hidden behind the
+            // active viewer until it has drawn from the shared bitmap cache.
+            val activeModifier = (if (incomingSinglePage != null) Modifier.background(background) else Modifier)
+                .then(viewerModifier)
+                .onSizeChanged { size = it }
+            if (mountPages) {
+                PagesLayer(
+                    isIncoming = !singlePage,
+                    layerModifier = (if (singlePage) activeModifier else Modifier.fillMaxSize())
+                        .zIndex(if (singlePage) 0f else -1f),
+                )
+            }
+            if (mountContinuous) {
+                ContinuousLayer(
+                    layerModifier = (if (!singlePage) activeModifier else Modifier.fillMaxSize())
+                        .zIndex(if (!singlePage) 0f else -1f),
+                )
+            }
+        }
+        if (!initialOpenComplete && (!restored || ((!ready || !viewportInitialized) && (!singlePage || openingSlow)))) Box(
             Modifier.fillMaxSize().background(background).pointerInput(Unit) {
                 // Do not let a hidden native viewer move away from a pending restore.
                 awaitPointerEventScope {
@@ -744,10 +981,11 @@ internal fun PdfReadingSurface(
                 (rect.top + rect.bottom) / 2, currentLocation?.zoom ?: 1f)) }
         }
 
+        val systemBarsVisible = chrome || drawerOpen || panel != 0 || searchVisible || noteOpen
         PdfChromeOverlay(
             visible = chromeVisible,
             motion = chromeMotion,
-            systemBarsVisible = chrome || drawerOpen || panel != 0 || searchVisible,
+            systemBarsVisible = systemBarsVisible,
             keepMounted = fastScrolling,
         ) { progress ->
             var headerHeight by remember { mutableIntStateOf(0) }
@@ -761,8 +999,7 @@ internal fun PdfReadingSurface(
                 LaunchedEffect(native, clearance, searchVisible, app.showPdfTopBar) {
                     snapshotFlow {
                         val shown = progress.value
-                        val headerShown = if (fastScrolling) 0f else
-                            shown - if (searchVisible) 0f else panelFraction.floatValue * 1.25f
+                        val headerShown = if (fastScrolling) 0f else shown
                         val top = if (app.showPdfTopBar) {
                             (headerHeight * headerShown).roundToInt().coerceAtLeast(0)
                         } else 0
@@ -795,9 +1032,6 @@ internal fun PdfReadingSurface(
                     onBack = onBack,
                     onBookmark = model::toggleBookmark,
                     visible = app.showPdfTopBar,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = if (searchVisible) 0f else -panelFraction.floatValue * size.height * 1.25f
-                    },
                 )
             }
             Box(Modifier.align(Alignment.BottomCenter)
@@ -831,6 +1065,8 @@ internal fun PdfReadingSurface(
                     },
                     onPanelOpenChange = onDrawerOpenChange,
                     panelFraction = panelFraction,
+                    viewportBelowNoticePx = size.height.takeIf { hasUpdateNotice && it > 0 },
+                    topBarHeightPx = headerHeight,
                     closeRequest = closeDrawerRequest,
                     searchVisible = searchVisible,
                     searchContent = { panelColors ->
@@ -868,12 +1104,7 @@ internal fun PdfReadingSurface(
                             pageCount = document.pageCount,
                             currentPage = page,
                             colors = panelColors,
-                            onPageNavigate = { target ->
-                                closeDrawerRequest++
-                                scope.launch {
-                                    goToPage(target)
-                                }
-                            },
+                            onPageNavigate = { target -> goToPage(target) },
                             outlineState = outline,
                             onLoadOutline = model::loadOutline,
                             onRetryOutline = model::retryOutline,

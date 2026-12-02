@@ -163,7 +163,6 @@ class PdfChromeTestActivity : ComponentActivity() {
                 val page = state.pageAtCenter(size, document?.pageCount ?: 1, viewportReady, lastLocation)
                 val closeSearch = {
                     searchState = false
-                    searchQueryState = ""
                     focus.clearFocus()
                     keyboard?.hide()
                     Unit
@@ -227,7 +226,9 @@ class PdfChromeTestActivity : ComponentActivity() {
                     }
                     PdfChromeOverlay(chromeVisible, chromeMotion, systemBarsVisible = systemBarsVisible) { progress ->
                         SideEffect { renderedProgress = progress }
+                        var headerHeight by remember { mutableIntStateOf(0) }
                         Box(Modifier.align(Alignment.TopCenter)
+                            .onSizeChanged { headerHeight = it.height }
                             .graphicsLayer { translationY = -this.size.height * (1f - progress.value) }
                             // Probe inside the graphics layer so localToWindow includes translation.
                             .onGloballyPositioned { topCoordinates = it }) {
@@ -258,6 +259,7 @@ class PdfChromeTestActivity : ComponentActivity() {
                                 onPanelOpenChange = {},
                                 panelFraction = panelFraction,
                                 searchVisible = searchState,
+                                topBarHeightPx = headerHeight,
                                 searchContent = { panelColors ->
                                     val matches = if (searchQueryState.isBlank() || searchQueryState == "none") 0 else 3
                                     PdfSearchContent(
@@ -297,7 +299,6 @@ class PdfChromeTestActivity : ComponentActivity() {
     }
 
     fun switchTheme(theme: AppTheme) {
-        contentReady = false
         readerTheme = theme
     }
 

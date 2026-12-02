@@ -57,7 +57,16 @@ internal class PdfViewSavedState : AbsSavedState {
      */
     val hasEnoughStateToRestore: Boolean
         get() {
-            return documentUri != null && paginationModel != null && layoutStrategy != null
+            val model = paginationModel
+            return documentUri != null &&
+                model != null &&
+                model.reach >= 0 &&
+                layoutStrategy != null &&
+                viewWidth > 0 &&
+                zoom.isFinite() &&
+                zoom > 0f &&
+                contentCenterX.isFinite() &&
+                contentCenterY.isFinite()
         }
 
     /**
