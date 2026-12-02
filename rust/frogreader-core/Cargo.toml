@@ -16,7 +16,6 @@ test-hooks = []
 
 [dependencies]
 jni = "=0.21.1"
-lz4_flex = { version = "=0.14.0", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 crc32fast = "=1.5.0"
 zip = { version = "=9.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 quick-xml = { version = "=0.42.0", default-features = false, features = ["escape-html"] }

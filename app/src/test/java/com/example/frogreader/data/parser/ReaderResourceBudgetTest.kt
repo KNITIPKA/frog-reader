@@ -232,6 +232,7 @@ class ReaderResourceBudgetTest {
         assertEquals(ResourceLimitKind.ENTRY_SIZE, error.kind)
         assertTrue(source.exists())
         assertFalse(File(books, "too-large.fb2").exists())
+        assertFalse(File(books, "too-large.fb2.zip").exists())
         assertFalse(File(books, "too-large.fb2.tmp").exists())
 
         val ordinaryXml = fb2("normal ".repeat(12_000)).toByteArray()
@@ -243,7 +244,10 @@ class ReaderResourceBudgetTest {
             limits(maxFb2Bytes = 256 * 1024),
         )
         assertEquals(BookFormat.FB2, format)
-        assertArrayEquals(ordinaryXml, stored.readBytes())
+        assertEquals("ordinary.fb2.zip", stored.name)
+        assertTrue(BookParsers.isZippedFb2(stored))
+        assertTrue("Stored .fb2.zip must stay compressed", stored.length() < ordinaryXml.size)
+        assertArrayEquals(ordinaryXml, BookParsers.openFb2InputStream(stored).use { it.readBytes() })
         assertFalse(ordinary.exists())
     }
 

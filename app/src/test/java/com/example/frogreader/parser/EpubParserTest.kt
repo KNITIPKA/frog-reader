@@ -354,7 +354,12 @@ class EpubParserTest {
         assertEquals("bold", paragraph.text.text.substring(bold[0].start, bold[0].end))
 
         val image = elements.filterIsInstance<ContentElement.Image>().single()
-        assertArrayEquals(byteArrayOf(1, 2, 3, 4), File(image.path).readBytes())
+        assertTrue(com.example.frogreader.data.parser.EpubArchiveImageRef.isArchiveRef(image.path))
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3, 4),
+            com.example.frogreader.data.parser.EpubArchiveImageRef.readBytes(image.path),
+        )
+        assertTrue("Archive images must not be extracted into imagesDir", imagesDir.listFiles().orEmpty().isEmpty())
 
         val quote = elements.filterIsInstance<ContentElement.Paragraph>()
             .single { it.text.text == "Quoted line." }
@@ -534,7 +539,11 @@ class EpubParserTest {
         assertEquals(BlockAlign.CENTER, styled.block?.align)
         assertEquals(1.2f, styled.block?.fontScale ?: 0f, 0.001f)
         val image = note.elements.filterIsInstance<ContentElement.Image>().single()
-        assertTrue(File(image.path).isFile)
+        assertTrue(com.example.frogreader.data.parser.EpubArchiveImageRef.isArchiveRef(image.path))
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3, 4),
+            com.example.frogreader.data.parser.EpubArchiveImageRef.readBytes(image.path),
+        )
         assertEquals("Rich diagram", image.altText)
         val inline = note.elements.filterIsInstance<ContentElement.Paragraph>()
             .flatMap { paragraph ->
@@ -545,7 +554,11 @@ class EpubParserTest {
                 )
             }
             .single()
-        assertTrue(File(inline.item).isFile)
+        assertTrue(com.example.frogreader.data.parser.EpubArchiveImageRef.isArchiveRef(inline.item))
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3, 4),
+            com.example.frogreader.data.parser.EpubArchiveImageRef.readBytes(inline.item),
+        )
         assertTrue(!note.text.contains("Second note only."))
         assertEquals("Second note only.", content.notes.getValue("OPS/notes.xhtml#n2").text)
         assertTrue("OPS/notes.xhtml" in content.linkedDocuments)
@@ -646,14 +659,27 @@ class EpubParserTest {
         }
         val (fb2Format, fb2Stored) = BookParsers.detectAndStore(zippedFb2, booksDir, "id-fb2")
         assertEquals(BookFormat.FB2, fb2Format)
-        assertEquals("id-fb2.fb2", fb2Stored.name)
-        assertEquals(fb2Content, fb2Stored.readText())
+        assertEquals("id-fb2.fb2.zip", fb2Stored.name)
+        assertTrue(BookParsers.isZippedFb2(fb2Stored))
+        assertEquals(fb2Content, BookParsers.openFb2InputStream(fb2Stored).use { it.readBytes().toString(Charsets.UTF_8) })
+        assertEquals("Zipped", BookParsers.parseMetadata(fb2Stored, BookFormat.FB2).title)
+        val parsedZipped = BookParsers.parseContent(fb2Stored, BookFormat.FB2, tempFolder.newFolder("zipped-fb2-img"))
+        assertEquals(
+            "Text.",
+            (parsedZipped.chapters.single().elements.single() as ContentElement.Paragraph).text.text,
+        )
 
         val plainFb2 = tempFolder.newFile("plain.fb2")
         plainFb2.writeText(fb2Content)
         val (plainFormat, plainStored) = BookParsers.detectAndStore(plainFb2, booksDir, "id-plain")
         assertEquals(BookFormat.FB2, plainFormat)
-        assertTrue(plainStored.readText().contains("FictionBook"))
+        assertEquals("id-plain.fb2.zip", plainStored.name)
+        assertTrue(BookParsers.isZippedFb2(plainStored))
+        assertFalse(plainFb2.exists())
+        assertEquals(
+            fb2Content,
+            BookParsers.openFb2InputStream(plainStored).use { it.readBytes().toString(Charsets.UTF_8) },
+        )
     }
 
     private fun buildMultiChapterParallelParityEpub(

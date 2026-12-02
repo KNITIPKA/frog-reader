@@ -5,10 +5,19 @@ import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookMetadata
 import com.example.frogreader.data.parser.mobi.MobiParser
 import com.example.frogreader.data.parser.mobi.PdbFile
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /** Entry point: format detection, storage normalization and parser dispatch. */
 object BookParsers {
@@ -48,8 +57,9 @@ object BookParsers {
 
     /**
      * Detects the format of a freshly copied file and moves it into [targetDir]
-     * under a normalized name. Zipped FB2 files (`.fb2.zip`) are unpacked so the
-     * stored file keeps the detected format extension.
+     * under a normalized name. Both zipped (`.fb2.zip`) and plain (`.fb2`) FB2
+     * documents are stored compressed as `.fb2.zip` so FB2 libraries stay 3–6×
+     * smaller on disk.
      */
     fun detectAndStore(
         source: File,
@@ -105,33 +115,29 @@ object BookParsers {
                             it.name.endsWith(".fb2", ignoreCase = true)
                     }
                 if (fb2Entry != null) {
-                    val target = File(targetDir, "$id.fb2")
-                    budget.copyRequired(
+                    budget.verifyRequired(
                         fb2Entry,
-                        target,
                         limits.maxFb2Bytes,
                         "zipped FB2 document",
                     )
-                    source.delete()
+                    val target = File(targetDir, "$id.fb2.zip")
+                    moveFile(source, target)
                     return BookFormat.FB2 to target
                 }
             }
             throw IOException("Unsupported zip archive: neither EPUB nor FB2")
         }
 
-        val head = source.inputStream().use { readPrefix(it, 2048) }
-        val headText = String(head, Charsets.ISO_8859_1)
-        if (headText.contains("<FictionBook", ignoreCase = true) ||
-            (headText.contains("<?xml") && headText.contains("FictionBook", ignoreCase = true))
-        ) {
+        if (looksLikePlainFb2(source)) {
             if (source.length() > limits.maxFb2Bytes) {
                 throw ResourceLimitException(
                     ResourceLimitKind.ENTRY_SIZE,
                     "FB2 document is larger than ${limits.maxFb2Bytes} bytes",
                 )
             }
-            val target = File(targetDir, "$id.fb2")
-            moveFile(source, target)
+            val target = File(targetDir, "$id.fb2.zip")
+            compressPlainFb2ToZip(source, target, entryName = "book.fb2")
+            source.delete()
             return BookFormat.FB2 to target
         }
 
@@ -145,7 +151,7 @@ object BookParsers {
 
     fun parseMetadata(file: File, format: BookFormat): BookMetadata = when (format) {
         BookFormat.EPUB -> EpubParser.parseMetadata(file)
-        BookFormat.FB2 -> Fb2Parser.parseMetadata(streamOf(file))
+        BookFormat.FB2 -> Fb2Parser.parseMetadata { openFb2InputStream(file) }
         BookFormat.MOBI -> MobiParser.parseMetadata(file)
         BookFormat.TXT, BookFormat.MD -> TextBookParser.parseMetadata(file, format)
         // Synchronous callers get a validated fallback. BookRepository augments it
@@ -160,10 +166,92 @@ object BookParsers {
 
     fun parseContent(file: File, format: BookFormat, imagesDir: File): BookContent = when (format) {
         BookFormat.EPUB -> EpubParser.parseContent(file, imagesDir)
-        BookFormat.FB2 -> Fb2Parser.parseContent(streamOf(file), imagesDir)
+        BookFormat.FB2 -> Fb2Parser.parseContent(file, imagesDir)
         BookFormat.MOBI -> MobiParser.parseContent(file, imagesDir)
         BookFormat.TXT, BookFormat.MD -> TextBookParser.parseContent(file, format)
         BookFormat.PDF -> throw IOException("PDF documents use the native PDF reader")
+    }
+
+    /** Preserves compound `.fb2.zip` extensions when deriving library filenames. */
+    internal fun bookFileExtension(file: File): String =
+        if (file.name.endsWith(".fb2.zip", ignoreCase = true)) "fb2.zip" else file.extension
+
+    /** Drops compound `.fb2.zip` or single extensions cleanly for derived cache folders. */
+    internal fun bookFileStem(file: File): String =
+        if (file.name.endsWith(".fb2.zip", ignoreCase = true)) {
+            file.name.dropLast(".fb2.zip".length)
+        } else {
+            file.nameWithoutExtension
+        }
+
+    internal fun isZippedFb2(file: File): Boolean = runCatching {
+        val header = file.inputStream().use { readPrefix(it, 2) }
+        header.size >= 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
+    }.getOrDefault(false)
+
+    internal fun looksLikePlainFb2(file: File): Boolean = runCatching {
+        val head = file.inputStream().use { readPrefix(it, 2048) }
+        val headText = when {
+            head.size >= 2 && head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte() ->
+                String(head, Charsets.UTF_16BE)
+            head.size >= 2 && head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte() ->
+                String(head, Charsets.UTF_16LE)
+            else -> String(head, Charsets.ISO_8859_1)
+        }
+        headText.contains("<FictionBook", ignoreCase = true) ||
+            (headText.contains("<?xml") && headText.contains("FictionBook", ignoreCase = true))
+    }.getOrDefault(false)
+
+    internal fun findZippedFb2EntryName(file: File): String? = ZipFile(file).use { zip ->
+        findZippedFb2Entry(zip)?.name
+    }
+
+    private fun findZippedFb2Entry(zip: ZipFile): ZipEntry? = zip.entries().asSequence()
+        .firstOrNull {
+            !it.isDirectory && isSafeArchivePath(it.name) &&
+                it.name.endsWith(".fb2", ignoreCase = true)
+        }
+
+    /**
+     * Opens a bounded FB2 XML stream from either a plain `.fb2` file or a compressed `.fb2.zip`
+     * archive without unpacking the document to disk.
+     */
+    internal fun openFb2InputStream(
+        file: File,
+        limits: ReaderResourceLimits = ReaderResourceLimits.DEFAULT,
+    ): InputStream {
+        if (!isZippedFb2(file)) return file.inputStream().buffered()
+        val zip = ZipFile(file)
+        return try {
+            ArchiveResourceBudget(zip, limits)
+            val entry = findZippedFb2Entry(zip)
+                ?: throw IOException("ZIP archive does not contain an FB2 document")
+            validateArchiveEntry(
+                entry.name,
+                entry.size,
+                entry.compressedSize,
+                limits.maxFb2Bytes,
+                "zipped FB2 document",
+                limits,
+            )
+            val entryStream = ThrowingBoundedInputStream(
+                zip.getInputStream(entry).buffered(),
+                limits.maxFb2Bytes,
+                "zipped FB2 document",
+            )
+            object : FilterInputStream(entryStream) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        zip.close()
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            runCatching { zip.close() }
+            throw error
+        }
     }
 
     /** Recognizes a PDF header; document validity belongs to the sandboxed loader. */
@@ -216,6 +304,59 @@ object BookParsers {
         }
         return if (offset == byteCount) buffer else buffer.copyOf(offset)
     }
+
+    /**
+     * Atomically compresses a plain XML FB2 file [source] into a Deflated `.fb2.zip` archive at
+     * [target] using a temp file + fsync + atomic rename so failures leave [source] intact and
+     * never leave partial target files behind.
+     */
+    internal fun compressPlainFb2ToZip(
+        source: File,
+        target: File,
+        entryName: String = "book.fb2",
+    ) {
+        val safeEntryName = entryName.takeIf {
+            isSafeArchivePath(it) && it.endsWith(".fb2", ignoreCase = true)
+        } ?: "book.fb2"
+        val parent = target.absoluteFile.parentFile
+        parent?.mkdirs()
+        val temp = File(parent, ".${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(temp).use { fos ->
+                val buffered = BufferedOutputStream(fos)
+                ZipOutputStream(buffered).use { zipOut ->
+                    val entry = ZipEntry(safeEntryName).apply {
+                        method = ZipEntry.DEFLATED
+                        // Fixed DOS timestamp so compressing identical FB2 bytes yields identical hashes.
+                        time = FIXED_ZIP_ENTRY_TIME_MILLIS
+                    }
+                    zipOut.putNextEntry(entry)
+                    source.inputStream().buffered().use { input ->
+                        input.copyTo(zipOut)
+                    }
+                    zipOut.closeEntry()
+                    zipOut.finish()
+                    buffered.flush()
+                    fos.fd.sync()
+                }
+            }
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (error: Throwable) {
+            runCatching { temp.delete() }
+            throw error
+        }
+    }
+
+    private const val FIXED_ZIP_ENTRY_TIME_MILLIS = 315_532_800_000L
 
     private fun moveFile(source: File, target: File) {
         if (!source.renameTo(target)) {

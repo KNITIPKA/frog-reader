@@ -496,47 +496,6 @@ fn write_atomic_file(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
-fn copy_entry_checked(
-    archive: &mut ZipArchive<BufReader<File>>,
-    entry: &ZipEntryMeta,
-    target: &Path,
-    max_bytes: u64,
-    label: &str,
-    optional: bool,
-    limits: &EpubLimits,
-    bytes_read: &mut u64,
-) -> Result<bool, ArchiveError> {
-    if let Err(err) = validate_archive_entry(entry, max_bytes, label, limits) {
-        if optional {
-            return Ok(false);
-        }
-        return Err(err);
-    }
-    if entry.size > limits.max_archive_read_bytes.saturating_sub(*bytes_read) {
-        return Err(ArchiveError::Limit {
-            kind: LimitKind::ActualAggregate,
-            message: format!(
-                "Archive expands beyond {} bytes during this open",
-                limits.max_archive_read_bytes
-            ),
-        });
-    }
-    *bytes_read += entry.size;
-    match write_atomic_file(target, |file| extract_entry_exact(archive, entry, file)) {
-        Ok(()) => Ok(true),
-        Err(is_output_err) => {
-            if is_output_err {
-                Err(ArchiveError::Io(format!("Could not write {label}")))
-            } else if optional {
-                Ok(false)
-            } else {
-                Err(ArchiveError::Fallback("damaged required epub entry"))
-            }
-        }
-    }
-}
-
 // --------------------------------------------------------------------------- Paths, URLs & Digests
 
 pub(crate) fn is_safe_archive_path(path: &str) -> bool {
@@ -707,8 +666,28 @@ fn font_file_name(entry_path: &str) -> String {
     )
 }
 
-fn image_file_name(entry_path: &str) -> String {
-    resource_cache_file_name("epub", entry_path, entry_path)
+fn append_percent_encoded_uri_part(out: &mut String, value: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for &b in value.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+}
+
+/// Exact match for Kotlin `EpubArchiveImageRef.format(epubPath, entryPath)`.
+pub(crate) fn format_epub_archive_image_ref(epub_path: &str, entry_path: &str) -> String {
+    let mut out =
+        String::with_capacity("epub-entry://".len() + epub_path.len() + 1 + entry_path.len());
+    out.push_str("epub-entry://");
+    append_percent_encoded_uri_part(&mut out, epub_path);
+    out.push('#');
+    append_percent_encoded_uri_part(&mut out, entry_path);
+    out
 }
 
 // --------------------------------------------------------------------------- Package / TOC / Rendition
@@ -2213,47 +2192,29 @@ impl SharedCssState {
     }
 }
 
-// --------------------------------------------------------------------------- Shared Parallel Image Extractor
+// --------------------------------------------------------------------------- Shared Lazy Archive Image Resolver
 
 struct SharedImageExtractor {
-    images_dir: PathBuf,
+    epub_path: String,
     limits: EpubLimits,
     cache: Mutex<HashMap<String, Option<String>>>,
-    in_flight: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl SharedImageExtractor {
-    fn new(images_dir: PathBuf, limits: EpubLimits) -> Self {
+    fn new(epub_path: String, limits: EpubLimits) -> Self {
         Self {
-            images_dir,
+            epub_path,
             limits,
             cache: Mutex::new(HashMap::new()),
-            in_flight: Mutex::new(HashMap::new()),
         }
     }
 
-    fn extract(
+    fn resolve(
         &self,
-        archive: &mut ZipArchive<BufReader<File>>,
         dir: &ArchiveDirectory,
         entry_path: &str,
-        bytes_read: &mut u64,
         required: bool,
     ) -> Result<Option<String>, ArchiveError> {
-        {
-            let guard = self.cache.lock().unwrap();
-            if let Some(cached) = guard.get(entry_path) {
-                return Ok(cached.clone());
-            }
-        }
-        let key_lock = {
-            let mut guard = self.in_flight.lock().unwrap();
-            guard
-                .entry(entry_path.to_owned())
-                .or_insert_with(|| Arc::new(Mutex::new(())))
-                .clone()
-        };
-        let _entry_guard = key_lock.lock().unwrap();
         {
             let guard = self.cache.lock().unwrap();
             if let Some(cached) = guard.get(entry_path) {
@@ -2264,25 +2225,7 @@ impl SharedImageExtractor {
         let Some(zip_entry) = dir.lookup(entry_path) else {
             return Ok(None);
         };
-        let target = self.images_dir.join(image_file_name(entry_path));
-        if let Ok(meta) = fs::metadata(&target) {
-            if meta.is_file() && meta.len() >= 1 && meta.len() <= self.limits.max_image_bytes {
-                let path_str = target.to_string_lossy().into_owned();
-                self.cache
-                    .lock()
-                    .unwrap()
-                    .insert(entry_path.to_owned(), Some(path_str.clone()));
-                return Ok(Some(path_str));
-            }
-            if required {
-                return Err(ArchiveError::Limit {
-                    kind: LimitKind::EntrySize,
-                    message: format!(
-                        "Cached EPUB spine image exceeds {} bytes",
-                        self.limits.max_image_bytes
-                    ),
-                });
-            }
+        if zip_entry.is_dir {
             return Ok(None);
         }
 
@@ -2291,25 +2234,21 @@ impl SharedImageExtractor {
         } else {
             format!("EPUB image {entry_path}")
         };
-        let copied = copy_entry_checked(
-            archive,
-            zip_entry,
-            &target,
-            self.limits.max_image_bytes,
-            &label,
-            !required,
-            &self.limits,
-            bytes_read,
-        )?;
-        if !copied {
+        if let Err(err) =
+            validate_archive_entry(zip_entry, self.limits.max_image_bytes, &label, &self.limits)
+        {
+            if required {
+                return Err(err);
+            }
             return Ok(None);
         }
-        let path_str = target.to_string_lossy().into_owned();
+
+        let uri = format_epub_archive_image_ref(&self.epub_path, &zip_entry.name);
         self.cache
             .lock()
             .unwrap()
-            .insert(entry_path.to_owned(), Some(path_str.clone()));
-        Ok(Some(path_str))
+            .insert(entry_path.to_owned(), Some(uri.clone()));
+        Ok(Some(uri))
     }
 }
 
@@ -3385,7 +3324,7 @@ impl BookAccumulator {
 
 /// Streaming chapter spool accumulator for `write_epub_frb_wire`.
 /// Retains only the single currently-open `FrbChapter` in RAM, flushing each completed
-/// chapter to an LZ4-compressed temporary spool file next to `dest_frb_path`.
+/// chapter to a DEFLATE-compressed temporary spool file next to `dest_frb_path`.
 struct StreamingBookAccumulator {
     open_chapter: Option<FrbChapter>,
     chapter_indices: Vec<FrbChapterIndex>,
@@ -3465,7 +3404,8 @@ impl StreamingBookAccumulator {
         }
         let expanded_len = raw.len() as u64;
         let crc = crc32fast::hash(&raw);
-        let compressed = lz4_flex::block::compress(&raw);
+        let compressed = frb::compress_block(&raw)
+            .map_err(|e| NativeEpubOutcome::Error(format!("FRB block compression failed: {e}")))?;
         drop(raw);
 
         let spool_offset = self
@@ -4124,11 +4064,9 @@ fn archive_err_to_task_outcome(err: ArchiveError) -> SpineTaskOutcome {
 struct EpubCallbacks<'a> {
     chapter_path: &'a str,
     chapter_dir: &'a str,
-    archive: &'a mut ZipArchive<BufReader<File>>,
     dir: &'a ArchiveDirectory,
     image_extractor: &'a SharedImageExtractor,
     inline_svg_writer: &'a SharedInlineSvgWriter,
-    bytes_read: &'a mut u64,
     error: Option<ArchiveError>,
 }
 
@@ -4138,13 +4076,7 @@ impl ResourceCallbacks for EpubCallbacks<'_> {
             return None;
         }
         let entry_path = resolve_path(self.chapter_dir, src);
-        match self.image_extractor.extract(
-            self.archive,
-            self.dir,
-            &entry_path,
-            self.bytes_read,
-            false,
-        ) {
+        match self.image_extractor.resolve(self.dir, &entry_path, false) {
             Ok(path) => path,
             Err(err) => {
                 self.error = Some(err);
@@ -4186,13 +4118,7 @@ fn map_single_spine_item(
         .media_type
         .eq_ignore_ascii_case("image/svg+xml")
     {
-        let image_path = match image_extractor.extract(
-            archive,
-            dir,
-            chapter_path,
-            &mut local_bytes,
-            spine_item.linear,
-        ) {
+        let image_path = match image_extractor.resolve(dir, chapter_path, spine_item.linear) {
             Ok(Some(path)) => path,
             Ok(None) => {
                 return SpineTaskOutcome::Skipped {
@@ -4324,11 +4250,9 @@ fn map_single_spine_item(
     let mut callbacks = EpubCallbacks {
         chapter_path,
         chapter_dir,
-        archive,
         dir,
         image_extractor,
         inline_svg_writer,
-        bytes_read: &mut local_bytes,
         error: None,
     };
     let max_gen_total =
@@ -4488,7 +4412,10 @@ fn prepare_epub(
         active_spine,
         package_bytes_read: bytes_read,
         css_state: Mutex::new(SharedCssState::new(*limits)),
-        image_extractor: SharedImageExtractor::new(images_dir.to_path_buf(), *limits),
+        image_extractor: SharedImageExtractor::new(
+            epub_path.to_string_lossy().into_owned(),
+            *limits,
+        ),
         inline_svg_writer: SharedInlineSvgWriter::new(images_dir.to_path_buf()),
     })
 }
@@ -5543,10 +5470,12 @@ p { text-align: justify; line-height: 1.4; hyphens: auto; font-family: "BookFace
 
     #[test]
     fn resource_cache_file_name_matches_kotlin() {
-        let img = image_file_name("OEBPS/images/pic.png");
-        assert!(img.starts_with("epub_"));
-        assert!(img.ends_with("_pic.png"));
-        assert_eq!(img.len(), "epub_".len() + 32 + "_pic.png".len());
+        let img =
+            format_epub_archive_image_ref("/books/my #1 book.epub", "OEBPS/images/fig 1+a%b.png");
+        assert_eq!(
+            img,
+            "epub-entry:///books/my%20%231%20book.epub#OEBPS/images/fig%201%2Ba%25b.png"
+        );
 
         let font = font_file_name("OEBPS/fonts/Book Regular.otf");
         assert!(font.starts_with("font_v1_"));

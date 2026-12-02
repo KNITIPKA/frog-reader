@@ -71,7 +71,10 @@ class EpubTargetedWindowTest {
         for ((expected, actual) in content.chapters.drop(1).zip(window.chapters)) {
             assertArrayEquals(digest(expected), digest(actual))
         }
-        assertTrue(images.listFiles().orEmpty().any { it.isFile })
+        val plate = window.chapters.last().elements.single() as com.example.frogreader.data.model.ContentElement.Image
+        assertTrue(EpubArchiveImageRef.isArchiveRef(plate.path))
+        assertTrue(EpubArchiveImageRef.readBytes(plate.path)!!.decodeToString().contains("<rect"))
+        assertTrue(images.listFiles().orEmpty().isEmpty())
     }
 
     @Test fun `targeted parser rejects a different spine path or logical slice`() {

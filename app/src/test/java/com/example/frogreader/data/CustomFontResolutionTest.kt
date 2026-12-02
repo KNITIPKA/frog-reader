@@ -255,6 +255,15 @@ class CustomFontResolutionTest {
         assertEquals(450f, composeMatch(candidates, 450).face.variationAxes["wght"])
     }
 
+    @Test fun `stepped variable candidates retain bounds standard weights and half-step weights`() {
+        val bounded = variable(ranges = mapOf("wght" to CustomFontAxis(300.25f, 400f, 699.75f)))
+        val candidates = customFontCandidates(listOf(bounded), bounded.path, weightStep = 50)
+        val weights = candidates.map { it.weight }
+        assertEquals(listOf(301, 350, 400, 450, 500, 550, 600, 650, 699), weights)
+        assertTrue(candidates.all { it.face.variationAxes["wght"]!! in 300.25f..699.75f })
+        assertEquals(450f, composeMatch(candidates, 450).face.variationAxes["wght"])
+    }
+
     @Test fun `selection switches preserve manual instance and store an Auto family snapshot`() {
         val group = CustomFontGroup("Example", listOf(bold, thin, regular, italic, boldItalic))
         val original = ReaderSettings(fontSizeSp = 25f, bookStyles = false).selectCustomFont(thin)

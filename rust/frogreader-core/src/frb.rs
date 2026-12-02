@@ -1,5 +1,7 @@
 //! Checked, independently compressed chapter container. All on-disk integers are LE.
 use crc32fast::hash;
+use flate2::write::DeflateEncoder;
+use flate2::{Compression, Decompress, FlushDecompress, Status};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -15,7 +17,68 @@ const ENTRY_BYTES: usize = 48;
 // The lightweight book index and heavy global model are independently readable.
 const PREFIX_BLOCKS: usize = 2;
 const MAGIC: &[u8; 8] = b"FRBCACHE";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
+// Codec ID stored at header offset 16 (1 = legacy LZ4 in v2, 2 = raw DEFLATE via zlib-rs in v3).
+const CODEC_RAW_DEFLATE: u32 = 2;
+const DEFLATE_LEVEL: u32 = 5;
+
+/// Compresses a single FRB block payload using raw DEFLATE (SIMD `zlib-rs`).
+///
+/// Raw DEFLATE omits the 2-byte zlib header and 4-byte Adler-32 trailer because the FRB
+/// container already validates every block with CRC32 (`crc32fast`) and an exact `expanded`
+/// byte count.
+pub fn compress_block(raw: &[u8]) -> io::Result<Vec<u8>> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(DEFLATE_LEVEL));
+    encoder.write_all(raw)?;
+    encoder.finish()
+}
+
+fn decompress_block(compressed: &[u8], expected_len: usize) -> io::Result<Vec<u8>> {
+    let mut raw = buffer(expected_len)?;
+    let mut decomp = Decompress::new(false);
+    let mut in_pos = 0usize;
+    let mut out_pos = 0usize;
+    let mut overflow_probe = [0u8; 1];
+
+    loop {
+        let prev_in = in_pos;
+        let prev_out = out_pos;
+        let status = if out_pos < expected_len {
+            decomp
+                .decompress(
+                    &compressed[in_pos..],
+                    &mut raw[out_pos..],
+                    FlushDecompress::None,
+                )
+                .map_err(|_| invalid("invalid DEFLATE"))?
+        } else {
+            decomp
+                .decompress(
+                    &compressed[in_pos..],
+                    &mut overflow_probe,
+                    FlushDecompress::None,
+                )
+                .map_err(|_| invalid("invalid DEFLATE"))?
+        };
+        in_pos = usize::try_from(decomp.total_in()).map_err(|_| invalid("invalid DEFLATE"))?;
+        out_pos = usize::try_from(decomp.total_out()).map_err(|_| invalid("invalid DEFLATE"))?;
+        if out_pos > expected_len {
+            return Err(invalid("block length/CRC"));
+        }
+        match status {
+            Status::StreamEnd => break,
+            Status::Ok | Status::BufError => {
+                if in_pos == prev_in && out_pos == prev_out {
+                    return Err(invalid("invalid DEFLATE"));
+                }
+            }
+        }
+    }
+    if out_pos != expected_len || in_pos != compressed.len() {
+        return Err(invalid("block length/CRC"));
+    }
+    Ok(raw)
+}
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -217,7 +280,7 @@ impl Writer {
         if expanded > MAX_EXPANDED_BYTES {
             return Err(invalid("total decoded limit"));
         }
-        let compressed = lz4_flex::block::compress(raw);
+        let compressed = compress_block(raw)?;
         self.write_precompressed_block(block, &compressed, raw.len() as u64, hash(raw))
     }
     pub fn write_block(&mut self, block: usize, source: &Path) -> io::Result<()> {
@@ -257,7 +320,7 @@ impl Writer {
         header[..8].copy_from_slice(MAGIC);
         put32(&mut header, 8, VERSION);
         put32(&mut header, 12, HEADER_BYTES as u32);
-        put32(&mut header, 16, 1);
+        put32(&mut header, 16, CODEC_RAW_DEFLATE);
         put32(&mut header, 20, self.counts.len() as u32);
         put32(&mut header, 24, self.metadata.len() as u32);
         put32(&mut header, 28, ENTRY_BYTES as u32);
@@ -298,7 +361,7 @@ impl Reader {
             || &header[..8] != MAGIC
             || u32_at(&header, 8) != VERSION
             || u32_at(&header, 12) != HEADER_BYTES as u32
-            || u32_at(&header, 16) != 1
+            || u32_at(&header, 16) != CODEC_RAW_DEFLATE
             || u32_at(&header, 28) != ENTRY_BYTES as u32
             || u64_at(&header, 32) != length
             || u32_at(&header, 60) != 0
@@ -396,10 +459,8 @@ impl Reader {
         self.file.seek(SeekFrom::Start(entry.offset))?;
         let mut compressed = buffer(entry.compressed as usize)?;
         self.file.read_exact(&mut compressed)?;
-        let mut raw = buffer(entry.expanded as usize)?;
-        let decoded = lz4_flex::block::decompress_into(&compressed, &mut raw)
-            .map_err(|_| invalid("invalid LZ4"))?;
-        if decoded != raw.len() || hash(&raw) != entry.crc {
+        let raw = decompress_block(&compressed, entry.expanded as usize)?;
+        if hash(&raw) != entry.crc {
             return Err(invalid("block length/CRC"));
         }
         Ok(raw)
@@ -665,7 +726,9 @@ mod tests {
         assert!(Reader::open(&dir.input("reserved.frb", &reserved), b"source-hash").is_err());
         for (position, value) in [
             (8, 1),
+            (8, 2), // Legacy LZ4 FRB v2 must be rejected cleanly.
             (16, 0),
+            (16, 1), // Legacy LZ4 codec ID must be rejected cleanly.
             (20, (MAX_CHAPTERS + 1) as u32),
             (28, 0),
             (60, 1),
@@ -690,9 +753,10 @@ mod tests {
         let bytes = fs::read(fixture(&dir)).unwrap();
         let index = HEADER_BYTES + b"source-hash".len();
         let offset = u64_at(&bytes, index) as usize;
-        let mut bad_lz4 = bytes.clone();
-        bad_lz4[offset..offset + 3].fill(0);
-        let mut reader = Reader::open(&dir.input("bad-lz4.frb", &bad_lz4), b"source-hash").unwrap();
+        let mut bad_payload = bytes.clone();
+        bad_payload[offset..offset + 3].fill(0);
+        let mut reader =
+            Reader::open(&dir.input("bad-deflate.frb", &bad_payload), b"source-hash").unwrap();
         assert!(reader.read_block_bytes(0).is_err());
         let mut bad_crc = bytes;
         let crc = u32_at(&bad_crc, index + 40);
@@ -838,7 +902,7 @@ mod tests {
         assert!(writer
             .write_precompressed_block(
                 1,
-                &lz4_flex::block::compress(payloads[1]),
+                &compress_block(payloads[1]).unwrap(),
                 9,
                 hash(payloads[1])
             )
@@ -849,17 +913,17 @@ mod tests {
             .is_err());
 
         for (i, payload) in payloads.iter().enumerate() {
-            let compressed = lz4_flex::block::compress(payload);
+            let compressed = compress_block(payload).unwrap();
             writer
                 .write_precompressed_block(i, &compressed, payload.len() as u64, hash(payload))
                 .unwrap();
         }
         assert!(writer
-            .write_precompressed_block(4, &lz4_flex::block::compress(b"x"), 1, hash(b"x"))
+            .write_precompressed_block(4, &compress_block(b"x").unwrap(), 1, hash(b"x"))
             .is_err());
         writer.finish().unwrap();
         assert!(writer
-            .write_precompressed_block(0, &lz4_flex::block::compress(b"x"), 1, hash(b"x"))
+            .write_precompressed_block(0, &compress_block(b"x").unwrap(), 1, hash(b"x"))
             .is_err());
 
         // Container bytes must be 100% bit-for-bit identical to file/in-memory writers.
@@ -876,7 +940,7 @@ mod tests {
         // Enforce MAX_BLOCK_BYTES, MAX_EXPANDED_BYTES, and max_file budget.
         let mut block_limit =
             Writer::begin(&dir.file("pre-block-limit.frb"), b"", &[1], MAX_FILE_BYTES).unwrap();
-        let tiny = lz4_flex::block::compress(b"{}");
+        let tiny = compress_block(b"{}").unwrap();
         block_limit
             .write_precompressed_block(0, &tiny, 2, hash(b"{}"))
             .unwrap();
@@ -891,5 +955,143 @@ mod tests {
         let big = vec![0xAA; 600];
         assert!(budget.write_precompressed_block(0, &big, 600, 0).is_err());
         assert!(budget.finish().is_err());
+    }
+
+    #[test]
+    fn deflate_overflow_truncation_and_trailing_bytes_are_rejected() {
+        let dir = Directory::new();
+        let bomb_raw = vec![b'A'; 65_536];
+        let bomb_compressed = compress_block(&bomb_raw).unwrap();
+        assert!(bomb_compressed.len() < 1024);
+
+        // Claiming a smaller expanded length than the DEFLATE stream actually emits must fail
+        // without allocating beyond the declared expanded length.
+        assert!(decompress_block(&bomb_compressed, 128).is_err());
+        assert!(decompress_block(&bomb_compressed, 0).is_err());
+        assert!(decompress_block(&bomb_compressed, bomb_raw.len() - 1).is_err());
+        assert!(decompress_block(&bomb_compressed, bomb_raw.len() + 1).is_err());
+        assert_eq!(
+            decompress_block(&bomb_compressed, bomb_raw.len()).unwrap(),
+            bomb_raw
+        );
+
+        // Truncation of any prefix of the compressed stream must be rejected.
+        for cut in 0..bomb_compressed.len() {
+            assert!(
+                decompress_block(&bomb_compressed[..cut], bomb_raw.len()).is_err(),
+                "accepted truncated DEFLATE stream at {cut}"
+            );
+        }
+
+        // Trailing garbage after a valid DEFLATE stream must be rejected.
+        let mut trailing = bomb_compressed.clone();
+        trailing.push(0);
+        assert!(decompress_block(&trailing, bomb_raw.len()).is_err());
+
+        // End-to-end container check: hostile entry claiming tiny expanded length for a bomb.
+        let path = dir.file("bomb.frb");
+        let mut writer = Writer::begin(&path, b"id", &[1], MAX_FILE_BYTES).unwrap();
+        writer.write_block_bytes(0, b"{}").unwrap();
+        writer.write_block_bytes(1, b"{}").unwrap();
+        writer
+            .write_precompressed_block(2, &bomb_compressed, 64, hash(&bomb_raw[..64]))
+            .unwrap();
+        writer.finish().unwrap();
+        let mut reader = Reader::open(&path, b"id").unwrap();
+        assert!(reader.read_block_bytes(2).is_err());
+    }
+
+    #[test]
+    fn deflate_compresses_realistic_chapter_payload_and_roundtrips() {
+        use crate::frb_model::{
+            encode_chapter, FrbAnnotatedString, FrbBlockAlign, FrbBlockStyle, FrbChapter,
+            FrbContentElement, FrbParagraphStyle, FrbSpanStyle, FrbTextRange,
+        };
+
+        // Build a realistic multi-paragraph chapter with English & Russian prose, spans,
+        // footnotes, and block styles, then verify compression ratio and full FRB roundtrip.
+        let paragraphs = [
+            "The morning mist drifted slowly across the river valley, softening the dark silhouettes of pine trees along the ridge while distant bells sounded through the damp air.",
+            "Every chapter in a modern electronic book carries both prose text and structured typographic metadata: italics, emphasis, indentation, blockquotes, and cross-referenced footnotes.",
+            "Утренний туман медленно стелился над речной долиной, скрывая очертания старого каменного моста, прибрежных ив и узкой тропы вдоль берега.",
+            "She paused by the casement window, turning the worn pages of the leather-bound chronicle while autumn rain tapped steadily against the leaded glass panes.",
+            "In the quiet archive, oak shelves stretched toward the vaulted ceiling, holding centuries of correspondence, hand-drawn charts, marginalia, and annotated manuscripts.",
+            "На письменном столе лежали раскрытые тетради с аккуратными пометками на полях, бумажные закладки, линейка и тонкий карманный справочник.",
+            "Between the two harbors lay a chain of low granite islands where fishermen repaired nets at dawn and lanterns burned late into the winter nights.",
+            "Разговор в вагоне постепенно стих, когда поезд миновал освещённую станцию и снова вошёл в тёмную полосу хвойного леса.",
+        ];
+        let mut elements = Vec::with_capacity(121);
+        elements.push(FrbContentElement::Heading {
+            styled_text: FrbAnnotatedString::plain("Chapter VII — The Valley of Mist"),
+            level: 2,
+            block: Some(Box::new(FrbBlockStyle {
+                align: Some(FrbBlockAlign::Center),
+                ..FrbBlockStyle::default()
+            })),
+        });
+        for i in 0..120usize {
+            let text = format!(
+                "{} {} [section {}.{}]",
+                paragraphs[i % paragraphs.len()],
+                paragraphs[(i * 5 + 3) % paragraphs.len()],
+                (i / 10) + 1,
+                (i % 10) + 1
+            );
+            let mut ranges = Vec::new();
+            if i % 3 == 0 {
+                ranges.push(FrbTextRange::span(
+                    0,
+                    18,
+                    FrbSpanStyle {
+                        italic: Some(true),
+                        ..FrbSpanStyle::default()
+                    },
+                ));
+            }
+            if i % 5 == 0 {
+                ranges.push(FrbTextRange::string(18, 28, "footnote", format!("fn-{i}")));
+            }
+            elements.push(FrbContentElement::Paragraph {
+                text: FrbAnnotatedString { text, ranges },
+                style: if i % 11 == 0 {
+                    FrbParagraphStyle::Quote
+                } else {
+                    FrbParagraphStyle::Normal
+                },
+                block: if i % 4 == 0 {
+                    Some(Box::new(FrbBlockStyle {
+                        first_line_indent: Some(true),
+                        ..FrbBlockStyle::default()
+                    }))
+                } else {
+                    None
+                },
+            });
+        }
+        let chapter = FrbChapter {
+            title: Some("Chapter VII — The Valley of Mist".to_string()),
+            elements,
+            depth: 1,
+            publisher_boxes: Vec::new(),
+        };
+        let raw = encode_chapter(&chapter);
+        let compressed = compress_block(&raw).unwrap();
+        assert!(
+            compressed.len() * 3 < raw.len(),
+            "expected >3x compression on prose FRB chapter, got {} / {} bytes",
+            compressed.len(),
+            raw.len()
+        );
+
+        let dir = Directory::new();
+        let path = dir.file("prose-chapter.frb");
+        let mut writer = Writer::begin(&path, b"prose-v3", &[121], MAX_FILE_BYTES).unwrap();
+        writer.write_block_bytes(0, b"{index}").unwrap();
+        writer.write_block_bytes(1, b"{globals}").unwrap();
+        writer.write_block_bytes(2, &raw).unwrap();
+        writer.finish().unwrap();
+
+        let mut reader = Reader::open(&path, b"prose-v3").unwrap();
+        assert_eq!(reader.read_block_bytes(2).unwrap(), raw);
     }
 }

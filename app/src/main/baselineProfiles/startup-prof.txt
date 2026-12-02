@@ -1,0 +1,31 @@
+# Cold-start R8 Startup Profile for FrogReader DEX layout optimization.
+# Uses exact class descriptors (no wildcards) as consumed by MergeStartupProfileTask
+# and R8 StartupProfileBuilder.
+
+Lcom/example/frogreader/FrogReaderApp;
+Lcom/example/frogreader/MainActivity;
+Lcom/example/frogreader/MainActivityKt;
+Lcom/example/frogreader/data/SettingsRepository;
+Lcom/example/frogreader/data/SettingsRepositoryKt;
+Lcom/example/frogreader/data/AppSettings;
+Lcom/example/frogreader/data/ReaderSettings;
+Lcom/example/frogreader/data/FirstLaunchRepository;
+Lcom/example/frogreader/data/BookRepository;
+Lcom/example/frogreader/data/BookRepositoryKt;
+Lcom/example/frogreader/data/db/DatabaseManager;
+Lcom/example/frogreader/data/db/FrogReaderDatabase;
+Lcom/example/frogreader/data/db/FrogReaderDatabase_Impl;
+Lcom/example/frogreader/data/db/BookDao_Impl;
+Lcom/example/frogreader/data/db/ShelfDao_Impl;
+Lcom/example/frogreader/data/model/Book;
+Lcom/example/frogreader/data/model/Shelf;
+Lcom/example/frogreader/ui/theme/ThemeKt;
+Lcom/example/frogreader/ui/nav/LibraryRoute;
+Lcom/example/frogreader/ui/nav/TabSwitchController;
+Lcom/example/frogreader/ui/library/LibraryViewModel;
+Lcom/example/frogreader/ui/library/LibraryScreenKt;
+Lcom/example/frogreader/ui/library/LibraryEntry;
+Lcom/example/frogreader/ui/library/LibraryEntry$BookEntry;
+Lcom/example/frogreader/ui/library/LibraryEntry$ShelfEntry;
+Lcom/example/frogreader/ui/library/BookCoverKt;
+Lcom/example/frogreader/ui/library/HeroBookHeadingKt;

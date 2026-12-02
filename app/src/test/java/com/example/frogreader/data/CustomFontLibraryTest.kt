@@ -239,6 +239,9 @@ class CustomFontLibraryTest {
         assertEquals("Italic", italic.styleName)
         assertTrue(italic.italic)
         assertEquals("IBM Plex Sans Var", readCustomFontFace(File(resources, "ibm_plex_sans.ttf"))!!.familyName)
+        assertEquals("literata", readCustomFontFamilyKey(File(resources, "literata.ttf")))
+        assertEquals("ibm plex sans var", readCustomFontFamilyKey(File(resources, "ibm_plex_sans.ttf")))
+        assertNull(readCustomFontFamilyKey(File(temporary.root, "missing.ttf")))
     }
 
     @Test fun `one variable file exposes all nine named weights with unique row keys`() {

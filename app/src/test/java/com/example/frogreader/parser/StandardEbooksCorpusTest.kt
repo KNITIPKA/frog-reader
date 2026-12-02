@@ -7,6 +7,7 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.HIDDEN_TEXT_TAG
 import com.example.frogreader.data.model.INLINE_FONT_FAMILY_TAG
 import com.example.frogreader.data.model.INLINE_TEXT_BOX_TAG
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import com.example.frogreader.data.parser.EpubParser
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -28,7 +29,14 @@ class StandardEbooksCorpusTest {
         assertTrue(content.navigation.isNotEmpty())
         val elements = content.chapters.flatMap { it.elements }
         val images = elements.filterIsInstance<ContentElement.Image>()
-        images.forEach { assertTrue("Missing extracted image ${it.path}", File(it.path).length() > 0) }
+        images.forEach {
+            val readable = if (EpubArchiveImageRef.isArchiveRef(it.path)) {
+                EpubArchiveImageRef.readBytes(it.path)?.isNotEmpty() == true
+            } else {
+                File(it.path).length() > 0
+            }
+            assertTrue("Missing image ${it.path}", readable)
+        }
         content.fonts.forEach { assertTrue("Missing extracted font ${it.path}", File(it.path).length() > 0) }
         // All typed note links from these books must resolve to complete notes.
         elements.mapNotNull {

@@ -238,6 +238,18 @@ internal class ArchiveResourceBudget(
         copy(entry, target, maxBytes, label, optional = false)
     }
 
+    /** Validates both declared headers and actual decompressed byte count without writing to disk. */
+    fun verifyRequired(entry: ZipEntry, maxBytes: Long, label: String) {
+        validateEntry(entry, maxBytes, label)
+        val discard = object : OutputStream() {
+            override fun write(b: Int) {}
+            override fun write(b: ByteArray, off: Int, len: Int) {}
+        }
+        zip.getInputStream(entry).use { input ->
+            copyBounded(input, discard, maxBytes, label)
+        }
+    }
+
     fun copyOptional(entry: ZipEntry, target: File, maxBytes: Long, label: String): Boolean =
         copy(entry, target, maxBytes, label, optional = true)
 

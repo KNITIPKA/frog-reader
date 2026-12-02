@@ -7,6 +7,7 @@ import com.example.frogreader.data.model.LINK_TAG
 import com.example.frogreader.data.model.BookNavigationTarget
 import com.example.frogreader.data.model.PageProgression
 import com.example.frogreader.data.model.ParagraphStyle
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import com.example.frogreader.data.parser.EpubParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -114,7 +115,9 @@ class EpubAdvancedPackageTest {
             .first { it.text.text == "Jump" }
         assertEquals(BlockAlign.CENTER, lead.block?.align)
         assertTrue(chapter.elements.any {
-            it is ContentElement.Image && it.altText == "Diagram" && File(it.path).exists()
+            it is ContentElement.Image && it.altText == "Diagram" &&
+                EpubArchiveImageRef.isArchiveRef(it.path) &&
+                EpubArchiveImageRef.readBytes(it.path)?.decodeToString()?.contains("<rect") == true
         })
         assertTrue(chapter.elements.any { it is ContentElement.Table })
         assertTrue("OEBPS/chapter.xml#target" in content.linkTargets)
@@ -270,7 +273,8 @@ class EpubAdvancedPackageTest {
         assertEquals("Vector page", chapter.title)
         val image = chapter.elements.single() as ContentElement.Image
         assertEquals("Vector alt", image.altText)
-        assertTrue(File(image.path).readText().contains("<rect"))
+        assertTrue(EpubArchiveImageRef.isArchiveRef(image.path))
+        assertTrue(EpubArchiveImageRef.readBytes(image.path)!!.decodeToString().contains("<rect"))
     }
 
     @Test

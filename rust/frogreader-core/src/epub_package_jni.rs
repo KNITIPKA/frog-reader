@@ -1,6 +1,6 @@
-use crate::{call_jni, epub_nav, epub_ncx, epub_package, frb};
+use crate::{call_jni, epub_nav, epub_ncx, epub_package, epub_zip, frb};
 use jni::objects::{JByteArray, JLongArray, JObject, JString};
-use jni::sys::{jbyteArray, jstring};
+use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use std::path::Path;
 use std::ptr;
@@ -197,5 +197,132 @@ pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_w
         env.byte_array_from_slice(&wire)
             .map(JByteArray::into_raw)
             .map_err(|error| error.to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_readEpubEntryBytesNative(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    epub_path: JString,
+    entry_path: JString,
+    max_entry_bytes: jlong,
+    max_compression_ratio: jlong,
+    compression_ratio_check_from_bytes: jlong,
+) -> jbyteArray {
+    call_jni(&mut env, ptr::null_mut(), |env| {
+        if epub_path.is_null()
+            || entry_path.is_null()
+            || max_entry_bytes <= 0
+            || max_compression_ratio <= 0
+            || compression_ratio_check_from_bytes < 0
+        {
+            return Ok(ptr::null_mut());
+        }
+        let epub_str: String = env
+            .get_string(&epub_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let entry_str: String = env
+            .get_string(&entry_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let Some(bytes) = epub_zip::read_cached_entry_bytes(
+            Path::new(&epub_str),
+            &entry_str,
+            max_entry_bytes as u64,
+            max_compression_ratio as u64,
+            compression_ratio_check_from_bytes as u64,
+        ) else {
+            return Ok(ptr::null_mut());
+        };
+        env.byte_array_from_slice(&bytes)
+            .map(JByteArray::into_raw)
+            .map_err(|error| error.to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_readEpubEntryPrefixNative(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    epub_path: JString,
+    entry_path: JString,
+    max_prefix_bytes: jint,
+    max_entry_bytes: jlong,
+    max_compression_ratio: jlong,
+    compression_ratio_check_from_bytes: jlong,
+) -> jbyteArray {
+    call_jni(&mut env, ptr::null_mut(), |env| {
+        if epub_path.is_null()
+            || entry_path.is_null()
+            || max_prefix_bytes <= 0
+            || max_entry_bytes <= 0
+            || max_compression_ratio <= 0
+            || compression_ratio_check_from_bytes < 0
+        {
+            return Ok(ptr::null_mut());
+        }
+        let epub_str: String = env
+            .get_string(&epub_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let entry_str: String = env
+            .get_string(&entry_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let Some(bytes) = epub_zip::read_cached_entry_prefix(
+            Path::new(&epub_str),
+            &entry_str,
+            max_prefix_bytes as usize,
+            max_entry_bytes as u64,
+            max_compression_ratio as u64,
+            compression_ratio_check_from_bytes as u64,
+        ) else {
+            return Ok(ptr::null_mut());
+        };
+        env.byte_array_from_slice(&bytes)
+            .map(JByteArray::into_raw)
+            .map_err(|error| error.to_string())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_probeEpubImageDimensionsNative(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    epub_path: JString,
+    entry_path: JString,
+    max_entry_bytes: jlong,
+    max_compression_ratio: jlong,
+    compression_ratio_check_from_bytes: jlong,
+) -> jlong {
+    call_jni(&mut env, 0, |env| {
+        if epub_path.is_null()
+            || entry_path.is_null()
+            || max_entry_bytes <= 0
+            || max_compression_ratio <= 0
+            || compression_ratio_check_from_bytes < 0
+        {
+            return Ok(0);
+        }
+        let epub_str: String = env
+            .get_string(&epub_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let entry_str: String = env
+            .get_string(&entry_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let Some((w, h)) = epub_zip::probe_cached_image_dimensions(
+            Path::new(&epub_str),
+            &entry_str,
+            max_entry_bytes as u64,
+            max_compression_ratio as u64,
+            compression_ratio_check_from_bytes as u64,
+        ) else {
+            return Ok(0);
+        };
+        Ok((((w as u64) << 32) | (h as u64)) as jlong)
     })
 }

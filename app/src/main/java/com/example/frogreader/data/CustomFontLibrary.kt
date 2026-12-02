@@ -59,7 +59,47 @@ internal fun groupCustomFonts(files: List<File>): List<CustomFontGroup> = files
 /** Prefer OpenType's typographic family/subfamily (16/17), which unite all weights. */
 internal fun readCustomFontFace(file: File): CustomFontFace? = readCustomFontFaces(file).firstOrNull { it.isDefaultVariation }
 
-internal fun readCustomFontFaces(file: File): List<CustomFontFace> = runCatching {
+/** Fast path for directory sibling discovery: reads only the sfnt header and `name` table. */
+internal fun readCustomFontFamilyKey(file: File): String? = withSfntHeader(file) { header ->
+    header.family.lowercase(Locale.ROOT)
+}
+
+internal fun readCustomFontFaces(file: File): List<CustomFontFace> = withSfntHeader(file) { header ->
+    val legacyStyle = header.legacy?.takeIf { it.first != header.names[1] }?.second?.let { variant ->
+        header.names[2]?.takeUnless {
+            it.lowercase(Locale.ROOT) in setOf("regular", "normal", "book") || variant.contains(it, ignoreCase = true)
+        }?.let { "$variant $it" } ?: variant
+    }
+    val style = header.names[17] ?: legacyStyle ?: header.names[2] ?: header.fallback.second
+    val os2 = header.readTable(0x4f532f32, 4096)
+    val weight = os2?.takeIf { it.size >= 6 }?.u16(4)?.takeIf { it in 1..1000 }
+        ?: styleWeight(style)
+    val italic = os2?.takeIf { it.size >= 64 }?.u16(62)?.let { it and 0x201 != 0 }
+        ?: style.contains(Regex("(?i)italic|oblique"))
+    val widthClass = os2?.takeIf { it.size >= 8 }?.u16(6)
+    val stretch = listOf(50f, 62.5f, 75f, 87.5f, 100f, 112.5f, 125f, 150f, 200f)
+        .getOrNull((widthClass ?: 0) - 1) ?: 100f
+    val base = CustomFontFace(file.absolutePath, header.family, style, weight, italic, stretchPercent = stretch,
+        fallbackFamily = fontFallbackFamily(os2, header.readTable(0x706f7374, 1024 * 1024)))
+    header.readTable(0x66766172, 1024 * 1024)?.let { variableFontFaces(it, header.names, base) } ?: listOf(base)
+}.orEmpty()
+
+private class SfntHeader(
+    private val input: RandomAccessFile,
+    private val tables: Map<Int, Pair<Long, Long>>,
+    val names: Map<Int, String>,
+    val fallback: Pair<String, String>,
+    val legacy: Pair<String, String>?,
+    val family: String,
+) {
+    fun readTable(tag: Int, limit: Int): ByteArray? {
+        val (start, length) = tables[tag] ?: return null
+        if (length > limit) return null
+        return ByteArray(length.toInt()).also { input.seek(start); input.readFully(it) }
+    }
+}
+
+private inline fun <T> withSfntHeader(file: File, block: (SfntHeader) -> T): T? = runCatching {
     RandomAccessFile(file, "r").use { input ->
         val signature = input.readInt()
         val offset = if (signature == 0x74746366) { // TTC: the same first face used by Font(file).
@@ -83,34 +123,17 @@ internal fun readCustomFontFaces(file: File): List<CustomFontFace> = runCatching
                 }
             }
         }
-        fun table(tag: Int, limit: Int): ByteArray? {
-            val (start, length) = tables[tag] ?: return null
-            if (length > limit) return null
-            return ByteArray(length.toInt()).also { input.seek(start); input.readFully(it) }
-        }
-        val names = table(0x6e616d65, 1024 * 1024)?.let(::fontNames).orEmpty()
+        val names = tables[0x6e616d65]?.let { (start, length) ->
+            if (length <= 1024 * 1024) {
+                ByteArray(length.toInt()).also { input.seek(start); input.readFully(it) }.let(::fontNames)
+            } else null
+        }.orEmpty()
         val fallback = filenameNames(file.nameWithoutExtension)
         val legacy = names[1]?.let(::filenameNames)
         val family = names[16] ?: legacy?.first ?: fallback.first
-        val legacyStyle = legacy?.takeIf { it.first != names[1] }?.second?.let { variant ->
-            names[2]?.takeUnless {
-                it.lowercase(Locale.ROOT) in setOf("regular", "normal", "book") || variant.contains(it, ignoreCase = true)
-            }?.let { "$variant $it" } ?: variant
-        }
-        val style = names[17] ?: legacyStyle ?: names[2] ?: fallback.second
-        val os2 = table(0x4f532f32, 4096)
-        val weight = os2?.takeIf { it.size >= 6 }?.u16(4)?.takeIf { it in 1..1000 }
-            ?: styleWeight(style)
-        val italic = os2?.takeIf { it.size >= 64 }?.u16(62)?.let { it and 0x201 != 0 }
-            ?: style.contains(Regex("(?i)italic|oblique"))
-        val widthClass = os2?.takeIf { it.size >= 8 }?.u16(6)
-        val stretch = listOf(50f, 62.5f, 75f, 87.5f, 100f, 112.5f, 125f, 150f, 200f)
-            .getOrNull((widthClass ?: 0) - 1) ?: 100f
-        val base = CustomFontFace(file.absolutePath, family, style, weight, italic, stretchPercent = stretch,
-            fallbackFamily = fontFallbackFamily(os2, table(0x706f7374, 1024 * 1024)))
-        table(0x66766172, 1024 * 1024)?.let { variableFontFaces(it, names, base) } ?: listOf(base)
+        block(SfntHeader(input, tables, names, fallback, legacy, family))
     }
-}.getOrDefault(emptyList())
+}.getOrNull()
 
 /** OS/2 family class and PANOSE describe actual design; family-name guesses do not. */
 internal fun fontFallbackFamily(os2: ByteArray?, post: ByteArray? = null): String {

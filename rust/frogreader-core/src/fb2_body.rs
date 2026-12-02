@@ -17,8 +17,9 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use zip::ZipArchive;
 
 pub(crate) const FB2_CONTENT_MAGIC: u32 = 0x4332_4246; // FB2C
 pub(crate) const FB2_STATUS_OK_FULL: u8 = 0;
@@ -2637,17 +2638,24 @@ pub(crate) fn sanitize_bytes_bounded(
     String::from_utf8(out).map_err(|_| Fb2ParseError::Io("Sanitized FB2 is not valid UTF-8".into()))
 }
 
-pub(crate) fn sanitize_file_bounded(
-    source_path: &Path,
+fn is_safe_fb2_archive_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') || path.contains('\\') || path.starts_with('/') {
+        return false;
+    }
+    if let Some(first) = path.split('/').next() {
+        let bytes = first.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return false;
+        }
+    }
+    !path.split('/').any(|seg| seg == "..")
+}
+
+fn sanitize_reader_bounded<R: Read>(
+    reader: &mut R,
+    initial_cap: usize,
     limits: &Fb2Limits,
 ) -> Result<String, Fb2ParseError> {
-    let mut file = File::open(source_path)
-        .map_err(|e| Fb2ParseError::Io(format!("Failed to open FB2 file: {e}")))?;
-    let initial_cap = file
-        .metadata()
-        .ok()
-        .map(|m| m.len().min(limits.max_fb2_bytes).min(8 * 1024 * 1024) as usize)
-        .unwrap_or(FILE_READ_CHUNK_BYTES);
     let max_usize = usize::try_from(limits.max_fb2_bytes).unwrap_or(usize::MAX);
     let mut sanitizer = super::Fb2Sanitizer::with_max_input_bytes(false, max_usize);
     let mut out = Vec::with_capacity(initial_cap);
@@ -2655,7 +2663,7 @@ pub(crate) fn sanitize_file_bounded(
     let mut total_read = 0_u64;
 
     loop {
-        let n = file
+        let n = reader
             .read(&mut buf)
             .map_err(|e| Fb2ParseError::Io(format!("Failed to read FB2 file: {e}")))?;
         if n == 0 {
@@ -2677,6 +2685,67 @@ pub(crate) fn sanitize_file_bounded(
     }
 
     String::from_utf8(out).map_err(|_| Fb2ParseError::Io("Sanitized FB2 is not valid UTF-8".into()))
+}
+
+pub(crate) fn sanitize_file_bounded(
+    source_path: &Path,
+    limits: &Fb2Limits,
+) -> Result<String, Fb2ParseError> {
+    let mut file = File::open(source_path)
+        .map_err(|e| Fb2ParseError::Io(format!("Failed to open FB2 file: {e}")))?;
+    let mut magic = [0_u8; 2];
+    let peeked = file
+        .read(&mut magic)
+        .map_err(|e| Fb2ParseError::Io(format!("Failed to read FB2 header: {e}")))?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| Fb2ParseError::Io(format!("Failed to rewind FB2 file: {e}")))?;
+
+    if peeked == 2 && magic == *b"PK" {
+        let mut archive = ZipArchive::new(BufReader::new(file))
+            .map_err(|e| Fb2ParseError::Io(format!("Failed to open FB2 ZIP archive: {e}")))?;
+        let mut fb2_index = None;
+        for i in 0..archive.len() {
+            let entry = archive
+                .by_index_raw(i)
+                .map_err(|e| Fb2ParseError::Io(format!("Failed to inspect FB2 ZIP entry: {e}")))?;
+            let Ok(name) = entry.name() else {
+                continue;
+            };
+            let name = name.as_ref();
+            if !entry.is_dir()
+                && is_safe_fb2_archive_path(name)
+                && name.to_ascii_lowercase().ends_with(".fb2")
+            {
+                let declared = entry.size();
+                if declared > limits.max_fb2_bytes {
+                    return Err(Fb2ParseError::Limit {
+                        kind: LIMIT_KIND_ENTRY_SIZE,
+                        message: format!(
+                            "zipped FB2 document declares {} bytes, limit is {}",
+                            declared, limits.max_fb2_bytes
+                        ),
+                    });
+                }
+                fb2_index = Some((i, declared));
+                break;
+            }
+        }
+        let (index, declared) = fb2_index.ok_or_else(|| {
+            Fb2ParseError::Io("ZIP archive does not contain an FB2 document".to_owned())
+        })?;
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|e| Fb2ParseError::Io(format!("Failed to read zipped FB2 entry: {e}")))?;
+        let initial_cap = declared.min(limits.max_fb2_bytes).min(8 * 1024 * 1024) as usize;
+        return sanitize_reader_bounded(&mut entry, initial_cap.max(FILE_READ_CHUNK_BYTES), limits);
+    }
+
+    let initial_cap = file
+        .metadata()
+        .ok()
+        .map(|m| m.len().min(limits.max_fb2_bytes).min(8 * 1024 * 1024) as usize)
+        .unwrap_or(FILE_READ_CHUNK_BYTES);
+    sanitize_reader_bounded(&mut file, initial_cap, limits)
 }
 
 // -----------------------------------------------------------------------------
@@ -5672,6 +5741,69 @@ mod tests {
         )
         .unwrap();
         assert_eq!(results.matches.len(), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_fb2_frb_file_streams_zipped_fb2_and_enforces_limits() {
+        use std::io::Write;
+        let dir =
+            std::env::temp_dir().join(format!("frogreader-fb2-zip-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("book.fb2.zip");
+        let images_dir = dir.join("images");
+        let dest = dir.join("content.frb");
+
+        let xml = r##"<?xml version="1.0" encoding="utf-8"?>
+        <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+          <description><title-info><book-title>Zipped Book</book-title><lang>ru</lang></title-info></description>
+          <body>
+            <section><title><p>Глава 1</p></title><p>Сжатая лягушка читает книгу.</p></section>
+          </body>
+        </FictionBook>"##;
+
+        {
+            let file = File::create(&src).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("nested/book.fb2", options).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+
+        let metadata = b"zipped-source-meta";
+        let wire =
+            write_fb2_frb_file_wire(&src, &images_dir, &dest, metadata, Fb2Limits::default());
+        assert_eq!(&wire[..4], &FB2_CONTENT_MAGIC.to_le_bytes());
+        assert_eq!(wire[4], FB2_STATUS_OK_FULL);
+        assert!(dest.is_file());
+
+        let mut reader = crate::frb::Reader::open(&dest, metadata).unwrap();
+        let ch0 = reader.read_block_bytes(2).unwrap();
+        let results = crate::book_search::search_frb_chapter_payload(
+            &ch0,
+            0,
+            0,
+            Some(2),
+            "лягушка",
+            true,
+            10,
+        )
+        .unwrap();
+        assert_eq!(results.matches.len(), 1);
+
+        // Enforce max_fb2_bytes limit on zipped entry too.
+        let tight = Fb2Limits {
+            max_fb2_bytes: 64,
+            ..Default::default()
+        };
+        let dest_limited = dir.join("limited.frb");
+        let err_wire = write_fb2_frb_file_wire(&src, &images_dir, &dest_limited, metadata, tight);
+        assert_eq!(err_wire[4], FB2_STATUS_ERR_LIMIT);
+        assert!(!dest_limited.exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -11,6 +11,7 @@ import com.example.frogreader.data.model.INLINE_IMAGE_CHAR
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
 import com.example.frogreader.data.model.LINK_TAG
 import com.example.frogreader.data.model.TableCell
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import com.example.frogreader.data.parser.EpubParser
 import com.example.frogreader.data.parser.Fb2Parser
 import com.example.frogreader.data.parser.mobi.MobiParser
@@ -203,10 +204,10 @@ class FormatParityTest {
                 inlineParagraph = inlineImage.text.text.replace(INLINE_IMAGE_CHAR, "<image>"),
                 inlineMarkerPositions = inlineMarks.map { it.start },
                 inlineBytes = inlineMarks.singleOrNull()?.item
-                    ?.let(::File)?.readBytes()?.toList().orEmpty(),
+                    ?.let(::readImageBytes)?.toList().orEmpty(),
                 blockImageCount = blockImages.size,
                 blockBytes = blockImages.singleOrNull()?.path
-                    ?.let(::File)?.readBytes()?.toList().orEmpty(),
+                    ?.let(::readImageBytes)?.toList().orEmpty(),
             ),
             case05 = table.rows.map { row ->
                 RowSnapshot(
@@ -223,6 +224,13 @@ class FormatParityTest {
 
     private fun AnnotatedString.singleAnnotation(tag: String): AnnotatedString.Range<String>? =
         getStringAnnotations(tag, 0, length).singleOrNull()
+
+    private fun readImageBytes(path: String): ByteArray =
+        if (EpubArchiveImageRef.isArchiveRef(path)) {
+            requireNotNull(EpubArchiveImageRef.readBytes(path)) { "Missing EPUB archive image: $path" }
+        } else {
+            File(path).readBytes()
+        }
 
     private fun ContentElement.visibleText(): String? = when (this) {
         is ContentElement.Paragraph -> text.text

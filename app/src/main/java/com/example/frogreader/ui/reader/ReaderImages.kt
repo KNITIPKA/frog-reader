@@ -22,6 +22,7 @@ import coil3.size.Scale
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -101,8 +102,9 @@ internal fun buildReaderImageRequest(
     heightPx: Int,
 ): ImageRequest {
     val (w, h) = readerImageDecodeSize(widthPx, heightPx)
+    val modelData: Any = EpubArchiveImageRef.parse(path) ?: File(path)
     return ImageRequest.Builder(context)
-        .data(File(path))
+        .data(modelData)
         .memoryCacheKey("$path@${w}x$h")
         .size(w, h)
         .scale(Scale.FIT)

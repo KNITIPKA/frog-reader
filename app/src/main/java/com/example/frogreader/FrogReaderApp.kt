@@ -1,9 +1,12 @@
 package com.example.frogreader
 
+import android.app.Activity
 import android.app.Application
 import android.os.Build
+import android.os.Bundle
 import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -11,24 +14,46 @@ import coil3.memory.MemoryCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import com.example.frogreader.ui.reader.CachedSvgDecoder
+import com.example.frogreader.ui.reader.EpubImageFetcher
+import com.example.frogreader.ui.reader.EpubImageKeyer
+import com.example.frogreader.ui.reader.EpubImageStringMapper
+import com.example.frogreader.ui.reader.pdf.PdfSandboxWarmup
 import java.io.File
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.diagnostics.ReaderDiagnosticsTracker
 import com.example.frogreader.data.backup.BackupRepository
+import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.update.GitHubUpdates
+import com.example.frogreader.data.update.createUpdateBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class FrogReaderApp : Application(), SingletonImageLoader.Factory {
-    val bookRepository: BookRepository by lazy { BookRepository(this) }
+class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+    private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val bookRepository: BookRepository by lazy { BookRepository(this, asyncInitialLoad = true) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
-    val statsRepository: StatsRepository by lazy { StatsRepository(this) }
+    val statsRepository: StatsRepository by lazy { StatsRepository(this, asyncInitialLoad = true) }
     val readerDiagnostics = ReaderDiagnosticsTracker()
     val backupRepository: BackupRepository by lazy {
         BackupRepository(this, bookRepository, statsRepository, settingsRepository)
     }
+    internal val pdfSandboxWarmup: PdfSandboxWarmup by lazy { PdfSandboxWarmup(this) }
+    internal val githubUpdates: GitHubUpdates? by lazy {
+        if (BuildConfig.GITHUB_UPDATES) {
+            createUpdateBackend(this)?.let { GitHubUpdates(this, it) }
+        } else {
+            null
+        }
+    }
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate() {
@@ -42,11 +67,25 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory {
         // to custom items (b/455589857).
         ComposeFoundationFlags.isNewContextMenuEnabled = false
 
-        // Warm SQLite off the main thread in parallel with DataStore and Compose startup.
-        CoroutineScope(Dispatchers.IO).launch {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) = pdfSandboxWarmup.onActivityStarted()
+            override fun onActivityStopped(activity: Activity) = pdfSandboxWarmup.onActivityStopped()
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+
+        // Warm DataStore settings, first-launch marker, and SQLite library snapshot in parallel
+        // off the main thread. StatsRepository warms lazily when Profile or backup needs it.
+        startupScope.launch { runCatching { settingsRepository.appSettings.first() } }
+        startupScope.launch { runCatching { settingsRepository.shouldShowWelcome() } }
+        bookRepository.startWarmup()
+        startupScope.launch {
             runCatching {
-                bookRepository.books.value
-                statsRepository.stats.value
+                bookRepository.books.first { books -> books.any { it.format == BookFormat.PDF } }
+                pdfSandboxWarmup.markPdfLibraryPresent()
             }
         }
     }
@@ -67,6 +106,7 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (getProcessName() != packageName) return
+        if (level >= TRIM_MEMORY_BACKGROUND) pdfSandboxWarmup.releaseNow()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         trimLegacyContentCache(level)
     }
@@ -77,6 +117,7 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory {
     @Suppress("DEPRECATION")
     private fun trimLegacyContentCache(level: Int) {
         if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_MODERATE) {
+            pdfSandboxWarmup.releaseNow()
             bookRepository.releaseContentCache()
         }
     }
@@ -85,6 +126,9 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                add(EpubImageStringMapper())
+                add(EpubImageKeyer())
+                add(EpubImageFetcher.Factory())
                 add(CachedSvgDecoder.Factory(cacheDirProvider = { File(cacheDir, "svg_raster_cache") }))
                 // ImageDecoder handles animated GIF/WebP/HEIF from API 28;
                 // Movie keeps GIF animation working on our API 26/27 floor.

@@ -1,0 +1,63 @@
+# Cold-start ART Baseline Profile for FrogReader.
+# Covers application entry, settings/database warmup, Room 3 DAOs, theme,
+# navigation routes, and initial Library screen composition.
+
+# Entry points
+Lcom/example/frogreader/FrogReaderApp;
+HSPLcom/example/frogreader/FrogReaderApp;->**(**)**
+Lcom/example/frogreader/MainActivity;
+HSPLcom/example/frogreader/MainActivity;->**(**)**
+Lcom/example/frogreader/MainActivityKt;
+HSPLcom/example/frogreader/MainActivityKt;->**(**)**
+
+# Settings, first-launch, and library persistence
+Lcom/example/frogreader/data/SettingsRepository;
+HSPLcom/example/frogreader/data/SettingsRepository;->**(**)**
+Lcom/example/frogreader/data/SettingsRepositoryKt;
+HSPLcom/example/frogreader/data/SettingsRepositoryKt;->**(**)**
+Lcom/example/frogreader/data/AppSettings;
+HSPLcom/example/frogreader/data/AppSettings;->**(**)**
+Lcom/example/frogreader/data/ReaderSettings;
+HSPLcom/example/frogreader/data/ReaderSettings;->**(**)**
+Lcom/example/frogreader/data/FirstLaunchRepository;
+HSPLcom/example/frogreader/data/FirstLaunchRepository;->**(**)**
+Lcom/example/frogreader/data/BookRepository;
+HSPLcom/example/frogreader/data/BookRepository;->**(**)**
+Lcom/example/frogreader/data/BookRepositoryKt;
+HSPLcom/example/frogreader/data/BookRepositoryKt;->**(**)**
+Lcom/example/frogreader/data/db/DatabaseManager;
+HSPLcom/example/frogreader/data/db/DatabaseManager;->**(**)**
+Lcom/example/frogreader/data/db/FrogReaderDatabase;
+HSPLcom/example/frogreader/data/db/FrogReaderDatabase;->**(**)**
+Lcom/example/frogreader/data/db/FrogReaderDatabase_Impl;
+HSPLcom/example/frogreader/data/db/FrogReaderDatabase_Impl;->**(**)**
+Lcom/example/frogreader/data/db/BookDao_Impl;
+HSPLcom/example/frogreader/data/db/BookDao_Impl;->**(**)**
+Lcom/example/frogreader/data/db/ShelfDao_Impl;
+HSPLcom/example/frogreader/data/db/ShelfDao_Impl;->**(**)**
+Lcom/example/frogreader/data/model/Book;
+HSPLcom/example/frogreader/data/model/Book;->**(**)**
+Lcom/example/frogreader/data/model/Shelf;
+HSPLcom/example/frogreader/data/model/Shelf;->**(**)**
+
+# Theme, navigation, and initial Library UI
+Lcom/example/frogreader/ui/theme/ThemeKt;
+HSPLcom/example/frogreader/ui/theme/ThemeKt;->**(**)**
+Lcom/example/frogreader/ui/nav/LibraryRoute;
+HSPLcom/example/frogreader/ui/nav/LibraryRoute;->**(**)**
+Lcom/example/frogreader/ui/nav/TabSwitchController;
+HSPLcom/example/frogreader/ui/nav/TabSwitchController;->**(**)**
+Lcom/example/frogreader/ui/library/LibraryViewModel;
+HSPLcom/example/frogreader/ui/library/LibraryViewModel;->**(**)**
+Lcom/example/frogreader/ui/library/LibraryScreenKt;
+HSPLcom/example/frogreader/ui/library/LibraryScreenKt;->**(**)**
+Lcom/example/frogreader/ui/library/LibraryEntry;
+HSPLcom/example/frogreader/ui/library/LibraryEntry;->**(**)**
+Lcom/example/frogreader/ui/library/LibraryEntry$BookEntry;
+HSPLcom/example/frogreader/ui/library/LibraryEntry$BookEntry;->**(**)**
+Lcom/example/frogreader/ui/library/LibraryEntry$ShelfEntry;
+HSPLcom/example/frogreader/ui/library/LibraryEntry$ShelfEntry;->**(**)**
+Lcom/example/frogreader/ui/library/BookCoverKt;
+HSPLcom/example/frogreader/ui/library/BookCoverKt;->**(**)**
+Lcom/example/frogreader/ui/library/HeroBookHeadingKt;
+HSPLcom/example/frogreader/ui/library/HeroBookHeadingKt;->**(**)**

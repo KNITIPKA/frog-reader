@@ -104,8 +104,18 @@ internal class ChunkedContentCache(
     }
 
     fun pruneEpubSourceIndexes(validBookIds: Set<String>) {
+        if (Files.isSymbolicLink(sourceIndexDirectory.toPath())) return
         sourceIndexDirectory.listFiles().orEmpty().forEach { bookDirectory ->
             if (bookDirectory.name !in validBookIds) {
+                cacheMissOnInvalid(Unit) { deleteScratch(bookDirectory.toPath()) }
+            }
+        }
+    }
+
+    fun clearEpubSourceIndexes(isPinned: (String) -> Boolean = { false }) {
+        if (Files.isSymbolicLink(sourceIndexDirectory.toPath())) return
+        sourceIndexDirectory.listFiles().orEmpty().forEach { bookDirectory ->
+            if (!isPinned(bookDirectory.name)) {
                 cacheMissOnInvalid(Unit) { deleteScratch(bookDirectory.toPath()) }
             }
         }
@@ -148,7 +158,7 @@ internal class ChunkedContentCache(
                     val block = RustChunkedCacheNative.readBlockBytes(handle, 0) ?: return@cacheMissOnInvalid null
                     if (block.size > MAX_INDEX_BYTES) return@cacheMissOnInvalid null
                     val index = FrbModelCodec.decode(block, BookIndex.serializer())
-                    if (!validIndex(index, nativeIndex) || !index.resourcePaths.all { File(it).isFile } ||
+                    if (!validIndex(index, nativeIndex) || !index.resourcePaths.all(::contentResourceExists) ||
                         index.epubSourceRanges.isNotEmpty() && !validEpubSourceRanges(index) ||
                         !identity.matches(sourceIdentity(source))) return@cacheMissOnInvalid null
                     val contentKey = MessageDigest.getInstance("SHA-256").apply { update(metadata) }
@@ -762,7 +772,7 @@ internal class ChunkedContentCache(
         const val MAX_OPENING_BYTES = 8L * 1024 * 1024
         const val MAX_INDEX_BYTES = 8L * 1024 * 1024
         // Bump when parser/model changes make previously decoded content stale.
-        private const val MODEL_VERSION = 8
+        internal const val MODEL_VERSION = 9
         private const val INDEX_FIELDS = 5
         private const val PARALLEL_CHAPTER_THRESHOLD = 16
         private val chapterEncodeWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)

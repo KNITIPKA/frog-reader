@@ -51,6 +51,7 @@ object EpubParser {
 
     /** Bump to force every book to re-extract its embedded fonts. */
     private const val FONT_PIPELINE_VERSION = 1
+    private const val MAX_NATIVE_IMAGE_ENTRY_BYTES = 64L * 1024L * 1024L
     private const val DTBOOK_MEDIA_TYPE = "application/x-dtbook+xml"
     private const val MIN_PARALLEL_SPINE_ITEMS = 16
     private const val MAX_PARALLEL_WORKERS = 4
@@ -586,7 +587,8 @@ object EpubParser {
             val chapterBuilders = mutableListOf<ChapterBuilder>()
             val sourceRanges = mutableListOf<EpubSourceRange>()
             val linkedDocuments = linkedMapOf<String, LinkedDocument>()
-            val extractedImages = mutableMapOf<String, String>()
+            val epubAbsolutePath = file.absolutePath
+            val resolvedImages = mutableMapOf<String, String>()
             val inlineSvgs = mutableMapOf<String, String>()
             // "path#id" → (chapter index, element index): where anchors live.
             val anchorLocations = mutableMapOf<String, Pair<Int, Int>>()
@@ -609,7 +611,6 @@ object EpubParser {
             val fonts = mutableMapOf<String, BookFont>()
             val cssLock = Any()
             val imageLock = Any()
-            val inFlightImageLocks = mutableMapOf<String, Any>()
             val svgLock = Any()
 
             // Obfuscated-font support: which files are mangled and the keys
@@ -830,12 +831,12 @@ object EpubParser {
                 val entry = zipEntry(zip, chapterPath) ?: return true
 
                 if (item.mediaType.equals("image/svg+xml", ignoreCase = true)) {
-                    val imagePath = extractImage(
-                        zip,
-                        chapterPath,
-                        imagesDir,
-                        extractedImages,
-                        limits,
+                    val imagePath = resolveArchiveImage(
+                        zip = zip,
+                        epubPath = epubAbsolutePath,
+                        entryPath = chapterPath,
+                        cache = resolvedImages,
+                        limits = limits,
                         required = linear,
                     ) ?: return true
                     val svgDocument = parseOptionalXml(
@@ -951,12 +952,12 @@ object EpubParser {
                     }
                     mapper = HtmlMapper(
                         resolveImage = { src ->
-                            extractImage(
-                                zip,
-                                resolvePath(chapterDir, src),
-                                imagesDir,
-                                extractedImages,
-                                limits,
+                            resolveArchiveImage(
+                                zip = zip,
+                                epubPath = epubAbsolutePath,
+                                entryPath = resolvePath(chapterDir, src),
+                                cache = resolvedImages,
+                                limits = limits,
                             )
                         },
                         resolveLink = { href -> resolveLinkKey(href, chapterPath, chapterDir) },
@@ -1156,13 +1157,12 @@ object EpubParser {
                         val fontFaces = resolver?.fontFaces?.toList().orEmpty()
                         val mapper = HtmlMapper(
                             resolveImage = { src ->
-                                extractImageParallel(
+                                resolveArchiveImageParallel(
                                     zip = slot.zip,
+                                    epubPath = epubAbsolutePath,
                                     entryPath = resolvePath(chapterDir, src),
-                                    imagesDir = imagesDir,
-                                    cache = extractedImages,
+                                    cache = resolvedImages,
                                     imageLock = imageLock,
-                                    inFlightLocks = inFlightImageLocks,
                                     limits = limits,
                                 )
                             },
@@ -2707,78 +2707,66 @@ object EpubParser {
         return path
     }
 
-    private fun extractImage(
+    private fun resolveArchiveImage(
         zip: RustEpubArchive,
+        epubPath: String,
         entryPath: String,
-        imagesDir: File,
         cache: MutableMap<String, String>,
         limits: ReaderResourceLimits,
         required: Boolean = false,
     ): String? {
         cache[entryPath]?.let { return it }
         val entry = zipEntry(zip, entryPath) ?: return null
-        val target = File(
-            imagesDir,
-            resourceCacheFileName("epub", entryPath, entryPath),
-        )
-        if (target.exists()) {
-            if (target.length() in 1..limits.maxImageBytes) {
-                cache[entryPath] = target.absolutePath
-                return target.absolutePath
-            }
-            if (required) {
-                throw ResourceLimitException(
-                    ResourceLimitKind.ENTRY_SIZE,
-                    "Cached EPUB spine image exceeds ${limits.maxImageBytes} bytes",
-                )
-            }
+        if (entry.isDirectory) return null
+        val label = if (required) "EPUB spine image $entryPath" else "EPUB image $entryPath"
+        try {
+            validateArchiveEntry(
+                name = entry.name,
+                declared = entry.size,
+                compressed = entry.compressedSize,
+                maxBytes = minOf(limits.maxImageBytes, MAX_NATIVE_IMAGE_ENTRY_BYTES),
+                label = label,
+                limits = limits,
+            )
+        } catch (error: ResourceLimitException) {
+            if (required) throw error
             return null
         }
-        val copied = if (required) {
-            zip.copyRequired(entry, target, limits.maxImageBytes, "EPUB spine image $entryPath")
-            true
-        } else {
-            zip.copyOptional(entry, target, limits.maxImageBytes, "EPUB image $entryPath")
-        }
-        if (!copied) return null
-        cache[entryPath] = target.absolutePath
-        return target.absolutePath
+        val ref = EpubArchiveImageRef.format(epubPath, entry.name)
+        cache[entryPath] = ref
+        return ref
     }
 
-    private fun extractImageParallel(
+    private fun resolveArchiveImageParallel(
         zip: RustEpubArchive,
+        epubPath: String,
         entryPath: String,
-        imagesDir: File,
         cache: MutableMap<String, String>,
         imageLock: Any,
-        inFlightLocks: MutableMap<String, Any>,
         limits: ReaderResourceLimits,
     ): String? {
-        val keyLock = synchronized(imageLock) {
+        synchronized(imageLock) {
             cache[entryPath]?.let { return it }
-            inFlightLocks.getOrPut(entryPath) { Any() }
         }
-        synchronized(keyLock) {
-            synchronized(imageLock) {
-                cache[entryPath]?.let { return it }
-            }
-            val entry = zipEntry(zip, entryPath) ?: return null
-            val target = File(
-                imagesDir,
-                resourceCacheFileName("epub", entryPath, entryPath),
+        val entry = zipEntry(zip, entryPath) ?: return null
+        if (entry.isDirectory) return null
+        try {
+            validateArchiveEntry(
+                name = entry.name,
+                declared = entry.size,
+                compressed = entry.compressedSize,
+                maxBytes = minOf(limits.maxImageBytes, MAX_NATIVE_IMAGE_ENTRY_BYTES),
+                label = "EPUB image $entryPath",
+                limits = limits,
             )
-            if (target.exists()) {
-                if (target.length() in 1..limits.maxImageBytes) {
-                    synchronized(imageLock) { cache[entryPath] = target.absolutePath }
-                    return target.absolutePath
-                }
-                return null
-            }
-            val copied = zip.copyOptional(entry, target, limits.maxImageBytes, "EPUB image $entryPath")
-            if (!copied) return null
-            synchronized(imageLock) { cache[entryPath] = target.absolutePath }
-            return target.absolutePath
+        } catch (_: ResourceLimitException) {
+            return null
         }
+        val ref = EpubArchiveImageRef.format(epubPath, entry.name)
+        synchronized(imageLock) {
+            cache[entryPath] = ref
+        }
+        return ref
     }
 
     // ---------------------------------------------------------------- paths

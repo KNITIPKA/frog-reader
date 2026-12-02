@@ -85,7 +85,7 @@ object Fb2Parser {
     ): BookContent {
         if (onPreview != null) {
             return parseContent(
-                open = { file.inputStream().buffered() },
+                open = { BookParsers.openFb2InputStream(file, limits) },
                 imagesDir = imagesDir,
                 limits = limits,
                 onPreview = onPreview,

@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal object SvgRasterDiskCache {
     private const val CACHE_VERSION = 1
-    internal const val DEFAULT_MAX_BYTES: Long = 64L * 1024L * 1024L
+    internal const val DEFAULT_MAX_BYTES: Long = 32L * 1024L * 1024L
     private const val TRIM_INTERVAL = 8
     private const val WRITE_SETTLE_DELAY_MS = 600L
 
@@ -225,15 +225,26 @@ internal class CachedSvgDecoder(
 ) : Decoder {
 
     override suspend fun decode(): DecodeResult? {
-        val sourceFile = runCatching { source.fileOrNull()?.toFile() }.getOrNull()
-        val cacheKey = sourceFile?.takeIf { it.isFile }?.let { file ->
+        val archiveMeta = source.metadata as? EpubImageSourceMetadata
+        val cacheKey = if (archiveMeta != null) {
             SvgRasterDiskCache.keyFor(
-                path = file.absolutePath,
-                length = file.length(),
-                lastModified = file.lastModified(),
+                path = archiveMeta.canonicalRef,
+                length = archiveMeta.epubLength,
+                lastModified = archiveMeta.epubLastModified,
                 size = options.size,
                 scale = options.scale,
             )
+        } else {
+            val sourceFile = runCatching { source.fileOrNull()?.toFile() }.getOrNull()
+            sourceFile?.takeIf { it.isFile }?.let { file ->
+                SvgRasterDiskCache.keyFor(
+                    path = file.absolutePath,
+                    length = file.length(),
+                    lastModified = file.lastModified(),
+                    size = options.size,
+                    scale = options.scale,
+                )
+            }
         }
         if (cacheKey != null) {
             SvgRasterDiskCache.read(cacheDir, cacheKey)?.let { cachedBitmap ->

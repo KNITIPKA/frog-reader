@@ -18,6 +18,7 @@ internal fun customFontCandidates(
     selectedAxes: Map<String, Float> = emptyMap(),
     auto: Boolean = true,
     preserveWidthAlternatives: Boolean = false,
+    weightStep: Int = 1,
 ): List<CustomFontCandidate> {
     val files = faces.distinctBy { it.path }.map { first ->
         faces.firstOrNull { it.path == first.path && it.isDefaultVariation } ?: first
@@ -25,7 +26,15 @@ internal fun customFontCandidates(
     val candidates = files.sortedBy { it.axisRanges.isNotEmpty() }.flatMap { face ->
         val axis = face.axisRanges["wght"]
         val weights = axis?.let {
-            (ceil(it.minimum).toInt().coerceAtLeast(1)..floor(it.maximum).toInt().coerceAtMost(1000)).toList()
+            val minWeight = ceil(it.minimum).toInt().coerceAtLeast(1)
+            val maxWeight = floor(it.maximum).toInt().coerceAtMost(1000)
+            if (minWeight > maxWeight) {
+                listOf(face.weight)
+            } else if (weightStep <= 1) {
+                (minWeight..maxWeight).toList()
+            } else {
+                sampleVariableWeights(minWeight, maxWeight, weightStep, face.weight)
+            }
         } ?: listOf(face.weight)
         val italicAxis = face.axisRanges["ital"]
         val slantAxis = face.axisRanges["slnt"]
@@ -82,6 +91,22 @@ internal fun customFontCandidates(
             .mapValues { (tag, value) -> italic.axisRanges.getValue(tag).clamp(value) }
         result += CustomFontCandidate(italic.copy(variationAxes = coordinates), 400, true)
     }
+    return result
+}
+
+private fun sampleVariableWeights(minWeight: Int, maxWeight: Int, step: Int, defaultWeight: Int): List<Int> {
+    val result = ArrayList<Int>((maxWeight - minWeight) / step + 4)
+    result += minWeight
+    var w = ((minWeight + step - 1) / step) * step
+    while (w <= maxWeight) {
+        if (w != minWeight) result += w
+        w += step
+    }
+    if (defaultWeight in minWeight..maxWeight && defaultWeight !in result) {
+        result += defaultWeight
+        result.sort()
+    }
+    if (maxWeight !in result) result += maxWeight
     return result
 }
 

@@ -121,6 +121,85 @@ internal object RustEpubPackage {
         limits: LongArray,
     ): ByteArray?
 
+    @Keep
+    external fun readEpubEntryBytesNative(
+        epubPath: String,
+        entryPath: String,
+        maxEntryBytes: Long,
+        maxCompressionRatio: Long,
+        compressionRatioCheckFromBytes: Long,
+    ): ByteArray?
+
+    @Keep
+    external fun readEpubEntryPrefixNative(
+        epubPath: String,
+        entryPath: String,
+        maxPrefixBytes: Int,
+        maxEntryBytes: Long,
+        maxCompressionRatio: Long,
+        compressionRatioCheckFromBytes: Long,
+    ): ByteArray?
+
+    @Keep
+    external fun probeEpubImageDimensionsNative(
+        epubPath: String,
+        entryPath: String,
+        maxEntryBytes: Long,
+        maxCompressionRatio: Long,
+        compressionRatioCheckFromBytes: Long,
+    ): Long
+
+    fun readEpubEntryBytes(
+        epubPath: String,
+        entryPath: String,
+        limits: ReaderResourceLimits = ReaderResourceLimits.DEFAULT,
+    ): ByteArray? {
+        if (!RustBridge.shared.isLibraryReady) return null
+        return readEpubEntryBytesNative(
+            epubPath = epubPath,
+            entryPath = entryPath,
+            maxEntryBytes = limits.maxImageBytes,
+            maxCompressionRatio = limits.maxCompressionRatio,
+            compressionRatioCheckFromBytes = limits.compressionRatioCheckFromBytes,
+        )
+    }
+
+    fun readEpubEntryPrefix(
+        epubPath: String,
+        entryPath: String,
+        maxPrefixBytes: Int,
+        limits: ReaderResourceLimits = ReaderResourceLimits.DEFAULT,
+    ): ByteArray? {
+        if (!RustBridge.shared.isLibraryReady || maxPrefixBytes <= 0) return null
+        return readEpubEntryPrefixNative(
+            epubPath = epubPath,
+            entryPath = entryPath,
+            maxPrefixBytes = maxPrefixBytes,
+            maxEntryBytes = limits.maxImageBytes,
+            maxCompressionRatio = limits.maxCompressionRatio,
+            compressionRatioCheckFromBytes = limits.compressionRatioCheckFromBytes,
+        )
+    }
+
+    fun probeEpubImageDimensions(
+        epubPath: String,
+        entryPath: String,
+        limits: ReaderResourceLimits = ReaderResourceLimits.DEFAULT,
+    ): Pair<Int, Int>? {
+        if (!RustBridge.shared.isLibraryReady) return null
+        val packed = probeEpubImageDimensionsNative(
+            epubPath = epubPath,
+            entryPath = entryPath,
+            maxEntryBytes = limits.maxImageBytes,
+            maxCompressionRatio = limits.maxCompressionRatio,
+            compressionRatioCheckFromBytes = limits.compressionRatioCheckFromBytes,
+        )
+        if (packed <= 0L) return null
+        val width = (packed ushr 32).toInt()
+        val height = (packed and 0xFFFF_FFFFL).toInt()
+        return if (width > 0 && height > 0) width to height else null
+    }
+
     fun parseEpubContent(
         epubFile: File,
         imagesDir: File,

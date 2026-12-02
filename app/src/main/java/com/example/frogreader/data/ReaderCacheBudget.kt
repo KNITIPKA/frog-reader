@@ -30,8 +30,8 @@ internal class ReaderCacheBudget(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     data class Limits(
-        val totalBytes: Long = 128L * 1024 * 1024,
-        val contentBytes: Long = 64L * 1024 * 1024,
+        val totalBytes: Long = 64L * 1024 * 1024,
+        val contentBytes: Long = 32L * 1024 * 1024,
         val contentEntryBytes: Long = contentBytes,
     ) {
         init {
@@ -167,6 +167,46 @@ internal class ReaderCacheBudget(
         )
     }
 
+    /** Evicts every unpinned cached book and sweeps detached trash and stale usage markers. */
+    fun clearUnpinned(): Result = synchronized(maintenanceLock) {
+        val previousTrash = measure(trashDir).bytes
+        children(trashDir).forEach(::deleteTree)
+        val entries = collectEntries(null).toMutableMap()
+        val before = entries.values.totalBytes().plusCapped(previousTrash)
+        val evicted = linkedSetOf<String>()
+
+        entries.values.toList().forEach { entry ->
+            if (isPinned(entry.bookId)) return@forEach
+            val detached = detach(entry) ?: return@forEach
+            afterDetachForTests?.invoke(entry.bookId)
+            deleteTree(detached)
+            val remaining = entry.remeasure()
+            if (remaining.paths.isEmpty()) {
+                entries.remove(entry.bookId)
+                deleteUsage(entry.bookId)
+                evicted += entry.bookId
+            } else {
+                entries[entry.bookId] = remaining
+            }
+        }
+
+        children(usageDir).forEach { marker ->
+            if (!isPinned(marker.name) && !Files.isSymbolicLink(marker.toPath()) && marker.isFile) {
+                runCatching { Files.deleteIfExists(marker.toPath()) }
+            }
+        }
+
+        val current = collectEntries(null).values
+        Result(
+            beforeBytes = before,
+            afterBytes = current.totalBytes().plusCapped(measure(trashDir).bytes),
+            contentBytes = current.totalContentBytes().plusCapped(trashContentBytes()),
+            pinnedBytes = current.filter { isPinned(it.bookId) }.totalBytes(),
+            evictedBookIds = evicted,
+            orphanBookIds = emptySet(),
+        )
+    }
+
     /** Explicit replacement/deletion may purge a pinned book with [force]. */
     fun remove(bookId: String, force: Boolean = false): Boolean {
         requireSafeId(bookId)
@@ -183,7 +223,7 @@ internal class ReaderCacheBudget(
         }
     }
 
-    private fun isPinned(bookId: String): Boolean = synchronized(pinLock) { (pins[bookId] ?: 0) > 0 }
+    internal fun isPinned(bookId: String): Boolean = synchronized(pinLock) { (pins[bookId] ?: 0) > 0 }
 
     /**
      * Rename only a handful of top-level paths while pin acquisition is paused.

@@ -1575,7 +1575,7 @@ class RustFb2TxtTest {
         val digest = MessageDigest.getInstance("SHA-256").digest(source.readBytes())
         return ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use {
-                it.writeInt(8) // ChunkedContentCache.MODEL_VERSION
+                it.writeInt(ChunkedContentCache.MODEL_VERSION)
                 it.writeByte(1) // EntryKind.COMPLETE
                 it.writeUTF(source.canonicalPath)
                 it.writeLong(source.length())

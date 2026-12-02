@@ -11,5 +11,22 @@ publish = false
 [profile.release]
 # JNI must catch Rust panics; abort would terminate the Android process.
 panic = "unwind"
+opt-level = "z"
 lto = "thin"
 codegen-units = 1
+
+# Keep hot decompression, hashing, and byte-scanning loops vectorized at full speed.
+[profile.release.package.zlib-rs]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.crc32fast]
+opt-level = 3
+
+[profile.release.package.memchr]
+opt-level = 3
+
+[profile.release.package.brotli-decompressor]
+opt-level = 3

@@ -3,10 +3,18 @@ package com.example.frogreader.data
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import java.io.File
 
+internal fun contentResourceExists(path: String): Boolean =
+    if (EpubArchiveImageRef.isArchiveRef(path)) {
+        EpubArchiveImageRef.exists(path)
+    } else {
+        File(path).isFile
+    }
+
 internal fun contentResourcesExist(content: BookContent): Boolean =
-    contentResourcePaths(content).all { File(it).isFile }
+    contentResourcePaths(content).all(::contentResourceExists)
 
 /** Collected once when writing the cache, without decoding text on indexed opens. */
 internal fun contentResourcePaths(content: BookContent): Set<String> {

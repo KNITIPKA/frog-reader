@@ -1,6 +1,7 @@
 package com.example.frogreader.ui.reader
 
 import android.graphics.BitmapFactory
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import java.io.File
 
 /**
@@ -20,7 +21,8 @@ private object ImageGeometryCache {
     }
 
     fun aspectRatio(path: String): Float? {
-        val file = File(path)
+        val archiveRef = EpubArchiveImageRef.parse(path)
+        val file = archiveRef?.epubFile ?: File(path)
         val length = file.length()
         val modified = file.lastModified()
         synchronized(entries) {
@@ -28,7 +30,28 @@ private object ImageGeometryCache {
                 ?.let { return it.aspect }
         }
         val aspect = runCatching {
-            if (path.endsWith(".svg", ignoreCase = true)) {
+            if (archiveRef != null) {
+                if (!file.isFile || length <= 0L) {
+                    null
+                } else if (archiveRef.isSvg) {
+                    val prefixBytes = EpubArchiveImageRef.readPrefix(archiveRef, 16_384)
+                    prefixBytes?.let { svgAspectRatio(it.decodeToString()) }
+                } else {
+                    val probed = EpubArchiveImageRef.probeRasterDimensions(archiveRef)
+                    if (probed != null) {
+                        probed.second.toFloat() / probed.first.toFloat()
+                    } else {
+                        val bytes = EpubArchiveImageRef.readBytes(archiveRef)
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                            if (options.outWidth > 0 && options.outHeight > 0) {
+                                options.outHeight.toFloat() / options.outWidth
+                            } else null
+                        } else null
+                    }
+                }
+            } else if (path.endsWith(".svg", ignoreCase = true)) {
                 // Geometry lives on the root element. Bound the read itself,
                 // rather than truncating after readText allocated every path.
                 file.bufferedReader().use { reader ->

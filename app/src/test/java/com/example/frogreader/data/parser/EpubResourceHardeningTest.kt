@@ -253,11 +253,14 @@ class EpubResourceHardeningTest {
             .chapters.single().elements.filterIsInstance<ContentElement.Image>()
         assertEquals(4, images.size)
         assertEquals(4, images.map { it.path }.toSet().size)
-        val payloads = images.map { File(it.path).readBytes().decodeToString() }
+        fun readImageBytes(path: String): ByteArray =
+            if (EpubArchiveImageRef.isArchiveRef(path)) EpubArchiveImageRef.readBytes(path)!!
+            else File(path).readBytes()
+        val payloads = images.map { readImageBytes(it.path).decodeToString() }
         assertTrue(payloads.any { "Aa" in it })
         assertTrue(payloads.any { "BB" in it })
-        assertTrue(images.any { File(it.path).readBytes().contentEquals(firstPng) })
-        assertTrue(images.any { File(it.path).readBytes().contentEquals(secondPng) })
+        assertTrue(images.any { readImageBytes(it.path).contentEquals(firstPng) })
+        assertTrue(images.any { readImageBytes(it.path).contentEquals(secondPng) })
     }
 
     @Test
