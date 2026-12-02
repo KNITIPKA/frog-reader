@@ -14,11 +14,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.ReaderSettings
@@ -39,10 +41,27 @@ fun ReaderSettingsPanel(
     pageCounterInfo: PageCounterInfo? = null,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    preserveScrollEnd: Boolean = false,
 ) {
+    val scrollAnchor = if (preserveScrollEnd) Modifier.layout { measurable, constraints ->
+        val (previousEnd, distanceToEnd) = Snapshot.withoutReadObservation {
+            val end = scrollState.maxValue
+            end to end - scrollState.value
+        }
+        val placeable = measurable.measure(constraints)
+        Snapshot.withoutReadObservation {
+            val end = scrollState.maxValue
+            // Preserve the visible bottom rows as the drawer's viewport changes.
+            if (end != previousEnd && distanceToEnd <= 32.dp.roundToPx() && !scrollState.isScrollInProgress) {
+                val anchoredOffset = (end - distanceToEnd).coerceAtLeast(0)
+                scrollState.dispatchRawDelta((anchoredOffset - scrollState.value).toFloat())
+            }
+        }
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    } else Modifier
     Box(modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().padding(end = 12.dp).verticalScroll(scrollState),
+            Modifier.fillMaxWidth().padding(end = 12.dp).then(scrollAnchor).verticalScroll(scrollState),
         ) {
             ReaderSettingsControls(
                 settings = settings,

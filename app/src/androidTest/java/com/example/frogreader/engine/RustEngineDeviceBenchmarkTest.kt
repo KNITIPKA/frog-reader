@@ -556,7 +556,7 @@ class RustEngineDeviceBenchmarkTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(
             "Device benchmarks require the isolated Rust app",
-            context.packageName == "knitipka.frogreader",
+            (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"),
         )
         assertTrue("Required Rust JNI library did not load", RustBridge.shared.isAvailable)
 

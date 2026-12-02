@@ -46,7 +46,7 @@ import com.example.frogreader.data.translation.resolveExternalTextApp
 import com.example.frogreader.ui.lock.canUseAppLock
 import com.example.frogreader.ui.translation.ExternalTextAppPickerDialog
 import com.example.frogreader.ui.translation.descriptionRes
-import com.example.frogreader.ui.translation.rememberExternalTextApps
+import com.example.frogreader.ui.translation.rememberAllExternalTextApps
 import com.example.frogreader.ui.translation.titleRes
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -63,6 +63,7 @@ internal fun ReadingSettingsPage(
     var choosingAction by remember { mutableStateOf<ExternalTextAction?>(null) }
     var savingChoice by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val allExternalApps = rememberAllExternalTextApps()
     choosingAction?.let { action ->
         fun saveChoice(id: String?) {
             if (savingChoice) return
@@ -89,6 +90,7 @@ internal fun ReadingSettingsPage(
             onAskEveryTime = { saveChoice(EXTERNAL_TEXT_ASK_EVERY_TIME) },
             onReset = { saveChoice(null) },
             onDismiss = { choosingAction = null },
+            apps = allExternalApps?.get(action),
         )
     }
     SettingsPageScaffold(
@@ -145,7 +147,7 @@ internal fun ReadingSettingsPage(
         SettingsSectionLabel(stringResource(R.string.settings_selected_text_section))
         SettingsCard {
             ExternalTextAction.entries.forEachIndexed { index, action ->
-                val apps = rememberExternalTextApps(action)
+                val apps = allExternalApps?.get(action)
                 val choice = settings.defaultApp(action)
                 val selectedApp = apps?.let { resolveExternalTextApp(it, choice) }
                 val selectedLabel = if (selectedApp != null) {

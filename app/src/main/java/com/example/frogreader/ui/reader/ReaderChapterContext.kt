@@ -1,7 +1,6 @@
 package com.example.frogreader.ui.reader
 
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** Count destinations, not their enclosing volumes/parts or out-of-flow notes. */
 internal fun readerBookChapterStarts(
@@ -38,22 +37,6 @@ internal fun readerChapterPagesLeft(
     val nextStart = chapterStartPages.drop(chapterIndex + 1).firstOrNull { it > chapterStartPages[chapterIndex] }
     val chapterEndPage = if (nextStart != null) (nextStart - 1).coerceAtLeast(chapterStartPages[chapterIndex]) else (bookPageCount - 1)
     return (chapterEndPage - targetPage).coerceAtLeast(0)
-}
-
-/** Percentage left in the current chapter when continuous scrolling without discrete pages. */
-internal fun readerChapterPercentRemaining(
-    chapterStarts: List<Int>?,
-    itemCount: Int?,
-    fraction: Float,
-): Int? {
-    if (chapterStarts.isNullOrEmpty() || itemCount == null || itemCount <= 0) return null
-    val currentElement = ReaderNavigationPolicy.progressTargetIndex(fraction, 0, itemCount - 1)
-    val chapterIndex = chapterStarts.indexOfLast { it <= currentElement }.coerceAtLeast(0)
-    val nextStart = chapterStarts.drop(chapterIndex + 1).firstOrNull { it > chapterStarts[chapterIndex] } ?: itemCount
-    val chapterStart = chapterStarts[chapterIndex]
-    val span = (nextStart - chapterStart).coerceAtLeast(1)
-    val chapterFraction = ((currentElement - chapterStart).toFloat() / span).coerceIn(0f, 1f)
-    return ((1f - chapterFraction) * 100).roundToInt()
 }
 
 internal data class ReaderChapterHeading(val label: String?, val title: String)

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
@@ -68,15 +70,32 @@ internal fun ReaderSegmentedProgressSlider(
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
     onScrubMotion: ((bookFraction: Float, trackPositionDp: Float, chapterIndex: Int) -> Unit)? = null,
-    forceContinuous: Boolean = false,
+    floatingProgress: Float = 1f,
+    floatingWidthDifference: Dp = 0.dp,
 ) {
     BoxWithConstraints(modifier) {
         val trackWidth = (maxWidth - ProgressThumbWidth).value.coerceAtLeast(0f)
-        val base = remember(chapterStops, trackWidth, positionCount, forceContinuous) {
-            ReaderProgressLayout(chapterStops, trackWidth, positionCount, forceContinuous)
+        // Decide whether chapters fit using the same width throughout the
+        // transition. A wider Classic frame must not briefly enable segments.
+        val floatingWidth = with(LocalDensity.current) {
+            ((constraints.maxWidth - floatingWidthDifference.roundToPx()).toDp() - ProgressThumbWidth)
+                .value.coerceAtLeast(0f)
         }
+        val base = remember(chapterStops, floatingWidth, positionCount) {
+            ReaderProgressLayout(chapterStops, floatingWidth, positionCount)
+        }
+        val continuous = if (floatingProgress < 1f) {
+            remember(chapterStops, trackWidth, positionCount) {
+                ReaderProgressLayout(chapterStops, trackWidth, positionCount, forceContinuous = true)
+            }
+        } else null
         var anchor by remember(base) { mutableStateOf<ReaderProgressAnchor?>(null) }
-        val layout = rememberReaderProgressLayout(base, fraction, adjusting, enabled, anchor.takeIf { adjusting })
+        val layout = if (floatingProgress <= 0f) {
+            checkNotNull(continuous)
+        } else {
+            val floating = rememberReaderProgressLayout(base, fraction, adjusting, enabled, anchor.takeIf { adjusting })
+            if (continuous == null) floating else floating.morphFromContinuous(continuous, floatingProgress)
+        }
         val sliderState = remember { SliderState() }
         sliderState.value = layout.trackFraction(fraction)
         Slider(
@@ -84,7 +103,7 @@ internal fun ReaderSegmentedProgressSlider(
             onValueChange = { visual ->
                 val book = layout.bookFraction(visual)
                 val selected = base.chapters.indexAt(book)
-                if (base.segmented) {
+                if (layout.segmented) {
                     if (!adjusting || anchor?.chapterIndex != selected) {
                         anchor = ReaderProgressAnchor(selected, book, visual)
                     }
@@ -121,7 +140,11 @@ internal fun ReaderSegmentedProgressSlider(
             },
             thumb = { ReaderProgressThumb() },
             track = {
-                ReaderSegmentedProgressTrack(fraction, layout, adjusting, enabled, colors)
+                ReaderSegmentedProgressTrack(
+                    fraction, layout, adjusting, enabled, colors,
+                    floatingProgress = floatingProgress,
+                    continuousTicks = continuous?.segmentPlan?.fallbackTicks ?: layout.segmentPlan.fallbackTicks,
+                )
             },
         )
     }
@@ -143,8 +166,12 @@ private fun rememberReaderProgressLayout(
         val chapter = base.chapters[index]
         chapter.start + chapter.span / 2f
     } else fraction
-    val target = remember(base, index, expanded, seekAnchor, enabled, focusFraction.takeIf { expanded && seekAnchor == null }) {
-        if (enabled) base.focused(focusFraction, expanded, seekAnchor) else base
+    val target = remember(base, index, adjusting, expanded, seekAnchor, enabled, focusFraction.takeIf { expanded && seekAnchor == null }) {
+        when {
+            !enabled -> base
+            !adjusting && seekAnchor == null -> base.restingFocused(focusFraction)
+            else -> base.focused(focusFraction, expanded, seekAnchor)
+        }
     }
     val phase = remember(base) { Animatable(1f) }
     var transition by remember(base) { mutableStateOf(ReaderProgressTransition(target, target)) }
@@ -171,6 +198,8 @@ internal fun ReaderSegmentedProgressTrack(
     enabled: Boolean,
     colors: ReaderColors,
     modifier: Modifier = Modifier,
+    floatingProgress: Float = 1f,
+    continuousTicks: List<Float> = layout.segmentPlan.fallbackTicks,
 ) {
     val chapters = layout.chapters
     val value = layout.trackFraction(fraction)
@@ -178,11 +207,15 @@ internal fun ReaderSegmentedProgressTrack(
     val chapter = index?.let(layout::segment)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier.fillMaxWidth().height(22.dp)) {
-        val expansion = if (index != null) animateFloatAsState(
-            targetValue = if (enabled && adjusting && chapters[index].span * layout.trackWidthDp < 28f) 1f else 0f,
+        val expansionTarget = if (
+            index != null && enabled && adjusting && chapters[index].span * layout.trackWidthDp < 28f
+        ) 1f else 0f
+        val expansion = animateFloatAsState(
+            targetValue = expansionTarget,
             animationSpec = tween(ProgressFocusDurationMillis, easing = LinearOutSlowInEasing),
             label = "readerShortChapterFocus",
-        ).value else 0f
+        )
+        val interiorPath = remember { Path() }
         val detail = layout.detail
         val activeTick = colors.onProgress.copy(alpha = 0.35f)
         val inactiveTick = colors.onChromeVariant.copy(alpha = 0.30f)
@@ -226,20 +259,6 @@ internal fun ReaderSegmentedProgressTrack(
 
             if (detail == 0f) {
                 capsule(0f, width, trackHeight)
-                // Inset marks preserve the uninterrupted book scale. Their
-                // sparse positions are cached with the fallback geometry.
-                val tickWidth = 0.75.dp.toPx()
-                val tickHeight = 5.dp.toPx()
-                val cursorClearance = 4.dp.toPx()
-                for (stop in layout.segmentPlan.fallbackTicks) {
-                    val x = width * if (rtl) 1f - stop else stop
-                    if (abs(x - cursor) < cursorClearance) continue
-                    drawRoundRect(
-                        if (enabled && stop <= value) activeTick else inactiveTick,
-                        Offset(x - tickWidth / 2f, y - tickHeight / 2f),
-                        Size(tickWidth, tickHeight), CornerRadius(tickWidth / 2f),
-                    )
-                }
             } else {
                 val gap = 2.dp.toPx() * detail
                 for (index in 0 until chapters.size) {
@@ -262,12 +281,13 @@ internal fun ReaderSegmentedProgressTrack(
             if (enabled && layout.focusedIndex != null && index != null && chapter != null && chapter.span > 0f) {
                 val left = width * if (rtl) 1f - chapter.end else chapter.start
                 val right = width * if (rtl) 1f - chapter.start else chapter.end
-                val focusHeight = (17f + expansion * 2f).dp.toPx()
+                val focusHeight = (17f + expansion.value * 2f).dp.toPx()
                 val stroke = 1.dp.toPx()
                 val focusRadius = min(4.dp.toPx(), min(focusHeight, right - left) / 2f)
                 // The outline and its backing stay inside this chapter's allocated span.
                 drawRoundRect(
-                    colors.chrome, Offset(left, y - focusHeight / 2f), Size(right - left, focusHeight),
+                    colors.chrome.copy(alpha = colors.chrome.alpha * floatingProgress),
+                    Offset(left, y - focusHeight / 2f), Size(right - left, focusHeight),
                     CornerRadius(focusRadius),
                 )
                 val inset = layout.inset(index) * width
@@ -275,18 +295,18 @@ internal fun ReaderSegmentedProgressTrack(
                 // At a finger anchor the padding can briefly shrink during
                 // expansion. Clip the cursor to the capsule interior, never
                 // to a separate thumb box extending into its neighbours.
-                if (right - left > stroke * 2f) {
-                    val interior = Path().apply {
-                        addRoundRect(RoundRect(
-                            left + stroke, y - focusHeight / 2f + stroke,
-                            right - stroke, y + focusHeight / 2f - stroke,
-                            CornerRadius((focusRadius - stroke).coerceAtLeast(0f)),
-                        ))
-                    }
-                    clipPath(interior) { marker() }
+                val clearance = (1f - floatingProgress) * 6.dp.toPx()
+                if (right - left + clearance * 2f > stroke * 2f) {
+                    interiorPath.rewind()
+                    interiorPath.addRoundRect(RoundRect(
+                        left + stroke - clearance, y - focusHeight / 2f + stroke,
+                        right - stroke + clearance, y + focusHeight / 2f - stroke,
+                        CornerRadius((focusRadius - stroke).coerceAtLeast(0f)),
+                    ))
+                    clipPath(interiorPath) { marker() }
                 }
                 drawRoundRect(
-                    colors.progress,
+                    colors.progress.copy(alpha = colors.progress.alpha * floatingProgress),
                     Offset(left + stroke / 2f, y - focusHeight / 2f + stroke / 2f),
                     Size((right - left - stroke).coerceAtLeast(0f), focusHeight - stroke),
                     CornerRadius(focusRadius),
@@ -294,6 +314,23 @@ internal fun ReaderSegmentedProgressTrack(
                 )
             } else {
                 marker()
+            }
+
+            // Classic's ticks fade as gaps open along the same chapter coordinates.
+            val tickOpacity = if (layout.segmented) 1f - floatingProgress else 1f
+            val tickWidth = 0.75.dp.toPx()
+            val tickHeight = 5.dp.toPx()
+            val cursorClearance = 4.dp.toPx()
+            for (stop in continuousTicks) {
+                val trackStop = layout.trackFraction(stop)
+                val x = width * if (rtl) 1f - trackStop else trackStop
+                if (abs(x - cursor) < cursorClearance) continue
+                val tick = if (enabled && stop <= fraction) activeTick else inactiveTick
+                drawRoundRect(
+                    tick.copy(alpha = tick.alpha * tickOpacity),
+                    Offset(x - tickWidth / 2f, y - tickHeight / 2f),
+                    Size(tickWidth, tickHeight), CornerRadius(tickWidth / 2f),
+                )
             }
         }
     }

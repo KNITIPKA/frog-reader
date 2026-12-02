@@ -13,6 +13,7 @@ import com.example.frogreader.data.model.INLINE_RUBY_TAG
 import com.example.frogreader.data.model.INLINE_TEXT_BOX_TAG
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
 import com.example.frogreader.data.model.LINK_TAG
+import com.example.frogreader.data.parser.EpubArchiveImageRef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
@@ -518,6 +519,7 @@ object PaginationCache {
     private class ContentHasher {
         private val digest = MessageDigest.getInstance("SHA-256")
         private val fileDigests = mutableMapOf<String, ByteArray>()
+        private val archiveFileDigests = mutableMapOf<String, ByteArray>()
 
         fun int(value: Int) {
             digest.update((value ushr 24).toByte())
@@ -587,35 +589,51 @@ object PaginationCache {
         /**
          * File metadata plus bounded head/tail samples catch replaced images
          * without rereading a 60 MB illustration on every cache lookup.
+         * EPUB archive image URIs hash the source archive stat/sample once per
+         * EPUB file plus the archive entry name.
          */
         fun file(path: String) {
             string(path)
             val fingerprint = fileDigests.getOrPut(path) {
-                val file = File(path)
-                val local = MessageDigest.getInstance("SHA-256")
-                if (!file.isFile) {
-                    local.update(0.toByte())
+                val archiveRef = EpubArchiveImageRef.parse(path)
+                if (archiveRef != null) {
+                    val archiveDigest = archiveFileDigests.getOrPut(archiveRef.epubPath) {
+                        fileFingerprint(archiveRef.epubFile)
+                    }
+                    val local = MessageDigest.getInstance("SHA-256")
+                    local.update(2.toByte())
+                    local.update(archiveDigest)
+                    local.update(archiveRef.entryPath.toByteArray(Charsets.UTF_8))
                     return@getOrPut local.digest()
                 }
-                local.update(1.toByte())
-                updateLong(local, file.length())
-                updateLong(local, file.lastModified())
-                runCatching {
-                    RandomAccessFile(file, "r").use { input ->
-                        val sample = ByteArray(FILE_SAMPLE_BYTES)
-                        val head = input.read(sample)
-                        if (head > 0) local.update(sample, 0, head)
-                        if (file.length() > FILE_SAMPLE_BYTES) {
-                            input.seek((file.length() - FILE_SAMPLE_BYTES).coerceAtLeast(0))
-                            val tail = input.read(sample)
-                            if (tail > 0) local.update(sample, 0, tail)
-                        }
-                    }
-                }
-                local.digest()
+                fileFingerprint(File(path))
             }
             int(fingerprint.size)
             digest.update(fingerprint)
+        }
+
+        private fun fileFingerprint(file: File): ByteArray {
+            val local = MessageDigest.getInstance("SHA-256")
+            if (!file.isFile) {
+                local.update(0.toByte())
+                return local.digest()
+            }
+            local.update(1.toByte())
+            updateLong(local, file.length())
+            updateLong(local, file.lastModified())
+            runCatching {
+                RandomAccessFile(file, "r").use { input ->
+                    val sample = ByteArray(FILE_SAMPLE_BYTES)
+                    val head = input.read(sample)
+                    if (head > 0) local.update(sample, 0, head)
+                    if (file.length() > FILE_SAMPLE_BYTES) {
+                        input.seek((file.length() - FILE_SAMPLE_BYTES).coerceAtLeast(0))
+                        val tail = input.read(sample)
+                        if (tail > 0) local.update(sample, 0, tail)
+                    }
+                }
+            }
+            return local.digest()
         }
 
         fun finish(): String = digest.digest().joinToString("") {

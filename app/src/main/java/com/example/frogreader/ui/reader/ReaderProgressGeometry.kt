@@ -131,6 +131,7 @@ internal class ReaderProgressLayout private constructor(
     private val seekAnchor: ReaderProgressAnchor? = null,
     forceContinuous: Boolean = false,
     val segmentPlan: ReaderProgressSegmentPlan = readerProgressSegmentPlan(chapters, trackWidthDp, forceContinuous),
+    val detail: Float = segmentPlan.detail,
 ) {
     constructor(
         stops: List<Float>,
@@ -139,7 +140,6 @@ internal class ReaderProgressLayout private constructor(
         forceContinuous: Boolean = false,
     ) : this(ReaderProgressChapters(stops), trackWidthDp, positionCount, forceContinuous = forceContinuous)
 
-    val detail = segmentPlan.detail
     val segmented: Boolean get() = detail > 0f
     val boundaries: List<Float> = animatedBoundaries ?: segmentPlan.boundaries
 
@@ -165,6 +165,25 @@ internal class ReaderProgressLayout private constructor(
             }
         }
         return padding
+    }
+
+    /**
+     * Resting focused layout for passive reading/scrolling (`!adjusting`).
+     * Every chapter boundary maps `trackFraction` onto the single continuous
+     * scale `base.trackFraction(f) * (1 - 2*pad) + pad`, eliminating backward
+     * cursor jumps or hitches when scrolling across chapter plaques while
+     * preserving the full 6 dp focus outline clearance on both sides.
+     */
+    fun restingFocused(fraction: Float): ReaderProgressLayout {
+        if (!segmented || trackWidthDp <= 0f) return this
+        val index = chapters.indexAt(fraction)
+        val pad = min(ReaderProgressFocusPaddingDp / trackWidthDp, 0.45f)
+        val scale = (1f - pad * 2f).coerceAtLeast(0f)
+        val bounds = List(chapters.size + 1) { boundary ->
+            if (boundary <= index) boundaries[boundary] * scale
+            else boundaries[boundary] * scale + pad * 2f
+        }
+        return ReaderProgressLayout(chapters, trackWidthDp, positionCount, bounds, index, segmentPlan = segmentPlan)
     }
 
     fun focused(fraction: Float, expanded: Boolean, anchor: ReaderProgressAnchor? = null): ReaderProgressLayout {
@@ -203,8 +222,28 @@ internal class ReaderProgressLayout private constructor(
     }
 
     fun withGeometry(bounds: List<Float>, padding: List<Float>) =
-        if (segmented) ReaderProgressLayout(chapters, trackWidthDp, positionCount, bounds, focusedIndex, padding, seekAnchor, segmentPlan = segmentPlan)
+        if (segmented) ReaderProgressLayout(chapters, trackWidthDp, positionCount, bounds, focusedIndex, padding, seekAnchor, segmentPlan = segmentPlan, detail = detail)
         else this
+
+    /** The rail, cursor and hit testing all use the interpolated chapter coordinates. */
+    fun morphFromContinuous(continuous: ReaderProgressLayout, progress: Float): ReaderProgressLayout {
+        if (!segmented || progress <= 0f) return continuous
+        if (progress >= 1f) return this
+        return ReaderProgressLayout(
+            chapters, trackWidthDp, positionCount,
+            animatedBoundaries = boundaries.mapIndexed { index, end ->
+                val start = continuous.boundaries[index]
+                start + (end - start) * progress
+            },
+            focusedIndex = focusedIndex,
+            animatedInsets = insets.map { it * progress },
+            seekAnchor = seekAnchor?.let {
+                it.copy(trackFraction = it.bookFraction + (it.trackFraction - it.bookFraction) * progress)
+            },
+            segmentPlan = segmentPlan,
+            detail = detail * progress,
+        )
+    }
 
     private fun chapterLocal(index: Int, fraction: Float): Float {
         val chapter = chapters[index]

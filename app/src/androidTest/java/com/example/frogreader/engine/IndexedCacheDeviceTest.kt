@@ -59,7 +59,7 @@ class IndexedCacheDeviceTest {
 
     @Test fun fullIndexAndDistantChaptersPreserveSourceModel() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assertTrue("Required Rust JNI library did not load", RustBridge.shared.isAvailable)
         val root = File.createTempFile("indexed-benchmark-", ".tmp", context.cacheDir).apply {
             check(delete() && mkdir())
@@ -105,7 +105,7 @@ class IndexedCacheDeviceTest {
 
     @Test fun directRustEpubFrbColdOpenBenchmark() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assumeTrue(
             "Opt in with -e engineProfileDirectEpubFrb true",
             InstrumentationRegistry.getArguments().getString("engineProfileDirectEpubFrb") == "true",
@@ -203,7 +203,7 @@ class IndexedCacheDeviceTest {
 
     @Test fun compareDirectRustVsKotlinEpubParity() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assumeTrue(
             "Opt in with -e engineProfileDirectEpubParity true",
             InstrumentationRegistry.getArguments().getString("engineProfileDirectEpubParity") == "true",
@@ -822,7 +822,7 @@ class IndexedCacheDeviceTest {
         check(header.copyOfRange(0, 8).contentEquals("FRBCACHE".toByteArray(Charsets.US_ASCII)))
         val fields = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
         val metadataLength = fields.getInt(24)
-        check(fields.getInt(8) == 2 && fields.getInt(12) == header.size && fields.getInt(16) == 1)
+        check(fields.getInt(8) == 3 && fields.getInt(12) == header.size && fields.getInt(16) == 2)
         check(fields.getInt(20) == chapters && fields.getInt(28) == 48 && fields.getLong(32) == input.length())
         check(metadataLength in 1..(1024 * 1024) &&
             header.size + metadataLength + (chapters + 2L) * 48 <= input.length())

@@ -77,7 +77,7 @@ class ChunkedCacheDeviceTest {
     @Test fun exportCrossBuildPaginationGeometry() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assertTrue("Required Rust JNI library did not load", RustBridge.shared.isAvailable)
         lateinit var measurer: TextMeasurer
         instrumentation.runOnMainSync {
@@ -331,7 +331,7 @@ class ChunkedCacheDeviceTest {
     @Test fun completeChunkedCachePreservesModelSignatureAndNativePageCuts() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assertTrue("Required Rust JNI library did not load", RustBridge.shared.isAvailable)
         lateinit var measurer: TextMeasurer
         instrumentation.runOnMainSync {
@@ -390,7 +390,7 @@ class ChunkedCacheDeviceTest {
     @Test fun openingSnapshotRestoresNativePageCuts() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assumeTrue("Device benchmarks require the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("Device benchmarks require the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         assertTrue("Required Rust JNI library did not load", RustBridge.shared.isAvailable)
         lateinit var measurer: TextMeasurer
         instrumentation.runOnMainSync {

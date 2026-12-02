@@ -31,6 +31,8 @@ internal fun buildReaderReady(
     auxiliaryContentReady: Boolean = true,
     epubOpening: ReaderEpubOpening? = null,
     sourceGeneration: Int = 0,
+    existingBookFonts: Map<String, FontFamily>? = null,
+    existingFontSignature: String? = null,
 ): ReaderState {
     // A cover is chrome around the reading order, not a substitute for
     // one.  In particular an EPUB whose entire spine is linear="no" must
@@ -46,7 +48,12 @@ internal fun buildReaderReady(
     val chapterTitles = index?.chapters?.map { it.title } ?: content.chapters.map { it.title }
     val chapterDepths = index?.chapters?.map { it.depth } ?: content.chapters.map { it.depth }
     val fonts = index?.fonts ?: content.fonts
-    val bookFonts = loadReaderBookFonts(fonts)
+    val fontSignature = embeddedFontSignature(fonts)
+    val bookFonts = if (existingBookFonts != null && existingFontSignature == fontSignature) {
+        existingBookFonts
+    } else {
+        loadReaderBookFonts(fonts)
+    }
     fun adjusted(element: ContentElement) = adjustReaderElement(element, hideFootnotes)
     val items: List<ReaderItem>
     val chapterStarts: List<Int>
@@ -168,7 +175,7 @@ internal fun buildReaderReady(
                 ReaderNavigationEntry(entry.title, entry.depth, ReaderNavigationTarget.EpubSource(entry.destination))
             } ?: navigation,
             bookFonts = bookFonts,
-            embeddedFontSignature = embeddedFontSignature(fonts),
+            embeddedFontSignature = fontSignature,
             language = if (index != null) index.language else content.language,
             pageProgression = ReaderProgression.resolve(
                 index?.pageProgression ?: content.pageProgression,

@@ -20,7 +20,10 @@ class ExampleInstrumentedTest {
         // Context of the app under test.
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
-        assertEquals("knitipka.frogreader", appContext.packageName)
+        assertTrue(
+            "Unexpected package name: ${appContext.packageName}",
+            appContext.packageName == "knitipka.frogreader" || appContext.packageName == "knitipka.frogreader.debug",
+        )
         assertEquals("${appContext.packageName}.test", instrumentation.context.packageName)
     }
 }

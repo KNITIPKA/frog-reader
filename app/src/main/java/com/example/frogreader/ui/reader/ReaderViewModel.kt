@@ -89,7 +89,7 @@ sealed interface ReaderNavigationTarget {
     data class EpubSource(val destination: EpubSourceDestination) : ReaderNavigationTarget
 }
 
-class ReaderNavigationEntry(
+data class ReaderNavigationEntry(
     val title: String?,
     val depth: Int,
     val target: ReaderNavigationTarget,
@@ -859,12 +859,12 @@ class ReaderViewModel(
         return ready.sourceGeneration == sourceGeneration && (generation == null || generation == sourceGeneration)
     }
 
-    internal fun epubOpeningFraction(flatIndex: Int): Float? {
+    internal fun epubOpeningFraction(itemPosition: Float): Float? {
         val ready = _state.value as? ReaderState.Ready ?: return null
         val structure = ready.epubOpening ?: return null
         val destination = ready.epubDestination ?: return null
         val cover = ready.chapterStarts.first()
-        val local = (flatIndex - cover).coerceAtLeast(0).toFloat() / (ready.items.size - cover - 1).coerceAtLeast(1)
+        val local = (itemPosition - cover) / (ready.items.size - cover - 1).coerceAtLeast(1)
         return structure.fraction(destination, local.coerceIn(0f, 1f))
     }
 
@@ -1407,9 +1407,23 @@ class ReaderViewModel(
             }
             if (resetNavigation) clearNavigationHistory()
         }
+        val previousReady = (_state.value as? ReaderState.Ready)?.takeIf { it.book.id == book.id }
         val next = withContext(Dispatchers.Default) {
-            buildReaderReady(book, content, repository.coverFileFor(book), readerSettings.hideFootnotes,
-                initialFlatIndex, contentComplete, index, window, auxiliaryContentReady, opening, coordinates)
+            buildReaderReady(
+                book = book,
+                content = content,
+                cover = repository.coverFileFor(book),
+                hideFootnotes = readerSettings.hideFootnotes,
+                initialFlatIndex = initialFlatIndex,
+                contentComplete = contentComplete,
+                index = index,
+                window = window,
+                auxiliaryContentReady = auxiliaryContentReady,
+                epubOpening = opening,
+                sourceGeneration = coordinates,
+                existingBookFonts = previousReady?.bookFonts,
+                existingFontSignature = previousReady?.embeddedFontSignature,
+            )
         }
         withContext(Dispatchers.Main.immediate) {
             // A setting change can prepare an older prefix concurrently with
@@ -1866,7 +1880,7 @@ class ReaderViewModel(
                     settingsRepository = app.settingsRepository,
                     statsRepository = app.statsRepository,
                     bookId = bookId,
-                    paginationCacheDir = File(app.filesDir, "pagination"),
+                    paginationCacheDir = app.bookRepository.paginationCacheDir,
                 )
             }
         }

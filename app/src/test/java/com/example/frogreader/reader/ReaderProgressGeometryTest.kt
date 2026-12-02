@@ -73,6 +73,28 @@ class ReaderProgressGeometryTest {
     }
 
     @Test
+    fun `style morph moves chapter bounds and cursor on the same seek scale`() {
+        val stops = listOf(0.15f, 0.45f, 0.8f)
+        val bookmark = 0.27f
+        val classic = ReaderProgressLayout(stops, 332f, forceContinuous = true)
+        val floating = ReaderProgressLayout(stops, 300f).restingFocused(bookmark)
+        assertSame(classic, floating.morphFromContinuous(classic, 0f))
+        assertSame(floating, floating.morphFromContinuous(classic, 1f))
+
+        for (progress in listOf(0.01f, 0.25f, 0.5f, 0.75f, 0.99f)) {
+            val layout = floating.morphFromContinuous(classic, progress)
+            assertEquals(floating.detail * progress, layout.detail, 0.00001f)
+            for (index in classic.boundaries.indices) {
+                val start = classic.boundaries[index]
+                assertEquals(start + (floating.boundaries[index] - start) * progress, layout.boundaries[index], 0.00001f)
+            }
+            val expectedCursor = bookmark + (floating.trackFraction(bookmark) - bookmark) * progress
+            assertEquals(expectedCursor, layout.trackFraction(bookmark), 0.00001f)
+            assertEquals(bookmark, layout.bookFraction(layout.trackFraction(bookmark)), 0.00001f)
+        }
+    }
+
+    @Test
     fun `fallback begins when the available width cannot support readable segments`() {
         for (count in listOf(38, 100, 200, 1000)) {
             val stops = List(count) { it / count.toFloat() }

@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,18 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private data class CustomFontPreviewKey(val faceKey: String, val label: String)
+
+private fun loadPreviewFamily(face: CustomFontFace, label: String): FontFamily? =
+    customFontPreviewFamily(
+        path = face.path,
+        weight = face.weight,
+        italic = face.italic,
+        axes = face.variationAxes,
+        previewText = label,
+        fallbackFamily = face.fallbackFamily,
+    )
+
 /** Family navigation never changes the reader until Auto or a face is chosen. */
 @Composable
 internal fun CustomFontsDialog(
@@ -90,18 +103,31 @@ internal fun CustomFontsDialog(
 ) {
     val context = LocalContext.current
     var library by remember { mutableStateOf(FontLibraryMerge()) }
+    var previews by remember { mutableStateOf<Map<CustomFontPreviewKey, FontFamily?>>(emptyMap()) }
     val fonts = library.fonts
     val embedded = library.embedded
     var loading by remember { mutableStateOf(true) }
     var openFamily by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     LaunchedEffect(fontsVersion, bookFonts) {
-        val groups = withContext(Dispatchers.IO) {
-            mergeFontLibrary(
+        val (groups, groupPreviews) = withContext(Dispatchers.IO) {
+            val merged = mergeFontLibrary(
                 groupCustomFonts(File(context.filesDir, "fonts").listFiles().orEmpty().toList()),
                 groupCustomFonts(bookFonts.map { File(it.path) }.distinct()),
             )
+            val loadedPreviews = buildMap<CustomFontPreviewKey, FontFamily?> {
+                for (group in merged.embedded) {
+                    val label = group.name.removePrefix("Subset-")
+                    put(CustomFontPreviewKey(group.preview.key, label), loadPreviewFamily(group.preview, label))
+                }
+                for (group in merged.fonts) {
+                    val label = group.name.removePrefix("Subset-")
+                    put(CustomFontPreviewKey(group.preview.key, label), loadPreviewFamily(group.preview, label))
+                }
+            }
+            merged to loadedPreviews
         }
         library = groups
+        previews = groupPreviews
         loading = false
         openFamily?.let { (fromBook, key) ->
             if ((if (fromBook) groups.embedded else groups.fonts).none { it.key == key }) openFamily = null
@@ -109,6 +135,27 @@ internal fun CustomFontsDialog(
     }
     val opened = openFamily?.let { (fromBook, key) ->
         (if (fromBook) embedded else fonts).firstOrNull { it.key == key }
+    }
+    LaunchedEffect(opened, fontsVersion) {
+        val group = opened ?: return@LaunchedEffect
+        val title = group.name.removePrefix("Subset-")
+        val missing = buildList {
+            val titleKey = CustomFontPreviewKey(group.preview.key, title)
+            if (titleKey !in previews) add(titleKey to group.preview)
+            for (face in group.faces) {
+                val faceKey = CustomFontPreviewKey(face.key, face.styleName)
+                if (faceKey !in previews) add(faceKey to face)
+            }
+        }
+        if (missing.isEmpty()) return@LaunchedEffect
+        val resolved = withContext(Dispatchers.IO) {
+            buildMap<CustomFontPreviewKey, FontFamily?>(missing.size) {
+                for ((previewKey, face) in missing) {
+                    put(previewKey, loadPreviewFamily(face, previewKey.label))
+                }
+            }
+        }
+        previews = previews + resolved
     }
     fun goBack() { openFamily = null }
     Dialog(onDismissRequest = { if (openFamily != null) goBack() else onDismiss() }) {
@@ -139,6 +186,7 @@ internal fun CustomFontsDialog(
                     else onPickAuto(group)
                 },
                 onDelete = onDelete,
+                previewFamily = { face, label -> previews[CustomFontPreviewKey(face.key, label)] },
             )
         }
     }
@@ -187,10 +235,10 @@ internal fun CustomFontsContent(
     },
 ) {
     val haptics = LocalHapticFeedback.current
-    val listState = remember(opened?.key, fromBook) { LazyListState() }
+    val listState = key(opened?.key, fromBook) { rememberLazyListState() }
     val selectedBookPath = selectedPath?.let(savedBookPaths::get)
-    val embeddedPaths = embedded.flatMap { group -> group.faces.map { it.path } }.toSet()
-    val savedCopies = savedBookPaths.filterKeys { it !in embeddedPaths }
+    val embeddedPaths = remember(embedded) { embedded.flatMap { group -> group.faces.map { it.path } }.toSet() }
+    val savedCopies = remember(savedBookPaths, embeddedPaths) { savedBookPaths.filterKeys { it !in embeddedPaths } }
     Column(Modifier.padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (opened != null) {
@@ -241,7 +289,7 @@ internal fun CustomFontsContent(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (opened != null) {
-                item(key = "auto:${opened.key}") {
+                item(key = "auto:${opened.key}", contentType = "auto") {
                     FontFamilyAutoRow(
                         selected = if (fromBook) bodyFontAuto && opened.contains(bodyFontPath) ||
                             selectedAuto && opened.contains(selectedBookPath)
@@ -255,7 +303,7 @@ internal fun CustomFontsContent(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
-                items(opened.faces, key = { face -> face.key }) { face ->
+                items(opened.faces, key = { face -> face.key }, contentType = { "face" }) { face ->
                     FontLibraryRow(
                         colors = colors,
                         label = face.styleName,
@@ -276,8 +324,10 @@ internal fun CustomFontsContent(
                 }
             } else {
                 if (embedded.isNotEmpty()) {
-                    item { FontLibraryLabel(stringResource(R.string.reader_fonts_in_book), colors) }
-                    items(embedded, key = { group -> "book:${group.key}" }) { group ->
+                    item(key = "header_embedded", contentType = "header") {
+                        FontLibraryLabel(stringResource(R.string.reader_fonts_in_book), colors)
+                    }
+                    items(embedded, key = { group -> "book:${group.key}" }, contentType = { "group" }) { group ->
                         FontLibraryRow(
                             colors, group.name.removePrefix("Subset-"), group.preview, group.contains(bodyFontPath) || group.contains(selectedBookPath),
                             preview = previewFamily(group.preview, group.name.removePrefix("Subset-")),
@@ -287,12 +337,14 @@ internal fun CustomFontsContent(
                             deleteLabel = stringResource(R.string.reader_font_delete_saved_copy),
                         )
                     }
-                    item { Spacer(Modifier.height(10.dp)) }
+                    item(key = "spacer_embedded", contentType = "spacer") { Spacer(Modifier.height(10.dp)) }
                     if (fonts.isNotEmpty()) {
-                        item { FontLibraryLabel(stringResource(R.string.reader_fonts_saved), colors) }
+                        item(key = "header_saved", contentType = "header") {
+                            FontLibraryLabel(stringResource(R.string.reader_fonts_saved), colors)
+                        }
                     }
                 }
-                items(fonts, key = { group -> "saved:${group.key}" }) { group ->
+                items(fonts, key = { group -> "saved:${group.key}" }, contentType = { "group" }) { group ->
                     FontLibraryRow(
                         colors, group.name.removePrefix("Subset-"), group.preview, group.contains(selectedPath),
                         preview = previewFamily(group.preview, group.name.removePrefix("Subset-")),
@@ -302,7 +354,7 @@ internal fun CustomFontsContent(
                     )
                 }
                 if (fonts.isEmpty() && embedded.isEmpty() && !loading) {
-                    item {
+                    item(key = "empty", contentType = "empty") {
                         Text(
                             stringResource(R.string.reader_fonts_empty),
                             style = MaterialTheme.typography.bodyMedium,

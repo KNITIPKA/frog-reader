@@ -13,7 +13,6 @@ import com.example.frogreader.ui.reader.BookPage
 import com.example.frogreader.ui.reader.ReaderChapterPreview
 import com.example.frogreader.ui.reader.resolveReaderChapterPreview
 import com.example.frogreader.ui.reader.readerChapterPagesLeft
-import com.example.frogreader.ui.reader.readerChapterPercentRemaining
 import com.example.frogreader.ui.reader.ReaderBottomBarHeading
 import com.example.frogreader.ui.reader.resolveReaderBottomBarHeading
 import com.example.frogreader.ui.reader.cleanChapterTitle
@@ -195,16 +194,6 @@ class ReaderChapterContextTest {
         assertEquals(29, readerChapterPagesLeft(starts, pageCount, 20f / 199f))
         // At page 199 (fraction 1f), last page of book -> 0 pages left
         assertEquals(0, readerChapterPagesLeft(starts, pageCount, 1f))
-    }
-
-    @Test
-    fun `chapter percent remaining computes progress in scroll mode`() {
-        val starts = listOf(0, 50, 100)
-        val itemCount = 101
-        // At element 0 (fraction 0f), 50 items in chapter -> 100% left
-        assertEquals(100, readerChapterPercentRemaining(starts, itemCount, 0f))
-        // At element 25 (fraction 25/100f), halfway through chapter 0 -> 50% left
-        assertEquals(50, readerChapterPercentRemaining(starts, itemCount, 0.25f))
     }
 
     @Test

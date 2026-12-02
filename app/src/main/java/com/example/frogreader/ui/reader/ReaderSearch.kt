@@ -2,6 +2,7 @@ package com.example.frogreader.ui.reader
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,10 +40,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,15 +52,18 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ContentElement
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 // ------------------------------------------------------------------- engine
 
@@ -156,6 +160,9 @@ private fun snippetFor(
 
 // ----------------------------------------------------------------------- UI
 
+internal fun TextFieldValue.selectEntireSearchQuery(): TextFieldValue =
+    copy(selection = TextRange(0, text.length), composition = null)
+
 /**
  * Full-screen search over the book: word matches with chapter and page, and
  * — when the query is a number — a direct "go to page" shortcut. Styled with
@@ -180,25 +187,29 @@ fun ReaderSearchOverlay(
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
     contentComplete: Boolean = true,
 ) {
+    val trimmed = query.trim()
+    val current = results?.takeIf { it.query == trimmed }
+    val listState = key(trimmed) { rememberLazyListState() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var backProgress by remember { mutableFloatStateOf(0f) }
+    val backProgress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(visible) {
-        if (visible) backProgress = 0f
+        if (visible) backProgress.snapTo(0f)
     }
     PredictiveBackHandler(enabled = visible) { progress ->
         try {
-            progress.collect { event -> backProgress = event.progress.coerceIn(0f, 1f) }
+            progress.collect { event -> backProgress.snapTo(event.progress.coerceIn(0f, 1f)) }
             keyboard?.hide()
             onClose()
         } catch (cancelled: CancellationException) {
-            backProgress = 0f
+            scope.launch { backProgress.animateTo(0f, tween(180)) }
             throw cancelled
         }
     }
 
     AnimatedVisibility(
         visible = visible,
-        modifier = modifier.graphicsLayer { alpha = 1f - backProgress },
+        modifier = modifier.graphicsLayer { alpha = 1f - backProgress.value },
         enter = fadeIn(tween(150)),
         exit = fadeOut(tween(100)),
     ) {
@@ -214,7 +225,6 @@ fun ReaderSearchOverlay(
                 }
                 .padding(top = topPadding),
         ) {
-            val trimmed = query.trim()
             if (!contentComplete && trimmed.length >= 2) Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -229,8 +239,8 @@ fun ReaderSearchOverlay(
             }
             // Precompute the page of every match in one ordered merge pass:
             // matches and pages are both sorted by (item, char).
-            val matchPages = remember(results, pages) {
-                val matches = results?.matches
+            val matchPages = remember(current, pages) {
+                val matches = current?.matches
                 if (matches == null || pages.isNullOrEmpty()) {
                     null
                 } else {
@@ -254,6 +264,7 @@ fun ReaderSearchOverlay(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .imePadding(),
@@ -263,7 +274,7 @@ fun ReaderSearchOverlay(
                 val pageQuery = trimmed.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }
                     ?.toIntOrNull()
                 if (pageQuery != null && pages != null) {
-                    item(key = "page-jump") {
+                    item(key = "page-jump", contentType = "page-jump") {
                         GoToPageCard(
                             pageQuery = pageQuery,
                             totalPages = pages.size,
@@ -276,11 +287,10 @@ fun ReaderSearchOverlay(
                     }
                 }
 
-                val current = results
                 when {
-                    current != null && current.query == trimmed && current.matches.isEmpty() -> {
+                    current != null && current.matches.isEmpty() -> {
                         if (pageQuery == null && contentComplete) {
-                            item(key = "empty") {
+                            item(key = "empty", contentType = "hint") {
                                 SearchHint(
                                     text = stringResource(R.string.reader_search_empty, trimmed),
                                     colors = colors,
@@ -290,7 +300,7 @@ fun ReaderSearchOverlay(
                     }
 
                     current != null -> {
-                        item(key = "count") {
+                        item(key = "count", contentType = "count") {
                             val count = if (current.totalCount == 1) {
                                 stringResource(R.string.reader_search_one_match)
                             } else {
@@ -311,7 +321,11 @@ fun ReaderSearchOverlay(
                                 modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 6.dp),
                             )
                         }
-                        itemsIndexed(current.matches) { index, match ->
+                        itemsIndexed(
+                            items = current.matches,
+                            key = { _, match -> "${match.itemIndex}:${match.charStart}" },
+                            contentType = { _, _ -> "match" },
+                        ) { index, match ->
                             SearchResultRow(
                                 match = match,
                                 chapterTitle = chapterTitles.getOrNull(match.chapterIndex),
@@ -326,7 +340,7 @@ fun ReaderSearchOverlay(
                     }
 
                     trimmed.length < 2 && pageQuery == null -> {
-                        item(key = "idle") {
+                        item(key = "idle", contentType = "hint") {
                             SearchHint(
                                 text = stringResource(R.string.reader_search_hint),
                                 colors = colors,
@@ -414,6 +428,21 @@ private fun SearchResultRow(
     colors: ReaderColors,
     onClick: () -> Unit,
 ) {
+    val displayChapterTitle = remember(chapterTitle) { chapterTitle?.replace('\n', ' ') }
+    val snippet = remember(match.before, match.match, match.after, colors.accent) {
+        buildAnnotatedString {
+            append(match.before)
+            withStyle(
+                SpanStyle(
+                    fontWeight = FontWeight.Bold,
+                    background = colors.accent.copy(alpha = 0.28f),
+                ),
+            ) {
+                append(match.match)
+            }
+            append(match.after)
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -423,9 +452,9 @@ private fun SearchResultRow(
             .padding(horizontal = 8.dp, vertical = 10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            if (!chapterTitle.isNullOrBlank()) {
+            if (!displayChapterTitle.isNullOrBlank()) {
                 Text(
-                    text = chapterTitle.replace('\n', ' '),
+                    text = displayChapterTitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.accent,
                     maxLines = 1,
@@ -434,18 +463,7 @@ private fun SearchResultRow(
                 Spacer(Modifier.height(2.dp))
             }
             Text(
-                text = buildAnnotatedString {
-                    append(match.before)
-                    withStyle(
-                        SpanStyle(
-                            fontWeight = FontWeight.Bold,
-                            background = colors.accent.copy(alpha = 0.28f),
-                        ),
-                    ) {
-                        append(match.match)
-                    }
-                    append(match.after)
-                },
+                text = snippet,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.text,
                 maxLines = 3,

@@ -28,6 +28,7 @@ import com.example.frogreader.data.ChunkedContentCache
 import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.ReadingMode
+import com.example.frogreader.data.model.BlockStyle
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookFormat
@@ -38,6 +39,7 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.PageProgression
 import com.example.frogreader.data.model.ReadingProgress
+import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.parser.BookParsers
 import com.example.frogreader.data.parser.EpubParser
 import com.example.frogreader.data.parser.EpubSourceDestination
@@ -77,11 +79,261 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class IndexedReaderUiTest {
     @Test fun scrollNavigatesOutsideTheOpeningWindow() = verifyNavigation(ReadingMode.SCROLL)
+    @Test fun fb2ScrollNavigatesOutsideTheOpeningWindow() = verifyNavigation(ReadingMode.SCROLL, BookFormat.FB2)
     @Test fun pagesNavigateOutsideTheOpeningWindow() = verifyNavigation(ReadingMode.PAGES)
+
+    @Test fun markdownChapterSelectionKeepsTheContentsListInPlace() = runBlocking<Unit> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val repository = (context.applicationContext as FrogReaderApp).bookRepository
+        val id = "markdown-contents-${UUID.randomUUID()}"
+        val firstMarker = "Beginning of the Markdown fixture."
+        val targetTitle = "Destination heading"
+        val targetMarker = "Content at the selected heading."
+        val childTitle = "Nested heading initially collapsed"
+        val source = File(context.filesDir, "books/$id.md").apply {
+            parentFile!!.mkdirs()
+            writeText(buildString {
+                appendLine("# Opening heading\n\n$firstMarker\n")
+                repeat(12) { appendLine("Opening paragraph ${it + 1}.\n") }
+                appendLine("# Earlier heading\n\nA short section before the destination.\n")
+                appendLine("# $targetTitle\n\n$targetMarker\n")
+                repeat(12) { appendLine("Destination paragraph ${it + 1}.\n") }
+                appendLine("## $childTitle\n\nNested text.\n")
+                appendLine("# Closing heading\n\nClosing text.")
+            })
+        }
+
+        try {
+            repository.addBookForRestore(Book(
+                id, "Markdown contents fixture", format = BookFormat.MD,
+                addedAtMillis = System.currentTimeMillis(), fileName = source.name,
+            ))
+            repository.saveReaderSettings(id, ReaderSettings(readingMode = ReadingMode.SCROLL))
+            ActivityScenario.launch<ReaderOpeningTestActivity>(
+                Intent(context, ReaderOpeningTestActivity::class.java)
+                    .putExtra(ReaderOpeningTestActivity.EXTRA_BOOK_ID, id),
+            ).use { scenario ->
+                await("beginning of the Markdown document") { findText(firstMarker) != null }
+                showChrome(context, scenario)
+                val contents = context.getString(R.string.reader_contents)
+                click(requireNotNull(findDescription(contents)))
+                val expand = context.getString(R.string.reader_panel_expand)
+                await("partially open Markdown contents") { findDescription(expand) != null }
+                click(requireNotNull(findDescription(expand)))
+                val collapse = context.getString(R.string.reader_panel_collapse)
+                await("expanded Markdown contents") {
+                    findDescription(collapse) != null && findText("Closing heading") != null
+                }
+                fun rowOffset(row: AccessibilityNodeInfo): Int =
+                    Rect().also(row::getBoundsInScreen).top -
+                        Rect().also(requireNotNull(findDescription(collapse))::getBoundsInScreen).bottom
+
+                fun headingRow(): AccessibilityNodeInfo? = visibleNodes().firstNotNullOfOrNull { node ->
+                    if (node.text?.toString() != targetTitle) return@firstNotNullOfOrNull null
+                    generateSequence(node) { it.parent }.firstOrNull { it.isClickable && it.isCheckable }
+                }
+
+                val row = requireNotNull(headingRow())
+                val initialOffset = rowOffset(row)
+                assertNull(findText(childTitle))
+                click(row)
+                await("selected Markdown heading and saved reading position") {
+                    repository.bookById(id)?.progress?.elementIndex?.let { it > 0 } == true &&
+                        headingRow()?.isChecked == true
+                }
+                val selected = requireNotNull(headingRow())
+                assertEquals(initialOffset, rowOffset(selected))
+                assertNull("Selecting a heading should leave its nested headings collapsed", findText(childTitle))
+                click(requireNotNull(findDescription(contents)))
+                await("Markdown destination in the reader") { findText(targetMarker) != null }
+            }
+        } finally {
+            repository.bookById(id)?.activeReadingLogId?.let { repository.deleteReadingLogEntry(it) }
+            repository.deleteBook(id)
+            source.delete()
+        }
+    }
+
+    @Test fun settingsDrawerStaysExpandedAcrossChromeStyleChanges() = runBlocking<Unit> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val app = context.applicationContext as FrogReaderApp
+        val repository = app.bookRepository
+        val settings = app.settingsRepository
+        val originalStyle = settings.appSettings.first().readerChromeStyle
+        val id = "chrome-morph-${UUID.randomUUID()}"
+        val source = File(context.filesDir, "books/$id.epub").apply {
+            parentFile!!.mkdirs()
+            writeText("Chrome morph fixture")
+        }
+        val chapters = List(5) { index ->
+            Chapter("Chapter ${index + 1}", listOf(ContentElement.Paragraph(AnnotatedString(marker(index)))))
+        }
+        val track = context.getString(R.string.reader_track_book)
+        val expand = context.getString(R.string.reader_panel_expand)
+        val collapse = context.getString(R.string.reader_panel_collapse)
+        val classic = context.getString(R.string.reader_chrome_classic)
+        val floating = context.getString(R.string.reader_chrome_floating)
+        fun bounds(label: String) = Rect().also(requireNotNull(findDescription(label))::getBoundsInScreen)
+
+        try {
+            settings.updateApp { it.copy(readerChromeStyle = ReaderChromeStyle.REGULAR) }
+            repository.addBookForRestore(Book(
+                id, "Chrome morph fixture", format = BookFormat.EPUB,
+                addedAtMillis = System.currentTimeMillis(), fileName = source.name,
+                progress = ReadingProgress(elementIndex = 1, fraction = 0.25f),
+            ))
+            val cache = ChunkedContentCache(File(repository.readerCacheRoot, "reader-content"))
+            assertTrue(cache.save(id, source, BookContent(chapters)))
+            ActivityScenario.launch<ReaderOpeningTestActivity>(
+                Intent(context, ReaderOpeningTestActivity::class.java)
+                    .putExtra(ReaderOpeningTestActivity.EXTRA_BOOK_ID, id),
+            ).use { scenario ->
+                await("book content") { findText(marker(1)) != null }
+                showChrome(context, scenario)
+                click(requireNotNull(findDescription(context.getString(R.string.reader_settings))))
+                await("drawer expand button") { findDescription(expand) != null }
+                click(requireNotNull(findDescription(expand)))
+                await("expanded settings") { findDescription(collapse) != null }
+                SystemClock.sleep(450)
+                repeat(6) {
+                    if (findText(floating) == null) {
+                        val rail = bounds(track)
+                        val top = bounds(collapse).bottom
+                        val height = rail.top - top
+                        val x = rail.centerX()
+                        val from = top + height * 4 / 5
+                        val to = top + height / 5
+                        instrumentation.uiAutomation.executeShellCommand("input swipe $x $from $x $to 240")
+                            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { input -> input.readBytes() } }
+                        SystemClock.sleep(250)
+                    }
+                }
+                await("reader style picker") { findText(floating) != null && findText(classic) != null }
+                val classicRail = bounds(track)
+                val classicHandle = bounds(collapse)
+                val pickerHeight = Rect().also(requireNotNull(findText(floating))::getBoundsInScreen).height()
+                val bookPosition = requireNotNull(findDescription(track)?.rangeInfo?.current)
+
+                click(requireNotNull(findText(floating)))
+                await("Floating rail is inset and the drawer stays expanded") {
+                    val picker = findText(classic)?.let { Rect().also(it::getBoundsInScreen) }
+                    findDescription(collapse) != null && bounds(track).left > classicRail.left + 8 &&
+                        picker != null && picker.height() >= pickerHeight
+                }
+                SystemClock.sleep(400)
+                assertEquals(bookPosition, requireNotNull(findDescription(track)?.rangeInfo?.current), 0.00001f)
+
+                click(requireNotNull(findText(classic)))
+                await("Classic rail and full drawer return to their original bounds") {
+                    findDescription(collapse) != null && bounds(track) == classicRail &&
+                        kotlin.math.abs(bounds(collapse).top - classicHandle.top) <= 1
+                }
+                assertEquals(bookPosition, requireNotNull(findDescription(track)?.rangeInfo?.current), 0.00001f)
+            }
+        } finally {
+            settings.updateApp { it.copy(readerChromeStyle = originalStyle) }
+            repository.bookById(id)?.activeReadingLogId?.let { repository.deleteReadingLogEntry(it) }
+            repository.deleteBook(id)
+            source.delete()
+        }
+    }
+
+    @Test fun indexedFooterFollowsTheFingerAndCountsChapterPages() = runBlocking<Unit> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val repository = (context.applicationContext as FrogReaderApp).bookRepository
+        val id = "indexed-footer-${UUID.randomUUID()}"
+        val source = File(context.filesDir, "books/$id.epub").apply {
+            parentFile!!.mkdirs()
+            writeText("Indexed footer fixture")
+        }
+        val chapters = List(20) { chapter ->
+            Chapter("Chapter ${chapter + 1}", List(3) { page ->
+                ContentElement.Paragraph(AnnotatedString(marker(chapter * 3 + page)),
+                    block = BlockStyle(pageBreakBefore = true))
+            })
+        }
+        val start = 30
+        val lastItem = 59
+        val initial = start.toFloat() / lastItem
+        val next = (start + 1).toFloat() / lastItem
+        val progress = ReadingProgress(elementIndex = start, fraction = initial)
+        val indexFile = ReaderPageIndexCache.fileFor(repository.paginationCacheDir, id)
+        val track = context.getString(R.string.reader_track_book)
+        val twoPages = context.resources.getQuantityString(R.plurals.library_pages_left_in_chapter, 2, 2)
+        val onePage = context.resources.getQuantityString(R.plurals.library_pages_left_in_chapter, 1, 1)
+        fun fraction() = findDescription(track)?.rangeInfo?.current
+
+        try {
+            repository.addBookForRestore(Book(id, "Indexed footer fixture", format = BookFormat.EPUB,
+                addedAtMillis = System.currentTimeMillis(), fileName = source.name, progress = progress))
+            val cache = ChunkedContentCache(File(repository.readerCacheRoot, "reader-content"))
+            assertTrue(cache.save(id, source, BookContent(chapters)))
+            for (animation in PageTurnAnimation.entries) {
+                repository.saveProgress(id, progress)
+                repository.saveReaderSettings(id, ReaderSettings(pageTurnAnimation = animation, showPageCounter = false))
+                ActivityScenario.launch<ReaderOpeningTestActivity>(
+                    Intent(context, ReaderOpeningTestActivity::class.java)
+                        .putExtra(ReaderOpeningTestActivity.EXTRA_BOOK_ID, id),
+                ).use { scenario ->
+                    await("$animation opening page") { findText(marker(start)) != null }
+                    showChrome(context, scenario)
+                    await("$animation two pages left") {
+                        indexFile.length() > 0 && findDescription(twoPages) != null &&
+                            fraction()?.let { kotlin.math.abs(it - initial) < 0.0001f } == true
+                    }
+                    var width = 0f
+                    var y = 0f
+                    scenario.onActivity { activity ->
+                        width = activity.window.decorView.width.toFloat()
+                        y = activity.window.decorView.height / 2f
+                    }
+                    for (commit in listOf(false, true)) {
+                        val downTime = SystemClock.uptimeMillis()
+                        fun send(action: Int, x: Float) {
+                            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x * width, y, 0)
+                            try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+                        }
+                        send(MotionEvent.ACTION_DOWN, 0.84f)
+                        try {
+                            send(MotionEvent.ACTION_MOVE, 0.76f)
+                            await("$animation marker moves while the finger is held") {
+                                fraction()?.let { it > initial + 0.0001f && it < next - 0.0001f } == true
+                            }
+                            if (commit) {
+                                send(MotionEvent.ACTION_MOVE, 0.20f)
+                                send(MotionEvent.ACTION_UP, 0.20f)
+                            } else {
+                                send(MotionEvent.ACTION_CANCEL, 0.76f)
+                            }
+                        } catch (failure: Throwable) {
+                            send(MotionEvent.ACTION_CANCEL, 0.76f)
+                            throw failure
+                        }
+                        val expected = if (commit) next else initial
+                        val caption = if (commit) onePage else twoPages
+                        await("$animation settles at $expected with $caption") {
+                            fraction()?.let { kotlin.math.abs(it - expected) < 0.0001f } == true &&
+                                findDescription(caption) != null
+                        }
+                    }
+                    assertTrue(setBookProgress(context, (start + 2).toFloat() / lastItem))
+                    await("$animation last page of the chapter") {
+                        findDescription(context.getString(R.string.reader_chapter_last_page)) != null
+                    }
+                }
+            }
+        } finally {
+            repository.bookById(id)?.activeReadingLogId?.let { repository.deleteReadingLogEntry(it) }
+            repository.deleteBook(id)
+            source.delete()
+        }
+    }
 
     @Test fun globalPageCounterReopensFromDiskWithAnUnreadableDistantChapter() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("The fixture uses the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("The fixture uses the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val repository = (context.applicationContext as FrogReaderApp).bookRepository
         val id = "indexed-page-counter-${UUID.randomUUID()}"
         val source = File(context.filesDir, "books/$id.epub").apply {
@@ -141,7 +393,7 @@ class IndexedReaderUiTest {
 
     @Test fun continuousExactPagesCrossTheSourceWindowAndReopenFromDisk() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("The fixture uses the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("The fixture uses the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val repository = (context.applicationContext as FrogReaderApp).bookRepository
         val id = "indexed-continuous-pages-${UUID.randomUUID()}"
         val source = File(context.filesDir, "books/$id.epub").apply {
@@ -283,7 +535,7 @@ class IndexedReaderUiTest {
 
     @Test fun coldEpubSourceAnchorSurvivesProcessRecreationBeforeAndAfterExactPromotion() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue("The fixture uses the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("The fixture uses the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val app = context.applicationContext as FrogReaderApp
         val repository = app.bookRepository
         val id = "cold-epub-kill-${UUID.randomUUID()}"
@@ -481,7 +733,7 @@ class IndexedReaderUiTest {
         val mode = arguments.getString("engineReadingMode")?.let(ReadingMode::valueOf) ?: ReadingMode.SCROLL
         val chapterBreaks = arguments.getString("engineContinuousPages") != "true"
         assumeTrue("Provide a private EPUB in the isolated Rust app", relativePath != null &&
-            context.packageName == "knitipka.frogreader")
+            (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val original = File(context.filesDir, requireNotNull(relativePath)).canonicalFile
         require(original.isFile && original.path.startsWith(context.filesDir.canonicalPath + File.separator))
         val expected = requireNotNull(EpubParser.readOpeningStructure(original))
@@ -639,7 +891,7 @@ class IndexedReaderUiTest {
         val arguments = InstrumentationRegistry.getArguments()
         val relativePath = arguments.getString("engineProfileEpub")
         assumeTrue("Provide a private EPUB in the isolated Rust app", relativePath != null &&
-            context.packageName == "knitipka.frogreader")
+            (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val original = File(context.filesDir, requireNotNull(relativePath)).canonicalFile
         require(original.isFile && original.path.startsWith(context.filesDir.canonicalPath + File.separator))
         val mode = arguments.getString("engineReadingMode")?.let(ReadingMode::valueOf) ?: ReadingMode.PAGES
@@ -952,20 +1204,23 @@ class IndexedReaderUiTest {
         error("No text near the corpus target")
     }
 
-    private fun verifyNavigation(mode: ReadingMode) = runBlocking<Unit> {
+    private fun verifyNavigation(mode: ReadingMode, format: BookFormat = BookFormat.EPUB) = runBlocking<Unit> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assumeTrue("The fixture uses the isolated Rust app", context.packageName == "knitipka.frogreader")
+        assumeTrue("The fixture uses the isolated Rust app", (context.packageName == "knitipka.frogreader" || context.packageName == "knitipka.frogreader.debug"))
         val app = context.applicationContext as FrogReaderApp
         val repository = app.bookRepository
         val id = "indexed-ui-${UUID.randomUUID()}"
-        val source = File(context.filesDir, "books/$id.epub").apply {
+        val source = File(context.filesDir, "books/$id.${format.name.lowercase(Locale.ROOT)}").apply {
             parentFile!!.mkdirs()
             writeText("Stable source identity for an indexed navigation fixture")
         }
-        val book = Book(id, "Indexed navigation fixture", format = BookFormat.EPUB,
+        val startItem = if (mode == ReadingMode.SCROLL) 5 else 85
+        val targetItem = 95
+        val lastItem = 99
+        val book = Book(id, "Indexed navigation fixture", format = format,
             addedAtMillis = System.currentTimeMillis(), fileName = source.name,
-            progress = ReadingProgress(elementIndex = 85, fraction = 85f / 99))
+            progress = ReadingProgress(elementIndex = startItem, fraction = startItem.toFloat() / lastItem))
         val content = BookContent(List(20) { chapter ->
             Chapter("Chapter ${chapter + 1}", List(5) { local ->
                 ContentElement.Paragraph(AnnotatedString(marker(chapter * 5 + local) + " A short fixture paragraph."))
@@ -978,7 +1233,8 @@ class IndexedReaderUiTest {
         try {
             repository.addBookForRestore(book)
             repository.saveReaderSettings(id, ReaderSettings(readingMode = mode, startChaptersOnNewPage = true))
-            assertTrue(ChunkedContentCache(File(context.filesDir, "reader-content")).save(id, source, content))
+            val cache = ChunkedContentCache(File(repository.readerCacheRoot, "reader-content"))
+            assertTrue(cache.save(id, source, content))
             repository.contentParserForTests = { file, format, resources, position, publish ->
                 check(file.name != source.name) { "A warm indexed book must not take the full-model path" }
                 parser?.invoke(file, format, resources, position, publish) ?: BookParsers.parseContent(file, format, resources)
@@ -986,17 +1242,37 @@ class IndexedReaderUiTest {
             val started = SystemClock.elapsedRealtime()
             ActivityScenario.launch<ReaderOpeningTestActivity>(Intent(context, ReaderOpeningTestActivity::class.java)
                 .putExtra(ReaderOpeningTestActivity.EXTRA_BOOK_ID, id)).use { scenario ->
-                await("saved text near 85%") { findText(marker(85)) != null }
-                assertEquals(100, app.readerDiagnostics.snapshotFor(id)?.itemCount)
+                await("saved text at item $startItem") { findText(marker(startItem)) != null }
+                assertEquals(lastItem + 1, app.readerDiagnostics.snapshotFor(id)?.itemCount)
                 Log.i("FrogReaderPerf", "indexed_ui mode=$mode stage=saved_position ms=${SystemClock.elapsedRealtime() - started}")
                 val contents = context.getString(R.string.reader_contents)
+                val track = context.getString(R.string.reader_track_book)
                 showChrome(context, scenario)
                 await("enabled table of contents button") { findDescription(contents)?.isEnabled == true }
                 click(requireNotNull(findDescription(contents)))
                 await("last chapter in the table of contents") { findText("Last chapter destination") != null }
+                val originalFraction = requireNotNull(findDescription(track)?.rangeInfo?.current)
+                val destinationFraction = targetItem.toFloat() / lastItem
                 val jumpStarted = SystemClock.elapsedRealtime()
                 click(requireNotNull(findText("Last chapter destination")))
-                await("last chapter text") { findText(marker(95)) != null }
+                if (mode == ReadingMode.SCROLL) {
+                    var reachedDestination = false
+                    await("chapter jump and saved destination progress") {
+                        val fraction = findDescription(track)?.rangeInfo?.current ?: return@await false
+                        val atDestination = kotlin.math.abs(fraction - destinationFraction) < 0.015f
+                        assertTrue("Progress should jump from $originalFraction to $destinationFraction, observed $fraction",
+                            atDestination || !reachedDestination && kotlin.math.abs(fraction - originalFraction) < 0.015f)
+                        reachedDestination = reachedDestination || atDestination
+                        reachedDestination && findText(marker(targetItem)) != null &&
+                            repository.bookById(id)?.progress?.elementIndex == targetItem
+                    }
+                    scenario.onActivity { activity ->
+                        val reader = ViewModelProvider(activity)["reader-$id", ReaderViewModel::class.java]
+                        assertNull("Scroll chapter navigation does not paginate the book", reader.pagination.value)
+                    }
+                } else {
+                    await("last chapter text") { findText(marker(targetItem)) != null }
+                }
                 Log.i("FrogReaderPerf", "indexed_ui mode=$mode stage=last_chapter ms=${SystemClock.elapsedRealtime() - jumpStarted}")
                 showChrome(context, scenario)
                 val seekStarted = SystemClock.elapsedRealtime()

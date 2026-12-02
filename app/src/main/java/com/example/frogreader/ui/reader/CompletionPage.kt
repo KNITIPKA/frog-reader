@@ -3,7 +3,6 @@ package com.example.frogreader.ui.reader
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -54,7 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +73,7 @@ import com.example.frogreader.data.model.ReadingLogDate
 import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingStatus
+import com.example.frogreader.ui.profile.starRatingDrag
 import java.io.File
 import java.text.NumberFormat
 import java.time.ZoneId
@@ -223,25 +225,32 @@ internal fun CompletionPage(
 @Composable
 private fun CompletionRating(rating: Int?, onChange: (Int?) -> Unit, enabled: Boolean, colors: ReaderColors) {
     val label = stringResource(R.string.reading_log_rating)
-    val value = rating?.let {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val drag = starRatingDrag(rating, enabled, rtl, onChange)
+    val displayedRating = drag.displayedRating
+    val value = displayedRating?.let {
         stringResource(R.string.reading_log_reader_rating_value,
             NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(it / 2.0))
-    } ?: stringResource(R.string.reading_log_unrated)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    }
+    val ratingState = value ?: stringResource(R.string.reading_log_unrated)
+    val clearLabel = stringResource(R.string.reading_log_clear_rating)
     val change by rememberUpdatedState(onChange)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colors.secondaryText)
-            Text(value, style = MaterialTheme.typography.labelLarge, color = colors.text)
+            if (value != null) Text(value, style = MaterialTheme.typography.labelLarge, color = colors.text)
         }
         Row(
             modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(56.dp)
                 .semantics(mergeDescendants = true) {
                     contentDescription = label
-                    stateDescription = value
-                    progressBarRangeInfo = ProgressBarRangeInfo((rating ?: 2) / 2f, 1f..5f, steps = 7)
+                    stateDescription = ratingState
+                    progressBarRangeInfo = ProgressBarRangeInfo((displayedRating ?: 2) / 2f, 1f..5f, steps = 7)
                     if (!enabled) disabled()
-                    else setProgress { stars -> change(readerHalfStarRatingForValue(stars)); true }
+                    else {
+                        setProgress { stars -> change(readerHalfStarRatingForValue(stars)); true }
+                        if (rating != null) customActions = listOf(CustomAccessibilityAction(clearLabel) { change(null); true })
+                    }
                 }
                 .onKeyEvent { event ->
                     if (!enabled || event.type != KeyEventType.KeyDown) false else {
@@ -263,29 +272,18 @@ private fun CompletionRating(rating: Int?, onChange: (Int?) -> Unit, enabled: Bo
                         change(readerHalfStarRatingAt(point.x / size.width.coerceAtLeast(1), rtl))
                     }
                 }
-                .pointerInput(enabled, rtl) {
-                    if (enabled) detectHorizontalDragGestures(
-                        onDragStart = { point -> change(readerHalfStarRatingAt(point.x / size.width.coerceAtLeast(1), rtl)) },
-                    ) { pointer, _ ->
-                        pointer.consume()
-                        change(readerHalfStarRatingAt(pointer.position.x / size.width.coerceAtLeast(1), rtl))
-                    }
-                },
+                .then(drag.modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(5) { index ->
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Icon(when {
-                        rating != null && rating >= (index + 1) * 2 -> Icons.Rounded.Star
-                        rating == index * 2 + 1 -> Icons.AutoMirrored.Rounded.StarHalf
+                        displayedRating != null && displayedRating >= (index + 1) * 2 -> Icons.Rounded.Star
+                        displayedRating == index * 2 + 1 -> Icons.AutoMirrored.Rounded.StarHalf
                         else -> Icons.Rounded.StarOutline
-                    }, null, Modifier.size(40.dp), tint = if (rating != null && rating > index * 2) colors.accent else colors.secondaryText)
+                    }, null, Modifier.size(40.dp), tint = if (displayedRating != null && displayedRating > index * 2) colors.accent else colors.secondaryText)
                 }
             }
-        }
-        TextButton(onClick = { onChange(null) }, enabled = enabled && rating != null,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.accent)) {
-            Text(stringResource(R.string.reading_log_clear_rating))
         }
     }
 }

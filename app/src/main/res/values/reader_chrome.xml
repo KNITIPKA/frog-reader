@@ -14,7 +14,6 @@
         <item quantity="other">%1$d chapters left</item>
     </plurals>
     <string name="reader_last_chapter">Last chapter</string>
-    <string name="reader_chapter_percent_remaining">%1$d%% left in chapter</string>
     <string name="reader_book_page_position">%1$d/%2$d</string>
     <string name="reader_book_percent_position">%1$d%%</string>
     <string name="reader_book_estimated_percent_position">≈%1$d%%</string>
