@@ -45,9 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -70,10 +72,19 @@ import com.example.frogreader.data.ReadingStats
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+private val MediumDateFormatters = ConcurrentHashMap<Locale, DateTimeFormatter>()
+
+private fun mediumDateFormatter(locale: Locale): DateTimeFormatter =
+    MediumDateFormatters.computeIfAbsent(locale) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(it)
+    }
 
 @Composable
 internal fun ReadingActivityCard(
@@ -187,7 +198,10 @@ private fun ActivityHeading(activity: ReadingActivity) {
 @Composable
 private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int) {
     val scheme = MaterialTheme.colorScheme
-    val fraction by animateFloatAsState(activity.fraction, label = "todayReadingProgress")
+    val fractionState = animateFloatAsState(activity.fraction, label = "todayReadingProgress")
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val trackColor = scheme.onSurface.copy(alpha = 0.08f)
+    val fillColor = scheme.primary
     val description = pluralStringResource(R.plurals.profile_today_reading, (activity.minutes).toInt(), activity.minutes, goalMinutes)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainer)
@@ -205,10 +219,23 @@ private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int) {
             Text(stringResource(R.string.profile_minutes_unit), style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.alignByBaseline())
         }
-        Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp))
-            .background(scheme.onSurface.copy(alpha = 0.08f))) {
-            Box(Modifier.fillMaxWidth(fraction).height(8.dp).background(scheme.primary))
-        }
+        Box(
+            Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .drawBehind {
+                    drawRect(trackColor)
+                    val progressWidth = size.width * fractionState.value.coerceIn(0f, 1f)
+                    if (progressWidth > 0f) {
+                        drawRect(
+                            color = fillColor,
+                            topLeft = Offset(if (rtl) size.width - progressWidth else 0f, 0f),
+                            size = Size(progressWidth, size.height),
+                        )
+                    }
+                },
+        )
         Text(
             if (activity.minutesLeft == 0L) stringResource(R.string.profile_goal_reached)
             else stringResource(R.string.profile_minutes_left, activity.minutesLeft),
@@ -221,14 +248,16 @@ private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int) {
 @Composable
 private fun WeekReadingDays(days: List<ReadingDay>, compact: Boolean) {
     val locale = Locale.ENGLISH
+    val dateFormatter = remember(locale) { mediumDateFormatter(locale) }
     val cellHeight = if (compact) 28.dp else 32.dp
     val scheme = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         days.forEach { day ->
+            val formattedDate = remember(day.date, dateFormatter) { day.date.format(dateFormatter) }
             val description = pluralStringResource(
                 R.plurals.profile_day_reading,
                 (day.seconds / 60).toInt(),
-                day.date.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale)),
+                formattedDate,
                 day.seconds / 60,
                 (day.fraction * 100).toInt(),
             )
@@ -252,7 +281,7 @@ private fun WeekReadingDays(days: List<ReadingDay>, compact: Boolean) {
 @Composable
 private fun GoalToggle(minutes: Int, expanded: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "goalChevron")
+    val rotationState = animateFloatAsState(if (expanded) 180f else 0f, label = "goalChevron")
     val actionLabel = stringResource(if (expanded) R.string.profile_goal_done else R.string.profile_goal_edit)
     val state = stringResource(if (expanded) R.string.profile_goal_expanded else R.string.profile_goal_collapsed)
     Row(
@@ -268,8 +297,12 @@ private fun GoalToggle(minutes: Int, expanded: Boolean, onToggle: () -> Unit) {
     ) {
         Text(stringResource(R.string.stats_goal_minutes, minutes),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scheme.primary)
-        Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(rotation),
-            tint = scheme.onSurfaceVariant)
+        Icon(
+            Icons.Rounded.KeyboardArrowDown,
+            null,
+            Modifier.size(20.dp).graphicsLayer { rotationZ = rotationState.value },
+            tint = scheme.onSurfaceVariant,
+        )
     }
 }
 

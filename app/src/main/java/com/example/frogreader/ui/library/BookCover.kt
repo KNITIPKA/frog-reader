@@ -57,6 +57,7 @@ internal fun BookCover(
     titleSize: TextUnit,
     padding: Dp,
     alignBottom: Boolean = false,
+    mini: Boolean = false,
 ) {
     if (coverFile != null) {
         val platform = LocalPlatformContext.current
@@ -65,8 +66,9 @@ internal fun BookCover(
         // decode size with INEXACT precision lets both Grid and List nodes paint
         // the cached bitmap synchronously on their FIRST frame without suspending
         // for layout constraints or re-decoding when switching between modes.
-        val request = remember(platform, coverFile) {
-            val width = coverDecodeWidthPx(platform)
+        val request = remember(platform, coverFile, mini) {
+            val baseWidth = coverDecodeWidthPx(platform)
+            val width = if (mini) (baseWidth / 2).coerceAtLeast(64) else baseWidth
             ImageRequest.Builder(platform)
                 .data(coverFile)
                 .memoryCacheKey(coverFile.path)

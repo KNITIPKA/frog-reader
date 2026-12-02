@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -158,20 +159,36 @@ internal fun ProfileName(
         // Use the same measured style for both display and editing. Recompute
         // on each text change, keeping the real cursor and selection in place.
         val measuredName = remember(displayed, width, height, baseStyle, measurer) {
-            val largest = if (displayed.length > 28) 20f else 26f
-            var size = largest
-            fun measure() = measurer.measure(
-                text = displayed.ifEmpty { " " },
-                style = baseStyle.copy(fontSize = size.sp),
-                constraints = Constraints(maxWidth = width, maxHeight = height),
+            val textToMeasure = displayed.ifEmpty { " " }
+            val textConstraints = Constraints(maxWidth = width, maxHeight = height)
+            fun measureAt(fontSizeSp: Float) = measurer.measure(
+                text = textToMeasure,
+                style = baseStyle.copy(fontSize = fontSizeSp.sp),
+                constraints = textConstraints,
                 maxLines = 3,
             )
-            var result = measure()
-            while (result.hasVisualOverflow && size > 10f) {
-                size -= 0.5f
-                result = measure()
+            val largest = if (displayed.length > 28) 20f else 26f
+            val largestResult = measureAt(largest)
+            if (!largestResult.hasVisualOverflow) {
+                largestResult
+            } else {
+                var low = 0 // 10.0sp floor
+                var high = ((largest - 10f) * 2f).toInt() - 1
+                var bestResult: TextLayoutResult? = null
+                while (low < high) {
+                    val mid = (low + high + 1) ushr 1
+                    val candidate = measureAt(10f + mid * 0.5f)
+                    if (candidate.hasVisualOverflow) {
+                        high = mid - 1
+                    } else {
+                        low = mid
+                        bestResult = candidate
+                    }
+                }
+                val finalSizeSp = 10f + low * 0.5f
+                bestResult?.takeIf { it.layoutInput.style.fontSize == finalSizeSp.sp }
+                    ?: measureAt(finalSizeSp)
             }
-            result
         }
         val textStyle = measuredName.layoutInput.style
         if (editing) {

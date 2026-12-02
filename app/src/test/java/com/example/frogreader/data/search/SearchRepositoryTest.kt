@@ -1,12 +1,10 @@
 package com.example.frogreader.data.search
 
 import android.content.Context
-import com.example.frogreader.R
 import com.example.frogreader.data.BookRepository
-import com.example.frogreader.data.ReadingStats
-import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.StoreFixture
 import com.example.frogreader.data.backup.BackupArchive
+import com.example.frogreader.data.db.AchievementProgressEntity
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.BackupSettings
@@ -21,6 +19,7 @@ import com.example.frogreader.data.model.ReadingLogSource
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingQueueEntry
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -142,9 +141,6 @@ class SearchRepositoryTest {
         val results = ProfileSearchRepository(filesRoot).search(
             query = "с",
             books = repo.books.value,
-            readingQueue = emptyList(),
-            readingLog = emptyList(),
-            stats = ReadingStats(),
         )
 
         // `вмостилася` / `Марселі` are not hits; the exact one-letter word ranks first.
@@ -258,26 +254,25 @@ class SearchRepositoryTest {
                 status = ReadingLogStatus.FINISHED,
             ),
         )
-        // 10 hours read -> unlocks `Time Well Spent`!
-        val stats = ReadingStats(dailySeconds = mapOf("2026-10-20" to 36_000L))
-
         StoreFixture.seed(filesRoot, books = books, readingQueue = queue, readingLog = log)
-        StatsRepository(filesRootOverride = filesRoot).replaceAll(stats)
+        val oldProgress = AchievementProgressEntity(
+            achievementId = "time_well_spent",
+            currentValue = 10,
+            unlocked = true,
+            unlockedAtMillis = 1L,
+        )
+        DatabaseManager.withSwapLock(filesRoot) { db ->
+            db.statsAndAchievementsDao().insertAchievementIgnore(oldProgress)
+        }
 
         val repo = BookRepository(contextFor(filesRoot))
-        val statsRepo = StatsRepository(filesRootOverride = filesRoot)
         val profileSearch = ProfileSearchRepository(filesRoot)
 
         val results = profileSearch.search(
             query = "time",
             books = repo.books.value,
-            readingQueue = repo.readingQueue.value,
-            readingLog = repo.readingLog.value,
-            stats = statsRepo.stats.value,
         )
 
-        // Matches the exact counts from the user's mockup:
-        // 3 Quotes + 1 Bookmark + 1 Reading Queue + 1 Reading Log + 1 Achievement = 7 results!
         assertEquals(3, results.quotes.size)
         assertTrue("Trap book quote must NOT match by book title", results.quotes.none { it.quoteId == "q-unrelated" })
         assertEquals(1, results.bookmarks.size)
@@ -286,13 +281,12 @@ class SearchRepositoryTest {
         assertEquals("rq-1", results.readingQueue.single().entryId)
         assertEquals(1, results.readingLog.size)
         assertEquals("rl-1", results.readingLog.single().entryId)
-        assertEquals(1, results.achievements.size)
-        assertEquals(AchievementsCatalog.ID_TIME_WELL_SPENT, results.achievements.single().achievement.id)
-        assertTrue(results.achievements.single().achievement.unlocked)
-        assertEquals("10 hours read", results.achievements.single().achievement.progressLabel)
 
-        assertEquals(7, results.visibleTotalCount(emptySet()))
-        assertEquals(4, results.visibleTotalCount(setOf(ProfileSearchCategory.QUOTES)))
+        assertEquals(6, results.visibleTotalCount(emptySet()))
+        assertEquals(3, results.visibleTotalCount(setOf(ProfileSearchCategory.QUOTES)))
+        DatabaseManager.withSwapLock(filesRoot) { db ->
+            assertEquals(listOf(oldProgress), db.statsAndAchievementsDao().getAllAchievementProgress())
+        }
 
         // Verify `VACUUM INTO` backup + restore keeps `doc_id == rowid` FTS5 links 100% intact!
         val archive = ByteArrayOutputStream()
@@ -300,35 +294,31 @@ class SearchRepositoryTest {
         BackupArchive.restore(ByteArrayInputStream(archive.toByteArray()), restoredRoot)
 
         val restoredRepo = BookRepository(contextFor(restoredRoot))
-        val restoredStats = StatsRepository(filesRootOverride = restoredRoot)
         val afterRestore = ProfileSearchRepository(restoredRoot).search(
             query = "time",
             books = restoredRepo.books.value,
-            readingQueue = restoredRepo.readingQueue.value,
-            readingLog = restoredRepo.readingLog.value,
-            stats = restoredStats.stats.value,
         )
-        assertEquals(7, afterRestore.totalCountAllCategories)
+        assertEquals(6, afterRestore.totalCountAllCategories)
         assertEquals(results.quotes.map { it.quoteId }.toSet(), afterRestore.quotes.map { it.quoteId }.toSet())
+    }
 
-        // Verify runtime locale switching on Achievements without rewriting SQLite:
-        val ukrainianStrings = object : AchievementStringResolver by DefaultEnglishAchievementStrings {
-            override fun getString(resId: Int, vararg args: Any): String = when (resId) {
-                R.string.achievement_time_well_spent_title -> "Час проведений з користю"
-                R.string.achievement_time_well_spent_desc -> "Прочитайте загалом 10 годин"
-                else -> DefaultEnglishAchievementStrings.getString(resId, *args)
-            }
-        }
-        val ukAchievementResults = ProfileSearchRepository(restoredRoot).search(
-            query = "користю",
-            books = restoredRepo.books.value,
-            readingQueue = restoredRepo.readingQueue.value,
-            readingLog = restoredRepo.readingLog.value,
-            stats = restoredStats.stats.value,
-            achievementStrings = ukrainianStrings,
+    @Test
+    fun `old backup drops the retired category and keeps other search preferences`() {
+        val settings = Json.decodeFromString<BackupSettings>(
+            """{"app":{
+                "profileSearchCategoryOrder":["READING_LOG","ACHIEVEMENTS","QUOTES","BOOKMARKS","READING_QUEUE"],
+                "profileSearchHiddenCategories":["ACHIEVEMENTS","BOOKMARKS"]
+            }}""",
         )
-        assertEquals(1, ukAchievementResults.achievements.size)
-        assertEquals("Час проведений з користю", ukAchievementResults.achievements.single().achievement.title)
-        assertTrue(ukAchievementResults.achievements.single().achievement.unlocked)
+        assertEquals(
+            listOf(
+                ProfileSearchCategory.READING_LOG,
+                ProfileSearchCategory.QUOTES,
+                ProfileSearchCategory.BOOKMARKS,
+                ProfileSearchCategory.READING_QUEUE,
+            ),
+            settings.app.profileSearchCategoryOrder,
+        )
+        assertEquals(setOf(ProfileSearchCategory.BOOKMARKS), settings.app.profileSearchHiddenCategories)
     }
 }

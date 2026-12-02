@@ -9,15 +9,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.SettingsRepository
-import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.model.ProfileSearchCategory
-import com.example.frogreader.data.search.AchievementStringResolver
-import com.example.frogreader.data.search.ContextAchievementStringResolver
-import com.example.frogreader.data.search.DefaultEnglishAchievementStrings
 import com.example.frogreader.data.search.ProfileSearchRepository
 import com.example.frogreader.data.search.ProfileSearchResults
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -37,7 +35,6 @@ import kotlinx.coroutines.launch
  */
 interface ProfileSearchPreferences {
     val categoryPreferences: Flow<Pair<List<ProfileSearchCategory>, Set<ProfileSearchCategory>>>
-    val dailyGoalMinutes: Flow<Int>
     suspend fun saveCategories(
         order: List<ProfileSearchCategory>,
         hidden: Set<ProfileSearchCategory>,
@@ -50,11 +47,6 @@ internal class SettingsRepositoryProfileSearchPreferences(
     override val categoryPreferences: Flow<Pair<List<ProfileSearchCategory>, Set<ProfileSearchCategory>>> =
         settingsRepository.appSettings
             .map { it.profileSearchCategoryOrder to it.profileSearchHiddenCategories }
-            .distinctUntilChanged()
-
-    override val dailyGoalMinutes: Flow<Int> =
-        settingsRepository.appSettings
-            .map { it.dailyGoalMinutes }
             .distinctUntilChanged()
 
     override suspend fun saveCategories(
@@ -84,10 +76,8 @@ data class ProfileSearchUiState(
 
 class ProfileSearchViewModel(
     private val bookRepository: BookRepository,
-    private val statsRepository: StatsRepository,
     private val searchRepository: ProfileSearchRepository = ProfileSearchRepository(bookRepository.filesRoot),
     private val preferences: ProfileSearchPreferences? = null,
-    private val achievementStrings: AchievementStringResolver = DefaultEnglishAchievementStrings,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -101,20 +91,20 @@ class ProfileSearchViewModel(
     private val pendingSaves =
         Channel<Pair<List<ProfileSearchCategory>, Set<ProfileSearchCategory>>>(Channel.CONFLATED)
 
-    private val dailyGoalMinutes: StateFlow<Int> =
-        (preferences?.dailyGoalMinutes ?: MutableStateFlow(30))
-            .stateIn(viewModelScope, SharingStarted.Eagerly, 30)
+    @OptIn(FlowPreview::class)
+    private val debouncedQuery: Flow<String> = _query
+        .debounce { query -> if (query.isBlank()) 0L else QUERY_DEBOUNCE_MILLIS }
+        .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val searchResults: StateFlow<ProfileSearchResults> =
         combine(
-            _query,
+            debouncedQuery,
             bookRepository.books,
             bookRepository.readingQueue,
             bookRepository.readingLog,
-            combine(statsRepository.stats, dailyGoalMinutes, ::Pair),
-        ) { currentQuery, books, queue, log, (stats, goal) ->
-            SearchInputs(currentQuery, books, queue, log, stats, goal)
+        ) { currentQuery, books, _, _ ->
+            SearchInputs(currentQuery, books)
         }
             .mapLatest { input ->
                 if (input.query.isBlank()) {
@@ -124,11 +114,6 @@ class ProfileSearchViewModel(
                         searchRepository.search(
                             query = input.query,
                             books = input.books,
-                            readingQueue = input.queue,
-                            readingLog = input.log,
-                            stats = input.stats,
-                            dailyGoalMinutes = input.goalMinutes,
-                            achievementStrings = achievementStrings,
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -238,22 +223,18 @@ class ProfileSearchViewModel(
     private data class SearchInputs(
         val query: String,
         val books: List<com.example.frogreader.data.model.Book>,
-        val queue: List<com.example.frogreader.data.model.ReadingQueueEntry>,
-        val log: List<com.example.frogreader.data.model.ReadingLogEntry>,
-        val stats: com.example.frogreader.data.ReadingStats,
-        val goalMinutes: Int,
     )
 
     companion object {
+        private const val QUERY_DEBOUNCE_MILLIS = 120L
+
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FrogReaderApp
                 ProfileSearchViewModel(
                     bookRepository = app.bookRepository,
-                    statsRepository = app.statsRepository,
                     searchRepository = ProfileSearchRepository(app.bookRepository.filesRoot),
                     preferences = SettingsRepositoryProfileSearchPreferences(app.settingsRepository),
-                    achievementStrings = ContextAchievementStringResolver(app),
                 )
             }
         }

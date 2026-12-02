@@ -44,7 +44,11 @@ class ReadingQueueAttachmentTest {
         assertTrue(repo.books.value.isEmpty())
         assertEquals("From the file", attachment.title)
         assertEquals("Test Author", attachment.author)
-        assertTrue(repo.bookFileFor(attachment)!!.readBytes().contentEquals(source.readBytes()))
+        assertTrue(
+            com.example.frogreader.data.parser.BookParsers.openFb2InputStream(repo.bookFileFor(attachment)!!)
+                .use { it.readBytes() }
+                .contentEquals(source.readBytes()),
+        )
         repo.saveReadingQueueEntry(null, "My own title", "My own author", "Read later", attachment)
         val entry = repo.readingQueue.value.single()
         repo.saveReadingQueueEntry(entry.id, entry.title, entry.author, "Edited note")
@@ -251,7 +255,11 @@ class ReadingQueueAttachmentTest {
         assertTrue(restarted.books.value.isEmpty())
         val entry = restarted.readingQueue.value.single()
         assertEquals("My note", entry.note)
-        assertTrue(restarted.bookFileFor(entry.attachment!!)!!.readBytes().contentEquals(source.readBytes()))
+        assertTrue(
+            com.example.frogreader.data.parser.BookParsers.openFb2InputStream(restarted.bookFileFor(entry.attachment!!)!!)
+                .use { it.readBytes() }
+                .contentEquals(source.readBytes()),
+        )
         assertTrue(restarted.coverFileFor(entry.attachment)!!.readBytes().contentEquals(byteArrayOf(1, 2, 3, 4)))
     }
 

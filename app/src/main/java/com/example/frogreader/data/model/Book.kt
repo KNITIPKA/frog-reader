@@ -215,6 +215,9 @@ data class Book(
     val effectiveRatingHalfStars: Int? get() = ratingHalfStars ?: rating?.times(2)
 }
 
+@Serializable
+enum class ShelfSortMode { LAST_READ, TITLE, AUTHOR, DATE_ADDED }
+
 /**
  * A named group of books that lives in the same grid as the books themselves.
  * A book belongs to at most one shelf, and shelves never nest.
@@ -241,6 +244,7 @@ data class Shelf(
      */
     val sortKey: Long = 0L,
     override val updatedAtMillis: Long = 0L,
+    val sortMode: ShelfSortMode = ShelfSortMode.LAST_READ,
 ) : Timestamped<Shelf> {
     override fun withUpdatedAt(millis: Long) = copy(updatedAtMillis = millis)
 }

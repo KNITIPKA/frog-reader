@@ -2,11 +2,9 @@ package com.example.frogreader.data.search
 
 import androidx.room3.RoomRawQuery
 import androidx.room3.withReadTransaction
-import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.db.BookmarkEntity
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.db.DbJson
-import com.example.frogreader.data.db.FrogReaderDatabase
 import com.example.frogreader.data.db.QuoteEntity
 import com.example.frogreader.data.db.ReadingLogEntity
 import com.example.frogreader.data.db.ReadingQueueEntity
@@ -16,10 +14,7 @@ import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.QuoteColor
-import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
-import com.example.frogreader.data.model.ReadingQueueEntry
-import com.example.frogreader.data.model.ResolvedAchievement
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -78,26 +73,18 @@ data class ReadingLogSearchHit(
     val reviewSpans: List<MatchSpan>,
 )
 
-data class AchievementSearchHit(
-    val achievement: ResolvedAchievement,
-    val titleSpans: List<MatchSpan>,
-    val descriptionSpans: List<MatchSpan>,
-)
-
 data class ProfileSearchResults(
     val query: String,
     val quotes: List<QuoteSearchHit> = emptyList(),
     val bookmarks: List<BookmarkSearchHit> = emptyList(),
     val readingQueue: List<ReadingQueueSearchHit> = emptyList(),
     val readingLog: List<ReadingLogSearchHit> = emptyList(),
-    val achievements: List<AchievementSearchHit> = emptyList(),
 ) {
     fun countFor(category: ProfileSearchCategory): Int = when (category) {
         ProfileSearchCategory.QUOTES -> quotes.size
         ProfileSearchCategory.BOOKMARKS -> bookmarks.size
         ProfileSearchCategory.READING_QUEUE -> readingQueue.size
         ProfileSearchCategory.READING_LOG -> readingLog.size
-        ProfileSearchCategory.ACHIEVEMENTS -> achievements.size
     }
 
     fun visibleTotalCount(hiddenCategories: Set<ProfileSearchCategory>): Int =
@@ -106,12 +93,12 @@ data class ProfileSearchResults(
             .sumOf { countFor(it) }
 
     val totalCountAllCategories: Int
-        get() = quotes.size + bookmarks.size + readingQueue.size + readingLog.size + achievements.size
+        get() = quotes.size + bookmarks.size + readingQueue.size + readingLog.size
 }
 
 /**
  * Global Profile Search engine backed by SQLite FTS5 (`quotes_fts`, `bookmarks_fts`,
- * `reading_queue_fts`, `reading_log_fts`) and localized in-memory [AchievementsCatalog] evaluation.
+ * `reading_queue_fts`, `reading_log_fts`).
  *
  * Every query token must begin a word (`"token"*`), with Arabic/Hebrew clitic awareness — see
  * [SearchTextNormalizer.findWordPrefixMatches]. Hits are ordered by relevance (whole word >
@@ -122,21 +109,14 @@ data class ProfileSearchResults(
  * - Bookmarks match ONLY `preview` (never book title).
  * - Reading Queue matches ONLY `title`, `author`, and `note`.
  * - Reading Log matches ONLY `title`, `author`, `series`, and `review`.
- * - Achievements match ONLY localized `title` and `description`.
  */
 class ProfileSearchRepository(
     private val filesRoot: File,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-
     suspend fun search(
         query: String,
         books: List<Book>,
-        readingQueue: List<ReadingQueueEntry>,
-        readingLog: List<ReadingLogEntry>,
-        stats: ReadingStats,
-        dailyGoalMinutes: Int = 30,
-        achievementStrings: AchievementStringResolver = DefaultEnglishAchievementStrings,
     ): ProfileSearchResults = withContext(ioDispatcher) {
         val tokens = SearchTextNormalizer.tokenize(query)
         if (tokens.isEmpty()) return@withContext ProfileSearchResults(query = query)
@@ -144,14 +124,8 @@ class ProfileSearchRepository(
         val ftsExpr = SearchTextNormalizer.toFts5PrefixQuery(query)
         val booksById = books.associateBy { it.id }
 
-        val (resolvedAchievements, rawHits) = DatabaseManager.withSwapLock(filesRoot) { db ->
-            val resolvedAchievements = AchievementsCatalog.resolveAndSync(
-                db = db,
-                dailyGoalMinutes = dailyGoalMinutes,
-                strings = achievementStrings,
-            )
-
-            val rawHits = db.withReadTransaction {
+        val rawHits = DatabaseManager.withSwapLock(filesRoot) { db ->
+            db.withReadTransaction {
                 val searchDao = db.searchDao()
 
                 val quoteIds = collectCandidateIds(
@@ -210,8 +184,6 @@ class ProfileSearchRepository(
                     logs = logIds.mapNotNull { allLogById[it] },
                 )
             }
-
-            resolvedAchievements to rawHits
         }
 
         val quoteHits = rawHits.quotes.mapNotNull { entity ->
@@ -230,7 +202,6 @@ class ProfileSearchRepository(
             currentCoroutineContext().ensureActive()
             buildLogHit(entity, query, tokens)
         }.byRelevance()
-        val achievementHits = searchAchievements(resolvedAchievements, query, tokens)
 
         ProfileSearchResults(
             query = query,
@@ -238,7 +209,6 @@ class ProfileSearchRepository(
             bookmarks = bookmarkHits,
             readingQueue = queueHits,
             readingLog = logHits,
-            achievements = achievementHits,
         )
     }
 
@@ -415,34 +385,6 @@ class ProfileSearchRepository(
                 reviewSnippet = reviewSnippet?.text,
                 reviewSpans = reviewSnippet?.spans.orEmpty(),
             )
-        }
-
-        private fun searchAchievements(
-            achievements: List<ResolvedAchievement>,
-            query: String,
-            tokens: List<String>,
-        ): List<AchievementSearchHit> {
-            return achievements.mapNotNull { item ->
-                val normTitle = SearchTextNormalizer.normalize(item.title)
-                val normDesc = SearchTextNormalizer.normalize(item.description)
-                val score = SearchTextNormalizer.matchScore(listOf(normTitle, normDesc), tokens)
-                if (score == 0) return@mapNotNull null
-
-                val titleRank = if (SearchTextNormalizer.matchesAllTokens(listOf(normTitle), tokens)) 0 else 1
-                val hit = AchievementSearchHit(
-                    achievement = item,
-                    titleSpans = SearchMatchHighlighter.findMatchSpans(item.title, query),
-                    descriptionSpans = SearchMatchHighlighter.findMatchSpans(item.description, query),
-                )
-                Triple(titleRank, score, hit)
-            }
-                .sortedWith(
-                    compareBy<Triple<Int, Int, AchievementSearchHit>> { it.first }
-                        .thenByDescending { it.second }
-                        .thenByDescending { it.third.achievement.unlocked }
-                        .thenBy { it.third.achievement.displayOrder }
-                )
-                .map { it.third }
         }
     }
 }

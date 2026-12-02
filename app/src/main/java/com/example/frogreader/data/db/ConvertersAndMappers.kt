@@ -21,6 +21,7 @@ import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingQueueEntry
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.model.sortTs
 import com.example.frogreader.data.search.SearchTextNormalizer
 import kotlinx.serialization.builtins.ListSerializer
@@ -269,6 +270,7 @@ internal fun Shelf.toEntity(): ShelfEntity = ShelfEntity(
     createdAtMillis = createdAtMillis,
     sortKey = sortKey,
     updatedAtMillis = updatedAtMillis,
+    sortMode = sortMode.name,
 )
 
 internal fun ShelfEntity.toDomain(bookIds: List<String>): Shelf = Shelf(
@@ -278,6 +280,7 @@ internal fun ShelfEntity.toDomain(bookIds: List<String>): Shelf = Shelf(
     createdAtMillis = createdAtMillis,
     sortKey = sortKey,
     updatedAtMillis = updatedAtMillis,
+    sortMode = readDatabaseEnum<ShelfSortMode>(sortMode),
 )
 
 internal fun ReadingQueueEntry.toEntity(

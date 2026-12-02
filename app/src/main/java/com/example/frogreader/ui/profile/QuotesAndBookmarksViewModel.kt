@@ -13,13 +13,29 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+internal data class QuotesCollectionUiState(
+    val books: List<Book> = emptyList(),
+    val ready: Boolean = false,
+)
+
+internal data class BookAnnotationsUiState(
+    val bookId: String? = null,
+    val annotations: BookQuotesAndBookmarks? = null,
+)
 
 internal data class QuoteThoughtEditor(
     val bookId: String,
@@ -40,6 +56,24 @@ internal class QuotesAndBookmarksViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
     val books = repository.books
+    val selectedBookId = savedState.getStateFlow<String?>("selectedBookId", null)
+    val libraryQuery = savedState.getStateFlow("libraryQuery", "")
+    val bookQuery = savedState.getStateFlow("bookQuery", "")
+    val newestFirst = savedState.getStateFlow("newestFirst", false)
+    val collectionState: StateFlow<QuotesCollectionUiState> = combine(books, libraryQuery) { allBooks, query ->
+        QuotesCollectionUiState(booksWithQuotesAndBookmarks(allBooks, query), ready = true)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), QuotesCollectionUiState())
+    val annotationsState: StateFlow<BookAnnotationsUiState> = combine(
+        books,
+        selectedBookId,
+        bookQuery,
+        newestFirst,
+    ) { allBooks, bookId, query, newest ->
+        BookAnnotationsUiState(
+            bookId = bookId,
+            annotations = if (bookId == null) null else bookQuotesAndBookmarks(allBooks, bookId, query, newest),
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BookAnnotationsUiState())
     private val _editor = MutableStateFlow(restoreEditor())
     val editor = _editor.asStateFlow()
     private val _busy = MutableStateFlow(false)
@@ -48,6 +82,17 @@ internal class QuotesAndBookmarksViewModel(
     val events = eventsChannel.receiveAsFlow()
     private val mutationMutex = Mutex()
     private var pendingMutations = 0
+
+    fun selectBook(bookId: String?) {
+        if (savedState.get<String?>("selectedBookId") != bookId) {
+            savedState["bookQuery"] = ""
+            savedState["selectedBookId"] = bookId
+        }
+    }
+
+    fun setLibraryQuery(query: String) { savedState["libraryQuery"] = query }
+    fun setBookQuery(query: String) { savedState["bookQuery"] = query }
+    fun toggleNewestFirst() { savedState["newestFirst"] = !(savedState.get<Boolean>("newestFirst") ?: false) }
 
     fun coverFor(book: Book) = repository.coverFileFor(book)
 

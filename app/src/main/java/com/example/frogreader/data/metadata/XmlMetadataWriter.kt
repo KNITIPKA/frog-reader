@@ -77,10 +77,14 @@ internal object XmlMetadataWriter {
     private fun List<Element>.remove() = forEach { it.parentNode.removeChild(it) }
 
     fun fb2(source: File, target: File, original: BookMetadata, edit: EditableBookMetadata, cover: CoverEdit) {
-        require(source.length() <= limits.maxFb2Bytes) { "The FB2 file is too large." }
+        val zipped = com.example.frogreader.data.parser.BookParsers.isZippedFb2(source)
+        if (!zipped) {
+            require(source.length() <= limits.maxFb2Bytes) { "The FB2 file is too large." }
+        }
+        fun openSource(): InputStream = com.example.frogreader.data.parser.BookParsers.openFb2InputStream(source, limits)
         val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
         val fragment = ByteArrayOutputStream()
-        source.inputStream().buffered().use { input ->
+        openSource().use { input ->
             val parser = factory.newPullParser().apply { setInput(input, null) }
             while (parser.eventType != XmlPullParser.END_DOCUMENT && !(parser.eventType == XmlPullParser.START_TAG && parser.name == "description")) parser.nextToken()
             require(parser.eventType == XmlPullParser.START_TAG) { "Missing FB2 description." }
@@ -102,7 +106,7 @@ internal object XmlMetadataWriter {
         val binaryId = binary?.getAttribute("id")
         var binaryWritten = false
         var descriptionWritten = false
-        source.inputStream().buffered().use { input -> target.outputStream().buffered().use { output ->
+        fun writeModifiedXml(input: InputStream, output: java.io.OutputStream) {
             val parser = factory.newPullParser().apply { setInput(input, null) }
             val serializer = factory.newSerializer().apply { setOutput(output, "UTF-8") }
             fun inject(node: Node) {
@@ -131,7 +135,22 @@ internal object XmlMetadataWriter {
                 parser.nextToken()
             }
             serializer.endDocument()
-        } }
+            serializer.flush()
+        }
+        openSource().use { input ->
+            if (zipped) {
+                val entryName = com.example.frogreader.data.parser.BookParsers.findZippedFb2EntryName(source) ?: "book.fb2"
+                ZipOutputStream(target.outputStream().buffered()).use { zipOut ->
+                    zipOut.putNextEntry(ZipEntry(entryName))
+                    writeModifiedXml(input, zipOut)
+                    zipOut.closeEntry()
+                }
+            } else {
+                target.outputStream().buffered().use { output ->
+                    writeModifiedXml(input, output)
+                }
+            }
+        }
     }
 
     private fun skipElement(parser: XmlPullParser) {

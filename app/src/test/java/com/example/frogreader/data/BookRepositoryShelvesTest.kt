@@ -5,6 +5,7 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.ui.library.LibraryEntry
 import com.example.frogreader.ui.library.buildEntries
 import kotlinx.coroutines.test.runTest
@@ -81,6 +82,21 @@ class BookRepositoryShelvesTest {
         assertEquals(1, reopened.shelves.value.size)
         assertEquals(listOf("target", "dragged"), reopened.shelves.value[0].bookIds)
         assertEquals(2, reopened.books.value.size)
+    }
+
+    @Test
+    fun testSortModesPersistIndependentlyPerShelf() = runTest {
+        val first = Shelf(id = "series", name = "Series", createdAtMillis = 1)
+        val second = Shelf(id = "reference", name = "Reference", createdAtMillis = 2)
+        StoreFixture.seed(testDir, emptyList(), listOf(first, second))
+        val repository = BookRepository(context = null)
+
+        repository.setShelfSortMode(first.id, ShelfSortMode.TITLE)
+        DatabaseManager.closeForFilesRoot(testDir)
+        val reopened = BookRepository(context = null).shelves.value.associateBy { it.id }
+
+        assertEquals(ShelfSortMode.TITLE, reopened.getValue(first.id).sortMode)
+        assertEquals(ShelfSortMode.LAST_READ, reopened.getValue(second.id).sortMode)
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.example.frogreader.data.model.ReadingLogSource
 import com.example.frogreader.data.model.ReadingLogStatus
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 internal fun sourceLabel(source: ReadingLogSource) = when (source) {
     ReadingLogSource.PAPER -> R.string.reading_log_paper
@@ -34,14 +35,31 @@ internal fun statusLabel(status: ReadingLogStatus) = when (status) {
     ReadingLogStatus.ABANDONED -> R.string.reading_log_abandoned
 }
 
+internal fun verdictLabel(verdict: ReadingLogRatingVerdict): Int = when (verdict) {
+    ReadingLogRatingVerdict.MASTERPIECE -> R.string.reading_log_verdict_5
+    ReadingLogRatingVerdict.RECOMMENDED -> R.string.reading_log_verdict_4
+    ReadingLogRatingVerdict.GOOD_READ -> R.string.reading_log_verdict_3
+    ReadingLogRatingVerdict.MIXED -> R.string.reading_log_verdict_2
+    ReadingLogRatingVerdict.NOT_FOR_ME -> R.string.reading_log_verdict_1
+}
+
 /** Match the resource language: the app currently ships English UI strings only. */
 internal fun readingLogUiLocale(requested: Locale = Locale.getDefault()): Locale =
     if (requested.language == Locale.ENGLISH.language) requested else Locale.ENGLISH
 
+private data class ReadingLogFormatterKey(val pattern: String, val locale: Locale)
+
+private val readingLogFormatters = ConcurrentHashMap<ReadingLogFormatterKey, DateTimeFormatter>()
+
+internal fun readingLogDateFormatter(pattern: String, locale: Locale): DateTimeFormatter =
+    readingLogFormatters.computeIfAbsent(ReadingLogFormatterKey(pattern, locale)) {
+        DateTimeFormatter.ofPattern(it.pattern, it.locale)
+    }
+
 internal fun formatReadingLogDate(date: ReadingLogDate?, locale: Locale = readingLogUiLocale()): String? {
     if (date == null || !date.isValid()) return null
     val pattern = when { date.month == null -> "uuuu"; date.day == null -> "LLL uuuu"; else -> "d LLL uuuu" }
-    return date.toLocalDate().format(DateTimeFormatter.ofPattern(pattern, locale))
+    return date.toLocalDate().format(readingLogDateFormatter(pattern, locale))
 }
 
 internal fun readingLogEndDate(entry: ReadingLogEntry): ReadingLogDate? = when (entry.status) {

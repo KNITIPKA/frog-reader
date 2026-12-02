@@ -47,8 +47,14 @@ private val previewReading = ReadingLogEntry("reading-preview", previewBook.titl
 @Preview(name = "Book · View / Midnight", widthDp = 393, heightDp = 920)
 @Composable fun BookViewMidnight() = BookPreview(AppTheme.OLED, false)
 
+@Preview(name = "Book · Edit / Midnight", widthDp = 393, heightDp = 920)
+@Composable fun BookEditMidnight() = BookPreview(AppTheme.OLED, true)
+
 @Preview(name = "Book · Edit / narrow, large text", widthDp = 320, heightDp = 920, fontScale = 1.5f)
 @Composable fun BookEditLargeText() = BookPreview(AppTheme.WHITE, true, longTitle = true)
+
+@Preview(name = "Book · View / narrow, large text", widthDp = 320, heightDp = 920, fontScale = 1.5f)
+@Composable fun BookViewLargeText() = BookPreview(AppTheme.SEPIA, false, longTitle = true)
 
 @Preview(name = "Book · Edit / keyboard height", widthDp = 360, heightDp = 420)
 @Composable fun BookEditShort() = BookPreview(AppTheme.WHITE, true)
@@ -168,14 +174,33 @@ private val previewReading = ReadingLogEntry("reading-preview", previewBook.titl
 }
 
 @Composable private fun BookPreview(theme: AppTheme, edit: Boolean, longTitle: Boolean = false, invalid: Boolean = false) {
-    val book = if (longTitle) previewBook.copy(title = "The Secret Garden: A Story of Friendship, Curiosity and New Beginnings") else previewBook
+    val base = previewBook.copy(
+        progress = ReadingProgress(fraction = 0.42f),
+        readingSeconds = 8400,
+        activeReadingLogId = previewReading.id,
+    )
+    val book = if (longTitle) base.copy(title = "The Secret Garden: A Story of Friendship, Curiosity and New Beginnings") else base
     val draft = EditableBookMetadata.from(book).let { if (invalid) it.copy(title = "") else it }
     val editor = if (edit) MetadataEditorState(book = book, draft = draft, original = draft.copy(year = "1910"),
         loading = false, fileInfo = MetadataFileInfo("EPUB"), ratingHalfStars = book.ratingHalfStars,
         originalRatingHalfStars = book.ratingHalfStars, review = book.review.orEmpty(), originalReview = book.review.orEmpty()) else null
     FrogReaderTheme(theme) {
-        BookInfoContent(BookInfoState(book = book, loading = false, fileLoading = false, fileAvailable = true, sizeBytes = 601088),
-            {}, {}, {}, editor = editor)
+        BookInfoContent(
+            state = BookInfoState(
+                book = book,
+                loading = false,
+                fileLoading = false,
+                fileAvailable = true,
+                sizeBytes = 601088,
+                readingHistory = listOf(previewReading),
+            ),
+            onBack = {},
+            onEdit = {},
+            onShare = {},
+            onOpenBook = {},
+            onRateBook = {},
+            editor = editor,
+        )
     }
 }
 

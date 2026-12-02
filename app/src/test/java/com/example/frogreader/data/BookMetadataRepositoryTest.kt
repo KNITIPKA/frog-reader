@@ -69,8 +69,81 @@ class BookMetadataRepositoryTest {
         val reopened = repository.loadContent(saved)
         assertNotSame(content, reopened)
         assertEquals("uk", reopened.language)
-        assertTrue("Previous index backup still has a readable book file", file.exists())
-        assertEquals("Original", BookParsers.parseMetadata(file, BookFormat.FB2).title)
+        assertFalse("Superseded original book file must be removed after SQLite commit", file.exists())
+        assertEquals(listOf(saved.fileName), File(temp.root, "books").list()!!.toList())
+    }
+
+    @Test fun `editing metadata removes superseded cover and derived caches`() = runTest {
+        val repository = BookRepository(context())
+        val file = source()
+        val oldCover = File(temp.root, "covers/book.img").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val oldImage = File(repository.readerCacheRoot, "images/book/original/illustration.png").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(4, 5, 6))
+        }
+        val oldContent = File(repository.readerCacheRoot, "reader-content/book/content.frb").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(7, 8, 9))
+        }
+        val oldSourceIndex = File(repository.readerCacheRoot, "reader-source-index/book/index.frb").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(10, 11, 12))
+        }
+        val oldPagination = File(repository.readerCacheRoot, "pagination/book/layout.frb").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(13, 14, 15))
+        }
+        repository.addBookForRestore(book(file).copy(coverFileName = oldCover.name))
+        val (before, draft) = repository.editableMetadata("book")
+
+        val saved = repository.saveBookMetadata("book", before.fileName, draft.copy(title = "Updated"), CoverEdit.Remove)
+
+        assertFalse(file.exists())
+        assertFalse(oldCover.exists())
+        assertFalse(oldImage.exists())
+        assertFalse(oldContent.exists())
+        assertFalse(oldSourceIndex.exists())
+        assertFalse(oldPagination.exists())
+        assertEquals(listOf(saved.fileName), File(temp.root, "books").list()!!.toList())
+        assertTrue(File(temp.root, "covers").list().orEmpty().isEmpty())
+    }
+
+    @Test fun `editing metadata and sharing preserve compressed fb2 zip storage`() = runTest {
+        val ctx = context()
+        val repository = BookRepository(ctx)
+        val xml = """<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>Zipped Original</book-title><lang>ru</lang></title-info></description><body><section><p>${"Repeated paragraph text. ".repeat(200)}</p></section></body></FictionBook>"""
+        val zippedSource = File(temp.root, "books/zipped.fb2.zip").apply {
+            parentFile!!.mkdirs()
+            java.util.zip.ZipOutputStream(outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("inner.fb2"))
+                zip.write(xml.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        repository.addBookForRestore(book(zippedSource).copy(id = "zip-book", title = "Zipped Original"))
+
+        val (before, draft) = repository.editableMetadata("zip-book")
+        val saved = repository.saveBookMetadata("zip-book", before.fileName, draft.copy(title = "Zipped Edited"))
+        val stored = repository.bookFileFor(saved)!!
+
+        assertTrue(saved.fileName!!.endsWith(".fb2.zip"))
+        assertTrue(BookParsers.isZippedFb2(stored))
+        assertTrue("Edited .fb2.zip must stay compressed", stored.length() < xml.toByteArray().size)
+        assertFalse(zippedSource.exists())
+        assertEquals("Zipped Edited", BookParsers.parseMetadata(stored, BookFormat.FB2).title)
+
+        val opened = repository.openIndexedContent(saved)
+        assertNotNull(opened)
+        opened!!.use { session ->
+            assertEquals(1, session.index.chapters.size)
+        }
+
+        val shared = BookSharing.prepare(repository, File(temp.root, "cache"), saved.id)
+        assertEquals("Zipped Edited.fb2.zip", shared.file.name)
+        assertEquals("application/zip", shared.mimeType)
     }
 
     @Test fun `failed index write leaves original file library and draft usable`() = runTest {

@@ -14,6 +14,10 @@ import com.example.frogreader.ui.theme.FrogReaderTheme
 @Composable
 private fun LightNavigationPreview() = NavigationPreview(AppTheme.WHITE, NavTab.LIBRARY)
 
+@Preview(name = "Library · OLED", widthDp = 411, heightDp = 96)
+@Composable
+private fun DarkLibraryNavigationPreview() = NavigationPreview(AppTheme.OLED, NavTab.LIBRARY)
+
 @Preview(name = "Profile · OLED", widthDp = 360, heightDp = 96)
 @Composable
 private fun DarkNavigationPreview() = NavigationPreview(AppTheme.OLED, NavTab.PROFILE)
@@ -22,9 +26,9 @@ private fun DarkNavigationPreview() = NavigationPreview(AppTheme.OLED, NavTab.PR
 @Composable
 private fun SepiaNavigationPreview() = NavigationPreview(AppTheme.SEPIA, NavTab.LIBRARY)
 
-@Preview(name = "Profile · large text", widthDp = 360, heightDp = 128, fontScale = 1.5f)
+@Preview(name = "Profile · narrow, large text", widthDp = 320, heightDp = 128, fontScale = 2f)
 @Composable
-private fun LargeTextNavigationPreview() = NavigationPreview(AppTheme.WHITE, NavTab.PROFILE)
+private fun LargeTextNavigationPreview() = NavigationPreview(AppTheme.SEPIA, NavTab.PROFILE)
 
 @Preview(name = "Navigation · halfway", widthDp = 360, heightDp = 96)
 @Composable

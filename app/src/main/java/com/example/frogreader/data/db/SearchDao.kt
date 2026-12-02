@@ -13,34 +13,8 @@ data class RankedEntityMatch(
     val score: Double,
 )
 
-data class AchievementMetricsRow(
-    @ColumnInfo(name = "finished_books") val finishedBooks: Long,
-    @ColumnInfo(name = "reading_seconds") val readingSeconds: Long,
-    @ColumnInfo(name = "saved_quotes") val savedQuotes: Long,
-    @ColumnInfo(name = "queued_books") val queuedBooks: Long,
-)
-
 @Dao
 interface SearchDao {
-
-    @Query(
-        """
-        SELECT
-            (SELECT COUNT(*) FROM reading_log WHERE status = 'FINISHED') +
-            (SELECT COUNT(*) FROM books WHERE status = 'FINISHED' AND id NOT IN (
-                SELECT linked_book_id FROM reading_log
-                WHERE status = 'FINISHED' AND linked_book_id IS NOT NULL
-            )) AS finished_books,
-            MAX(
-                (SELECT COALESCE(SUM(seconds), 0) FROM daily_reading_stats),
-                (SELECT COALESCE(SUM(reading_seconds), 0) FROM books),
-                (SELECT COALESCE(SUM(reading_seconds), 0) FROM reading_log)
-            ) AS reading_seconds,
-            (SELECT COUNT(*) FROM quotes) AS saved_quotes,
-            (SELECT COUNT(*) FROM reading_queue) AS queued_books
-        """
-    )
-    suspend fun getAchievementMetrics(): AchievementMetricsRow
 
     // Fetch only verified candidates instead of materializing every saved passage on each keypress.
     // Callers chunk ids below SQLite's host-parameter limit and restore FTS relevance order.

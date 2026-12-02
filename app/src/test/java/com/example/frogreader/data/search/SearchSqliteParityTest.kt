@@ -1,27 +1,19 @@
 package com.example.frogreader.data.search
 
-import androidx.room3.executeSQL
-import androidx.room3.useWriterConnection
-import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.StoreFixture
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
-import com.example.frogreader.data.model.ReadingLogEntry
-import com.example.frogreader.data.model.ReadingLogStatus
-import com.example.frogreader.data.model.ReadingStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /** Exercises the real Room + bundled SQLite FTS5 path, not an in-memory stand-in. */
 class SearchSqliteParityTest {
@@ -63,7 +55,7 @@ class SearchSqliteParityTest {
             }.map { it.id }.toSet()
             val actual = library.searchBooks(query, books).map { it.book.id }.toSet()
             assertEquals("Library SQLite/Kotlin parity for '$query'", expected, actual)
-            val hits = profile.search(query, books, emptyList(), emptyList(), ReadingStats())
+            val hits = profile.search(query, books)
             assertEquals("Quote SQLite/Kotlin parity for '$query'", expected.map { it.replaceFirst('b', 'q') }.toSet(), hits.quotes.map { it.quoteId }.toSet())
             assertEquals("Bookmark SQLite/Kotlin parity for '$query'", expected.map { it.replaceFirst('b', 'm') }.toSet(), hits.bookmarks.map { it.bookmarkId }.toSet())
             for (hit in hits.quotes) {
@@ -95,81 +87,9 @@ class SearchSqliteParityTest {
         )
         StoreFixture.seed(root, books)
         assertEquals(listOf("both"), LibrarySearchRepository(root).searchBooks("time wells", books).map { it.book.id })
-        val hits = ProfileSearchRepository(root).search("time", books, emptyList(), emptyList(), ReadingStats())
+        val hits = ProfileSearchRepository(root).search("time", books)
         assertEquals(621, hits.quotes.size)
         assertEquals(621, hits.quotes.map { it.quoteId }.toSet().size)
         assertTrue(hits.quotes.all { it.quoteSpans == listOf(MatchSpan(0, 4)) })
-    }
-
-    @Test fun `achievement finished count preserves repeat logs and excludes only finished links`() = runTest {
-        val books = (1..4).map {
-            Book(id = "b$it", title = "Book $it", format = BookFormat.EPUB, addedAtMillis = 0L,
-                status = if (it == 4) ReadingStatus.READING else ReadingStatus.FINISHED)
-        }
-        val logs = listOf(
-            ReadingLogEntry(id = "first", title = "First read", linkedBookId = "b1"),
-            ReadingLogEntry(id = "repeat", title = "Repeat read", linkedBookId = "b1"),
-            ReadingLogEntry(id = "paper", title = "Paper read"),
-            ReadingLogEntry(id = "active", title = "Current read", linkedBookId = "b2", status = ReadingLogStatus.IN_PROGRESS),
-        )
-        StoreFixture.seed(root, books, readingLog = logs)
-        val resolved = DatabaseManager.withSwapLock(root) { db ->
-            AchievementsCatalog.resolveAndSync(db)
-        }
-        // Three completed log entries + b2 (its linked log is unfinished) + unlogged b3.
-        assertEquals(5L, resolved.single { it.id == AchievementsCatalog.ID_FIRST_BOOK }.currentValue)
-    }
-
-    @Test fun `achievement persistence failure propagates without claiming a successful unlock`() = runTest {
-        val books = listOf(Book(id = "finished", title = "Completed book", format = BookFormat.EPUB,
-            addedAtMillis = 0L, status = ReadingStatus.FINISHED))
-        StoreFixture.seed(root, books)
-        DatabaseManager.withSwapLock(root) { db ->
-            db.useWriterConnection { connection ->
-                connection.executeSQL("""
-                    CREATE TRIGGER block_achievement BEFORE INSERT ON achievement_progress
-                    BEGIN SELECT RAISE(ABORT, 'injected achievement write failure'); END
-                """.trimIndent())
-            }
-        }
-        val failure = runCatching {
-            ProfileSearchRepository(root).search("first", books, emptyList(), emptyList(), ReadingStats())
-        }.exceptionOrNull()
-        assertNotNull("A failed achievement commit must propagate", failure)
-        DatabaseManager.withSwapLock(root) { db ->
-            assertTrue(db.statsAndAchievementsDao().getAllAchievementProgress().isEmpty())
-            db.useWriterConnection { it.executeSQL("DROP TRIGGER block_achievement") }
-        }
-        // Prove causality without depending on Room's exception wrapping: the same operation
-        // must succeed and persist its unlock once the injected database fault is removed.
-        val recovered = ProfileSearchRepository(root).search("first", books, emptyList(), emptyList(), ReadingStats())
-        assertTrue(recovered.achievements.single { it.achievement.id == AchievementsCatalog.ID_FIRST_BOOK }.achievement.unlocked)
-        DatabaseManager.withSwapLock(root) { db ->
-            assertTrue(db.statsAndAchievementsDao().getAllAchievementProgress().single { it.achievementId == AchievementsCatalog.ID_FIRST_BOOK }.unlocked)
-        }
-    }
-
-    @Test fun `stale profile inputs after restore cannot unlock achievements in restored library`() = runTest {
-        val oldBooks = (0 until 25).map {
-            Book(id = "old$it", title = "Old $it", format = BookFormat.EPUB, addedAtMillis = 0L,
-                status = ReadingStatus.FINISHED, readingSeconds = 3_600L)
-        }
-        StoreFixture.seed(root, oldBooks)
-        val replacementRoot = File(root, "replacement")
-        try {
-            StoreFixture.seed(replacementRoot, emptyList())
-            val snapshot = File(root, "replacement.db")
-            DatabaseManager.vacuumInto(replacementRoot, snapshot)
-            DatabaseManager.replaceDatabaseFromStaged(root, snapshot)
-            // A queued ViewModel query still holds the old book/stats StateFlow values.
-            val results = ProfileSearchRepository(root).search("first", oldBooks, emptyList(), emptyList(),
-                ReadingStats(dailySeconds = mapOf("2026-10-29" to 36_000L)))
-            val first = results.achievements.single { it.achievement.id == AchievementsCatalog.ID_FIRST_BOOK }.achievement
-            assertFalse(first.unlocked)
-            assertEquals(0L, first.currentValue)
-            DatabaseManager.withSwapLock(root) { db -> assertTrue(db.statsAndAchievementsDao().getAllAchievementProgress().isEmpty()) }
-        } finally {
-            DatabaseManager.closeForFilesRoot(replacementRoot)
-        }
     }
 }

@@ -1,5 +1,8 @@
 package com.example.frogreader.ui.profile
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -9,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -25,6 +29,8 @@ internal class ReadingQueueSheetEntrance {
         private set
     var finished by mutableStateOf(false)
         private set
+    var alpha by mutableFloatStateOf(1f)
+        private set
     private var openingTarget: Int? = null
 
     fun followIme(frame: ReadingQueueImeFrame): Boolean {
@@ -39,14 +45,28 @@ internal class ReadingQueueSheetEntrance {
         }
         openingTarget = frame.target
         // Latch the first moving frame: restarts or focus changes must not hide the panel.
-        if (frame.bottom > frame.source) visible = true
+        if (frame.bottom > frame.source) {
+            alpha = 1f
+            visible = true
+        }
         if (frame.bottom >= frame.target) reveal()
         return finished
     }
 
     fun reveal() {
+        alpha = 1f
         visible = true
         finished = true
+    }
+
+    internal fun revealWithFade() {
+        alpha = 0f
+        visible = true
+        finished = true
+    }
+
+    internal fun updateAlpha(value: Float) {
+        alpha = value.coerceIn(0f, 1f)
     }
 }
 
@@ -62,13 +82,16 @@ internal fun BindReadingQueueSheetEntrance(
     val target = WindowInsets.imeAnimationTarget
     LaunchedEffect(entrance, closing) {
         // Stop listening once dismissal starts, so a late IME frame cannot reveal it again.
-        if (closing) return@LaunchedEffect
+        if (closing) {
+            if (entrance.visible && entrance.alpha < 1f) entrance.updateAlpha(1f)
+            return@LaunchedEffect
+        }
         val frames = snapshotFlow {
             ReadingQueueImeFrame(ime.getBottom(density), source.getBottom(density), target.getBottom(density))
         }
-        // Wait for the opening signal, not its completion. The timeout covers a hardware
-        // keyboard or rejected show request, so the form cannot remain invisible.
-        val start = withTimeoutOrNull(500) {
+        // Wait for the opening signal, not its completion. The short timeout covers a floating
+        // or hardware keyboard or rejected show request without staying invisible for half a second.
+        val start = withTimeoutOrNull(220) {
             frames.first { it.target > it.source || it.bottom > 0 }
         }
         if (start != null && start.target > start.source) {
@@ -78,8 +101,20 @@ internal fun BindReadingQueueSheetEntrance(
                     entrance.followIme(frame) || frame.target <= frame.source
                 }
             }
+            entrance.reveal()
+        } else if (start != null && start.bottom > 0) {
+            // Already-open docked IME: reveal at full opacity without a second animation.
+            entrance.reveal()
+        } else {
+            // Floating keyboard, hardware keyboard, or canceled show: fade in smoothly instead of popping in.
+            entrance.revealWithFade()
+            try {
+                animate(0f, 1f, animationSpec = tween(180, easing = FastOutSlowInEasing)) { value, _ ->
+                    entrance.updateAlpha(value)
+                }
+            } finally {
+                entrance.updateAlpha(1f)
+            }
         }
-        // Already-open, canceled, or missing IME: reveal without a second animation.
-        entrance.reveal()
     }
 }

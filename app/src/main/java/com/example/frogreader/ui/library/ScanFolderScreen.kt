@@ -26,23 +26,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +73,10 @@ import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.FolderScanner
+import com.example.frogreader.data.ImportShelfDestination
+import com.example.frogreader.data.model.Shelf
 import com.example.frogreader.ui.theme.LocalFrogColors
+import com.example.frogreader.ui.theme.floatingSurface
 
 /**
  * What was found in the folder the user picked, and which of it to add.
@@ -110,6 +121,11 @@ fun ScanFolderScreen(
     val visible = state.visibleRows
     val importing = state.importing
     val selected = state.selectedCount
+    val folderName = remember(treeUri) { FolderScanner.folderName(treeUri) }
+    val shelves by app.bookRepository.shelves.collectAsStateWithLifecycle()
+    val destination = state.shelfDestination
+    val available = destination !is ImportShelfDestination.Existing || shelves.any { it.id == destination.shelfId }
+    val canAdd = selected > 0 && importing == null && available && state.shelfNameValid
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -153,8 +169,7 @@ fun ScanFolderScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = FolderScanner.folderName(treeUri)
-                                ?: stringResource(R.string.scan_folder_fallback),
+                            text = folderName ?: stringResource(R.string.scan_folder_fallback),
                             fontSize = 19.sp,
                             lineHeight = 23.sp,
                             fontWeight = FontWeight.Bold,
@@ -343,6 +358,14 @@ fun ScanFolderScreen(
                                 .clip(RoundedCornerShape(2.dp)),
                         )
                         Spacer(Modifier.height(12.dp))
+                    } else {
+                        ScanShelfPicker(
+                            destination = destination,
+                            folderName = folderName.orEmpty(),
+                            shelves = shelves,
+                            onSelect = state::chooseShelf,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
                     }
                     MorphingButton(
                         onClick = {
@@ -357,8 +380,8 @@ fun ScanFolderScreen(
                                 if (failed == 0) onDismiss()
                             }
                         },
-                        enabled = selected > 0 && importing == null,
-                        color = if (selected > 0 && importing == null) scheme.primary else frog.chip,
+                        enabled = canAdd,
+                        color = if (canAdd) scheme.primary else frog.chip,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -373,7 +396,7 @@ fun ScanFolderScreen(
                             lineHeight = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp,
-                            color = if (selected > 0 && importing == null) {
+                            color = if (canAdd) {
                                 scheme.onPrimary
                             } else {
                                 frog.ink2
@@ -390,6 +413,86 @@ fun ScanFolderScreen(
             DuplicateBookDialog(
                 conflict = pending,
                 onChoice = { choice, applyToRest -> state.answerConflict(choice, applyToRest) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanShelfPicker(
+    destination: ImportShelfDestination?,
+    folderName: String,
+    shelves: List<Shelf>,
+    onSelect: (ImportShelfDestination?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val unnamedShelf = stringResource(R.string.shelf_unnamed)
+    val label = when (destination) {
+        null -> stringResource(R.string.scan_shelf_none)
+        is ImportShelfDestination.New -> stringResource(R.string.scan_shelf_create)
+        is ImportShelfDestination.Existing -> shelves.firstOrNull { it.id == destination.shelfId }
+            ?.name?.ifBlank { unnamedShelf } ?: stringResource(R.string.scan_shelf_unavailable)
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.scan_shelf_target, label),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = MaterialTheme.colorScheme.floatingSurface,
+                tonalElevation = 0.dp,
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.scan_shelf_none)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(null)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.scan_shelf_create)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(ImportShelfDestination.New((destination as? ImportShelfDestination.New)?.name ?: folderName))
+                    },
+                )
+                if (shelves.isNotEmpty()) HorizontalDivider()
+                shelves.forEach { shelf ->
+                    DropdownMenuItem(
+                        text = { Text(shelf.name.ifBlank { unnamedShelf }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        onClick = {
+                            expanded = false
+                            onSelect(ImportShelfDestination.Existing(shelf.id))
+                        },
+                    )
+                }
+            }
+        }
+        if (destination is ImportShelfDestination.New) {
+            OutlinedTextField(
+                value = destination.name,
+                onValueChange = { onSelect(ImportShelfDestination.New(it)) },
+                label = { Text(stringResource(R.string.scan_shelf_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (destination != null) {
+            Text(
+                text = stringResource(R.string.scan_shelf_duplicates),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
     }

@@ -182,7 +182,9 @@ class BookReanchorTest {
     fun `an identical file leaves every index exactly where it was`() = runTest {
         val same = fb2("Alpha paragraph.", "Beta paragraph.", name = "same.fb2")
         booksDir.mkdirs()
-        val stored = File(booksDir, "book.fb2").apply { writeBytes(same.readBytes()) }
+        val stored = File(booksDir, "book.fb2.zip").also {
+            com.example.frogreader.data.parser.BookParsers.compressPlainFb2ToZip(same, it)
+        }
 
         picked = same
         val hash = ContentHash.of(stored)

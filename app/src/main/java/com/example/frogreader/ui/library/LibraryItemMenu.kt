@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,11 +48,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
+import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.ui.reader.sheetMaxContentHeight
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -129,12 +134,15 @@ internal fun LibraryItemMenu(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    shelfSortMode: ShelfSortMode? = null,
+    onSortShelf: (ShelfSortMode) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
 
     // Opened on the frame AFTER the anchor appears, so the menu plays its
     // scale-in instead of being born already expanded.
     var expanded by remember { mutableStateOf(false) }
+    var choosingShelfSort by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { expanded = true }
 
     DropdownMenu(
@@ -145,6 +153,20 @@ internal fun LibraryItemMenu(
         tonalElevation = 0.dp,
         modifier = Modifier.width(216.dp),
     ) {
+        if (choosingShelfSort && shelfSortMode != null) {
+            for (mode in ShelfSortMode.entries) {
+                val selectedMode = mode == shelfSortMode
+                DropdownMenuItem(
+                    text = { Text(stringResource(mode.labelResource())) },
+                    onClick = { onSortShelf(mode) },
+                    trailingIcon = if (selectedMode) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                    } else null,
+                    modifier = Modifier.semantics { selected = selectedMode },
+                )
+            }
+            return@DropdownMenu
+        }
         FrogMenuItem(
             icon = Icons.Rounded.CheckCircle,
             label = stringResource(R.string.library_menu_select),
@@ -191,6 +213,13 @@ internal fun LibraryItemMenu(
             }
 
             is MenuTarget.ShelfTarget -> {
+                if (shelfSortMode != null) {
+                    FrogMenuItem(
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        label = stringResource(R.string.shelf_sort_books),
+                        onClick = { choosingShelfSort = true },
+                    )
+                }
                 FrogMenuItem(
                     icon = Icons.Rounded.LibraryAdd,
                     label = stringResource(R.string.shelf_add_books),
@@ -218,6 +247,13 @@ internal fun LibraryItemMenu(
             onClick = onDelete,
         )
     }
+}
+
+private fun ShelfSortMode.labelResource(): Int = when (this) {
+    ShelfSortMode.LAST_READ -> R.string.shelf_sort_last_read
+    ShelfSortMode.TITLE -> R.string.shelf_sort_title
+    ShelfSortMode.AUTHOR -> R.string.shelf_sort_author
+    ShelfSortMode.DATE_ADDED -> R.string.shelf_sort_date_added
 }
 
 /** One row of a Frog dropdown: uppercase, wide-tracked, 20dp leading icon. */

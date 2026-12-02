@@ -188,6 +188,30 @@ class ReadingLogPersistenceTest {
         assertEquals("Historical", BookRepository().readingLog.value.first().review)
     }
 
+    @Test fun `rating and review edits preserve each other across current and past readings`() = runTest {
+        StoreFixture.seed(directory, listOf(book()))
+        val repo = BookRepository()
+        repo.markStarted("log-book")
+        repo.markFinished("log-book")
+        val first = repo.readingLog.value.single()
+        repo.setReadingLogRating(first.id, 9)
+        repo.setReadingLogReview(first.id, "  First review  ")
+        assertEquals(9, repo.bookById("log-book")!!.effectiveRatingHalfStars)
+        assertEquals("First review", repo.bookById("log-book")!!.review)
+
+        val currentId = requireNotNull(repo.beginReadingAgain("log-book", true))
+        repo.setReadingLogRating(currentId, 7)
+        repo.setReadingLogReview(currentId, "Current review")
+        repo.setReadingLogRating(first.id, null)
+        val reopened = BookRepository()
+        val updatedFirst = reopened.readingLog.value.first { it.id == first.id }
+        assertNull(updatedFirst.ratingHalfStars)
+        assertEquals("First review", updatedFirst.review)
+        assertEquals(first.finishedAtMillis, updatedFirst.finishedAtMillis)
+        assertEquals(7, reopened.bookById("log-book")!!.effectiveRatingHalfStars)
+        assertEquals("Current review", reopened.bookById("log-book")!!.review)
+    }
+
     @Test fun `changing completed status to abandoned survives subsequent reader mutations`() = runTest {
         StoreFixture.seed(directory, listOf(book()))
         val repo = BookRepository()

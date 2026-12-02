@@ -6,6 +6,12 @@ import androidx.sqlite.execSQL
 import com.example.frogreader.data.search.SearchTextNormalizer
 
 object DatabaseMigrations {
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE shelves ADD COLUMN sort_mode TEXT NOT NULL DEFAULT 'LAST_READ'")
+        }
+    }
+
     // FTS text is derived data, but persisted normalization rules still need a versioned
     // rebuild. Any later normalizer change must add a migration and retain earlier paths.
     /**

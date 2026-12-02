@@ -451,4 +451,34 @@ class BookInfoAndMetadataTest {
         assertEquals("Changed elsewhere", refreshed.review)
         assertFalse(refreshed.dirty)
     }
+
+    @Test
+    fun `saveBookRating updates rating immediately without losing existing review`() = kotlinx.coroutines.runBlocking {
+        val repository = repository()
+        val book = addBook(repository)
+        repository.saveBookReview(book.id, 6, "Keep my review text")
+        val model = BookInfoViewModel(mockApp(repository), book.id)
+        withTimeout(5000) { model.state.first { !it.loading && !it.fileLoading } }
+
+        model.saveBookRating(9)
+        withTimeout(5000) { model.state.first { it.book?.effectiveRatingHalfStars == 9 && !it.reviewSaving } }
+
+        val updated = repository.bookById(book.id)!!
+        assertEquals(9, updated.effectiveRatingHalfStars)
+        assertEquals("Keep my review text", updated.review)
+    }
+
+    @Test
+    fun `formatSeriesBadge and formatLanguageDisplay format metadata cleanly`() {
+        assertEquals("Dune · #1", formatSeriesBadge("Dune", 1f))
+        assertEquals("Dune · #1.5", formatSeriesBadge("Dune", 1.5f))
+        assertEquals("Dune", formatSeriesBadge("Dune", null))
+        assertNull(formatSeriesBadge("   ", 1f))
+        assertTrue(formatLanguageDisplay("en").contains("(en)"))
+        assertTrue(formatLanguageDisplay("ua").contains("(uk)"))
+        assertFalse(formatLanguageDisplay("en", includeCode = false).contains("(en)"))
+        assertEquals("Fantasy", formatGenreDisplay("sf_fantasy"))
+        assertEquals("Classics", formatGenreDisplay("prose_classic"))
+        assertEquals("Custom Genre", formatGenreDisplay("Custom Genre"))
+    }
 }

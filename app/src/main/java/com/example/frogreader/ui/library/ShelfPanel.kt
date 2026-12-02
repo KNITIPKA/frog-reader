@@ -3,8 +3,8 @@ package com.example.frogreader.ui.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -42,11 +42,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +56,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +86,7 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.ui.theme.LocalFrogColors
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.core.animateFloatAsState
@@ -137,6 +144,7 @@ private const val NameMinSp = 16f
 internal fun ShelfPanel(
     entry: LibraryEntry.ShelfEntry,
     expanded: Boolean,
+    startExpanded: Boolean = false,
     coverOf: (Book) -> java.io.File?,
     tileBounds: LibraryTileBounds,
     selection: LibrarySelection,
@@ -181,12 +189,21 @@ internal fun ShelfPanel(
     // The folder unfolding out of its own tile and folding back into it. The
     // open uses the expressive spatial spring; the close is deliberately
     // non-bouncy, because an overshoot on the way out reads as a mistake.
+    // Preserve expanded state across rotation so the panel starts at 1f instead
+    // of replaying its open spring.
     val openSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val expansion = remember { Animatable(0f) }
+    var restoredExpanded by rememberSaveable(entry.shelf.id) { mutableStateOf(startExpanded) }
+    val expansion = remember(entry.shelf.id) {
+        Animatable(if (restoredExpanded || startExpanded) 1f else 0f)
+    }
     LaunchedEffect(expanded) {
         if (expanded) {
-            expansion.animateTo(1f, openSpec)
+            if (expansion.value < 1f) {
+                expansion.animateTo(1f, openSpec)
+            }
+            restoredExpanded = true
         } else {
+            restoredExpanded = false
             expansion.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
@@ -385,11 +402,12 @@ private fun ShelfHeader(
         // One number drives the whole swap: the name fades out as the field
         // unfurls from the button that opened it. On the expressive spatial
         // spring, so it lands with the same weight as the folder itself.
-        val reveal by animateFloatAsState(
+        val revealState = animateFloatAsState(
             targetValue = if (searching) 1f else 0f,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
             label = "shelfSearchReveal",
         )
+        val showSearchField by remember { derivedStateOf { revealState.value > 0.001f } }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -403,7 +421,7 @@ private fun ShelfHeader(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Column(modifier = Modifier.graphicsLayer { alpha = 1f - reveal }) {
+                Column(modifier = Modifier.graphicsLayer { alpha = (1f - revealState.value).coerceIn(0f, 1f) }) {
                     ShelfNameField(
                         name = name,
                         onNameChange = onNameChange,
@@ -424,17 +442,28 @@ private fun ShelfHeader(
                 }
                 // Kept alive until it has finished folding away, or closing
                 // the search would be a disappearance rather than a movement.
-                if (reveal > 0.001f) {
+                if (searching || showSearchField) {
                     FrogSearchField(
                         query = searchQuery.orEmpty(),
                         onQueryChange = onSearchQuery,
                         hint = stringResource(R.string.shelf_search_hint),
                         modifier = Modifier
                             // Grows out of the right-hand end, where the button
-                            // that opened it is.
-                            .fillMaxWidth(lerp(SearchFurledFraction, 1f, reveal))
+                            // that opened it is, without recomposing ShelfHeader per frame.
                             .align(Alignment.CenterEnd)
-                            .graphicsLayer { alpha = reveal },
+                            .layout { measurable, constraints ->
+                                val fraction = lerp(SearchFurledFraction, 1f, revealState.value)
+                                    .coerceIn(0f, 1f)
+                                val width = (constraints.maxWidth * fraction).roundToInt()
+                                    .coerceIn(constraints.minWidth, constraints.maxWidth)
+                                val placeable = measurable.measure(
+                                    constraints.copy(minWidth = width, maxWidth = width),
+                                )
+                                layout(placeable.width, placeable.height) {
+                                    placeable.placeRelative(0, 0)
+                                }
+                            }
+                            .graphicsLayer { alpha = revealState.value.coerceIn(0f, 1f) },
                     )
                 }
             }
@@ -450,7 +479,7 @@ private fun ShelfHeader(
                     icon = Icons.Rounded.Search,
                     contentDescription = stringResource(R.string.shelf_search_open),
                     onClick = onOpenSearch,
-                    modifier = Modifier.graphicsLayer { alpha = 1f - reveal },
+                    modifier = Modifier.graphicsLayer { alpha = (1f - revealState.value).coerceIn(0f, 1f) },
                 )
                 // Reports its own rect so the folder's menu hangs off the "..."
                 // button rather than off the folder tile hidden behind the card.
@@ -748,20 +777,21 @@ private fun ShelfPages(
                 // it. Letting it collapse was the rest of the sinking card: a
                 // search that narrowed to one page dropped the dots out of the
                 // layout, and the centred card slid down by half of that.
-                val dots by animateFloatAsState(
+                val dotsState = animateFloatAsState(
                     targetValue = if (pageCount > 1) 1f else 0f,
                     label = "shelfPageDots",
                 )
+                val showDots by remember { derivedStateOf { dotsState.value > 0.001f } }
                 Box(
                     modifier = Modifier
                         .height(DotsHeight)
                         .align(Alignment.CenterHorizontally),
                 ) {
-                    if (dots > 0.001f) {
+                    if (pageCount > 1 || showDots) {
                         PageDots(
                             count = pageCount,
                             current = pagerState.currentPage,
-                            modifier = Modifier.graphicsLayer { alpha = dots },
+                            modifier = Modifier.graphicsLayer { alpha = dotsState.value.coerceIn(0f, 1f) },
                         )
                     }
                 }
@@ -775,27 +805,44 @@ private val DotsHeight = 10.dp
 
 @Composable
 private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
+    if (count <= 0) return
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier.height(DotsHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val activeColor = scheme.primary
+    val inactiveColor = scheme.onSurfaceVariant.copy(alpha = 0.3f)
+    val dotProgress = List(count) { index ->
+        animateFloatAsState(
+            targetValue = if (index == current) 1f else 0f,
+            label = "shelfPageDot",
+        )
+    }
+    val totalWidth = 18.dp + 12.dp * (count - 1)
+    Canvas(
+        modifier = modifier
+            .width(totalWidth)
+            .height(DotsHeight),
     ) {
-        repeat(count) { index ->
-            val active = index == current
-            val width by animateDpAsState(
-                targetValue = if (active) 18.dp else 6.dp,
-                label = "shelfPageDot",
+        val dotHeight = 6.dp.toPx()
+        val minWidth = dotHeight
+        val maxWidth = 18.dp.toPx()
+        val gap = 6.dp.toPx()
+        val radius = CornerRadius(dotHeight / 2f, dotHeight / 2f)
+        val top = (size.height - dotHeight) / 2f
+        var sumWidth = gap * (count - 1)
+        for (i in 0 until count) {
+            val p = dotProgress[i].value.coerceIn(0f, 1f)
+            sumWidth += lerp(minWidth, maxWidth, p)
+        }
+        var x = (size.width - sumWidth) / 2f
+        for (i in 0 until count) {
+            val p = dotProgress[i].value.coerceIn(0f, 1f)
+            val w = lerp(minWidth, maxWidth, p)
+            drawRoundRect(
+                color = androidx.compose.ui.graphics.lerp(inactiveColor, activeColor, p),
+                topLeft = Offset(x, top),
+                size = Size(w, dotHeight),
+                cornerRadius = radius,
             )
-            Box(
-                modifier = Modifier
-                    .width(width)
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (active) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.3f),
-                    ),
-            )
+            x += w + gap
         }
     }
 }

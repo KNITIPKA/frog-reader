@@ -199,12 +199,12 @@ class DatabaseIntegrityTest {
         val root = newRoot()
         DatabaseManager.getDatabase(root).bookDao().saveBookEntity(book("preserved"))
         DatabaseManager.closeForFilesRoot(root)
-        inspect(root) { it.execSQL("PRAGMA user_version = 3") }
+        inspect(root) { it.execSQL("PRAGMA user_version = 999") }
         val failure = runCatching { DatabaseManager.getDatabase(root).bookDao().getAllBooks() }.exceptionOrNull()
         assertNotNull("Opening an unknown version must fail instead of deleting data", failure)
         DatabaseManager.closeForFilesRoot(root)
         inspect(root) {
-            assertEquals(3L, it.longValue("PRAGMA user_version"))
+            assertEquals(999L, it.longValue("PRAGMA user_version"))
             assertEquals(1L, it.longValue("SELECT count(*) FROM books WHERE id = 'preserved'"))
             assertEquals(1L, it.longValue("SELECT count(*) FROM books_fts WHERE books_fts MATCH 'preserved'"))
         }
@@ -232,7 +232,7 @@ class DatabaseIntegrityTest {
         val db = DatabaseManager.getDatabase(root)
         db.bookDao().saveBookEntity(book("schema-fixture"))
         assertEquals("Title schema-fixture", db.bookDao().getBookById("schema-fixture")?.title)
-        assertEquals(2L, inspect(root) { it.longValue("PRAGMA user_version") })
+        assertEquals(3L, inspect(root) { it.longValue("PRAGMA user_version") })
     }
 
     @Test
@@ -253,6 +253,7 @@ class DatabaseIntegrityTest {
         inspect(root) { connection ->
             // v1 and v2 share table layouts. Reproduce v1's derived decomposed-Unicode text,
             // while leaving the exact source data and every stable integer key untouched.
+            connection.execSQL("ALTER TABLE shelves DROP COLUMN sort_mode")
             for (table in DatabaseSearchTables.all) {
                 connection.execSQL("UPDATE ${table.fts} SET ${table.columns.first()} = 'іжа и мріі'")
             }
@@ -268,12 +269,31 @@ class DatabaseIntegrityTest {
         assertEquals(0.6f, db.bookDao().getProgressByBookId("preserved")?.fraction)
         assertEquals(123L, db.statsAndAchievementsDao().getDailyStat("2026-10-29")?.seconds)
         inspect(root) { connection ->
-            assertEquals(2L, connection.longValue("PRAGMA user_version"))
+            assertEquals(3L, connection.longValue("PRAGMA user_version"))
             DatabaseIntegrityChecks.validateSearchIndexes(connection)
             for (table in DatabaseSearchTables.all) {
                 assertEquals(table.fts, 1L, connection.longValue("SELECT count(*) FROM ${table.fts} WHERE ${table.fts} MATCH 'їжа'"))
             }
         }
+    }
+
+    @Test
+    fun `shelf sort migration retains membership and defaults to last read`() = runBlocking {
+        val root = newRoot()
+        val old = DatabaseManager.getDatabase(root)
+        old.shelfDao().saveShelf(ShelfEntity(id = "shelf", name = "Series", createdAtMillis = 5L))
+        old.bookDao().saveBookEntity(book("second", "shelf").copy(shelfPosition = 1))
+        old.bookDao().saveBookEntity(book("first", "shelf"))
+        DatabaseManager.closeForFilesRoot(root)
+        inspect(root) { connection ->
+            connection.execSQL("ALTER TABLE shelves DROP COLUMN sort_mode")
+            connection.execSQL("PRAGMA user_version = 2")
+        }
+
+        val migrated = DatabaseManager.getDatabase(root)
+        assertEquals("LAST_READ", migrated.shelfDao().getShelfById("shelf")?.sortMode)
+        assertEquals("shelf", migrated.bookDao().getBookById("second")?.shelfId)
+        assertEquals(1, migrated.bookDao().getBookById("second")?.shelfPosition)
     }
 
     @Test

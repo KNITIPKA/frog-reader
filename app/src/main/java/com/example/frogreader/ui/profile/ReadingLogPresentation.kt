@@ -4,7 +4,6 @@ import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingStatus
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -24,6 +23,16 @@ internal fun readingLogProgressPercent(entry: ReadingLogEntry, activeProgressFra
     val fraction = if (entry.status == ReadingLogStatus.IN_PROGRESS) activeProgressFraction ?: entry.progressFraction
         else entry.progressFraction
     return fraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)?.let { (it * 100).roundToInt() }
+}
+
+internal enum class ReadingLogRatingVerdict { MASTERPIECE, RECOMMENDED, GOOD_READ, MIXED, NOT_FOR_ME }
+
+internal fun readingLogRatingVerdict(ratingHalfStars: Int): ReadingLogRatingVerdict = when {
+    ratingHalfStars >= 10 -> ReadingLogRatingVerdict.MASTERPIECE
+    ratingHalfStars >= 8 -> ReadingLogRatingVerdict.RECOMMENDED
+    ratingHalfStars >= 6 -> ReadingLogRatingVerdict.GOOD_READ
+    ratingHalfStars >= 4 -> ReadingLogRatingVerdict.MIXED
+    else -> ReadingLogRatingVerdict.NOT_FOR_ME
 }
 
 internal enum class ReadingLogFilter(val status: ReadingLogStatus?) {
@@ -52,7 +61,7 @@ internal fun compactReadingLogPeriod(entry: ReadingLogEntry, locale: Locale = re
     if (end == null || start == end) return summary.start
     if (start.day != null && end.day != null && start.year == end.year) {
         val first = if (start.month == end.month) start.day.toString()
-            else start.toLocalDate().format(DateTimeFormatter.ofPattern("d LLL", locale))
+            else start.toLocalDate().format(readingLogDateFormatter("d LLL", locale))
         return "$first–${summary.end}"
     }
     return "${summary.start} – ${summary.end}"

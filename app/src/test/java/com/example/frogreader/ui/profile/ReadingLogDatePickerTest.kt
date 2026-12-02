@@ -175,4 +175,28 @@ class ReadingLogDatePickerTest {
         assertNull(exactMillisForCalendarPeriod(original, 2026, 2))
         assertNull(exactMillisForCalendarPeriod(null, 2026, 10))
     }
+
+    @Test fun `month precision blocks future months in the current year and validates save state`() {
+        val today = LocalDate.of(2026, 11, 27)
+        assertTrue(readingLogMonthSelectable(ReadingLogDate(2026, 11), today))
+        assertTrue(readingLogMonthSelectable(ReadingLogDate(2026, 1), today))
+        assertTrue(readingLogMonthSelectable(ReadingLogDate(2025, 12), today))
+        assertFalse(readingLogMonthSelectable(ReadingLogDate(2026, 12), today))
+        assertFalse(readingLogMonthSelectable(ReadingLogDate(2027, 1), today))
+
+        assertTrue(readingLogDatePickerCanSave(ReadingDatePrecision.MONTH, ReadingLogDate(2026, 11), today))
+        assertFalse(readingLogDatePickerCanSave(ReadingDatePrecision.MONTH, ReadingLogDate(2026, 12), today))
+        assertTrue(readingLogDatePickerCanSave(ReadingDatePrecision.YEAR, ReadingLogDate(2026), today))
+        assertFalse(readingLogDatePickerCanSave(ReadingDatePrecision.YEAR, ReadingLogDate(2027), today))
+        assertTrue(readingLogDatePickerCanSave(ReadingDatePrecision.UNKNOWN, null, today))
+        assertFalse(readingLogDatePickerCanSave(ReadingDatePrecision.EXACT, null, today))
+    }
+
+    @Test fun `calendar month rows cover all twelve months in chronological order`() {
+        assertEquals(
+            listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9), listOf(10, 11, 12)),
+            readingLogCalendarMonths,
+        )
+        assertEquals((1..12).toSet(), readingLogCalendarMonths.flatten().toSet())
+    }
 }

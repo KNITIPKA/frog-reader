@@ -6,6 +6,13 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +79,12 @@ fun QuotesAndBookmarksScreen(
 ) {
     val model: QuotesAndBookmarksViewModel = viewModel(factory = QuotesAndBookmarksViewModel.Factory)
     val books by model.books.collectAsStateWithLifecycle()
+    val collectionState by model.collectionState.collectAsStateWithLifecycle()
+    val annotationsState by model.annotationsState.collectAsStateWithLifecycle()
+    val selectedBookId by model.selectedBookId.collectAsStateWithLifecycle()
+    val libraryQuery by model.libraryQuery.collectAsStateWithLifecycle()
+    val bookQuery by model.bookQuery.collectAsStateWithLifecycle()
+    val newestFirst by model.newestFirst.collectAsStateWithLifecycle()
     val editor by model.editor.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -98,8 +111,35 @@ fun QuotesAndBookmarksScreen(
         onEdit = model::edit, onThoughtChange = model::changeThought,
         onSaveThought = model::saveThought, onDiscardThought = model::discardThought,
         onDeleteQuote = model::deleteQuote, onDeleteBookmark = model::deleteBookmark,
+        uiBindings = QuotesAndBookmarksUiBindings(
+            collection = collectionState.books,
+            collectionReady = collectionState.ready,
+            selectedBookId = selectedBookId,
+            annotations = if (selectedBookId == null) null else annotationsState.annotations?.takeIf { it.book.id == selectedBookId },
+            libraryQuery = libraryQuery,
+            bookQuery = bookQuery,
+            newestFirst = newestFirst,
+            onSelectBook = model::selectBook,
+            onLibraryQueryChange = model::setLibraryQuery,
+            onBookQueryChange = model::setBookQuery,
+            onToggleNewestFirst = model::toggleNewestFirst,
+        ),
     )
 }
+
+internal data class QuotesAndBookmarksUiBindings(
+    val collection: List<Book>,
+    val collectionReady: Boolean,
+    val selectedBookId: String?,
+    val annotations: BookQuotesAndBookmarks?,
+    val libraryQuery: String,
+    val bookQuery: String,
+    val newestFirst: Boolean,
+    val onSelectBook: (String?) -> Unit,
+    val onLibraryQueryChange: (String) -> Unit,
+    val onBookQueryChange: (String) -> Unit,
+    val onToggleNewestFirst: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,30 +160,57 @@ internal fun QuotesAndBookmarksContent(
     onDiscardThought: () -> Unit = {},
     onDeleteQuote: (Book, Quote) -> Unit = { _, _ -> },
     onDeleteBookmark: (Book, Bookmark) -> Unit = { _, _ -> },
+    uiBindings: QuotesAndBookmarksUiBindings? = null,
 ) {
-    var selectedBookId by rememberSaveable { mutableStateOf(initialBookId) }
-    var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var localSelectedBookId by rememberSaveable { mutableStateOf(initialBookId) }
+    var localLibraryQuery by rememberSaveable { mutableStateOf("") }
     var librarySearchVisible by rememberSaveable { mutableStateOf(false) }
-    var bookQuery by rememberSaveable(selectedBookId) { mutableStateOf("") }
+    val selectedBookId = uiBindings?.selectedBookId ?: localSelectedBookId
+    var localBookQuery by rememberSaveable(selectedBookId) { mutableStateOf("") }
     var bookSearchVisible by rememberSaveable(selectedBookId) { mutableStateOf(false) }
-    var newestFirst by rememberSaveable { mutableStateOf(false) }
+    var localNewestFirst by rememberSaveable { mutableStateOf(false) }
     var leaveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var headerOffsetPx by rememberSaveable(selectedBookId) { mutableFloatStateOf(0f) }
     var headerHeightPx by remember(selectedBookId) { mutableIntStateOf(0) }
-    val selectedBook = books.firstOrNull { it.id == selectedBookId }
-    val query = if (selectedBook == null) libraryQuery else bookQuery
-    val searchVisible = if (selectedBook == null) librarySearchVisible else bookSearchVisible
+    val libraryQuery = uiBindings?.libraryQuery ?: localLibraryQuery
+    val bookQuery = uiBindings?.bookQuery ?: localBookQuery
+    val newestFirst = uiBindings?.newestFirst ?: localNewestFirst
+    val selectedBook = remember(books, selectedBookId) { books.firstOrNull { it.id == selectedBookId } }
+    val query = if (selectedBookId == null) libraryQuery else bookQuery
+    val searchVisible = if (selectedBookId == null) librarySearchVisible else bookSearchVisible
     val colors = MaterialTheme.colorScheme
-    val collection = remember(books, libraryQuery) { booksWithQuotesAndBookmarks(books, libraryQuery) }
+    val collectionReady = uiBindings?.collectionReady ?: true
+    val collection = uiBindings?.collection ?: remember(books, libraryQuery) { booksWithQuotesAndBookmarks(books, libraryQuery) }
+    val displayedAnnotations = uiBindings?.annotations ?: remember(selectedBook, bookQuery, newestFirst) {
+        selectedBook?.let { bookQuotesAndBookmarks(listOf(it), it.id, bookQuery, newestFirst) }
+    }
     val bookListState = rememberLazyListState()
-    val headerCollapsed = selectedBook != null && headerHeightPx > 0 && -headerOffsetPx > headerHeightPx * 0.65f
+    val headerCollapsed by remember(selectedBookId) {
+        derivedStateOf {
+            selectedBookId != null && headerHeightPx > 0 && -headerOffsetPx > headerHeightPx * 0.65f
+        }
+    }
 
+    fun selectBook(id: String?) {
+        if (uiBindings != null) uiBindings.onSelectBook(id)
+        else localSelectedBookId = id
+    }
     fun changeQuery(value: String) {
-        if (selectedBook == null) libraryQuery = value else bookQuery = value
+        if (selectedBookId == null) {
+            if (uiBindings != null) uiBindings.onLibraryQueryChange(value) else localLibraryQuery = value
+        } else {
+            if (uiBindings != null) uiBindings.onBookQueryChange(value) else localBookQuery = value
+        }
     }
     fun toggleSearch() {
-        if (selectedBook == null) { librarySearchVisible = !librarySearchVisible; libraryQuery = "" }
-        else { bookSearchVisible = !bookSearchVisible; bookQuery = ""; headerOffsetPx = 0f }
+        if (selectedBookId == null) {
+            librarySearchVisible = !librarySearchVisible
+            if (uiBindings != null) uiBindings.onLibraryQueryChange("") else localLibraryQuery = ""
+        } else {
+            bookSearchVisible = !bookSearchVisible
+            if (uiBindings != null) uiBindings.onBookQueryChange("") else localBookQuery = ""
+            headerOffsetPx = 0f
+        }
     }
 
     fun leaveEditor(action: () -> Unit) {
@@ -153,7 +220,7 @@ internal fun QuotesAndBookmarksContent(
     }
     val goBack: () -> Unit = {
         leaveEditor {
-            if (selectedBookId != null) selectedBookId = null
+            if (selectedBookId != null) selectBook(null)
             else if (searchVisible) toggleSearch()
             else onBack()
         }
@@ -194,7 +261,7 @@ internal fun QuotesAndBookmarksContent(
                 OutlinedTextField(
                     value = query, onValueChange = { changeQuery(it) }, singleLine = true,
                     enabled = editor == null,
-                    placeholder = { Text(stringResource(if (selectedBook == null) R.string.quotes_bookmarks_search_hint else R.string.quotes_bookmarks_search_book_hint)) },
+                    placeholder = { Text(stringResource(if (selectedBookId == null) R.string.quotes_bookmarks_search_hint else R.string.quotes_bookmarks_search_book_hint)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = if (query.isNotEmpty()) {{
                         IconButton(onClick = { changeQuery("") }, enabled = editor == null) {
@@ -206,29 +273,51 @@ internal fun QuotesAndBookmarksContent(
                 )
             }
             AnimatedContent(
-                targetState = selectedBook, contentKey = { it?.id }, label = "saved book",
+                targetState = displayedAnnotations,
+                contentKey = { it?.book?.id },
+                transitionSpec = {
+                    val forward = initialState == null && targetState != null
+                    val backward = initialState != null && targetState == null
+                    when {
+                        forward -> (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } +
+                            fadeIn(tween(240, easing = FastOutSlowInEasing)))
+                            .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 8 } +
+                                fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                        backward -> (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } +
+                            fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                            .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } +
+                                fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                        else -> fadeIn(tween(200, easing = FastOutSlowInEasing))
+                            .togetherWith(fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                    }
+                },
+                label = "saved book",
                 modifier = Modifier.fillMaxWidth().weight(1f),
-            ) { book ->
-                if (book == null) {
-                    LazyColumn(
-                        state = bookListState, modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (collection.isNotEmpty()) item("heading") {
-                            CollectionLabel(stringResource(R.string.quotes_bookmarks_books_label))
+            ) { annotations ->
+                if (annotations == null) {
+                    if (!collectionReady) {
+                        Box(Modifier.fillMaxSize()) {
+                            CircularProgressIndicator(Modifier.align(Alignment.Center))
                         }
-                        if (collection.isEmpty()) item("empty") {
-                            EmptyQuotesAndBookmarks(libraryQuery, R.string.quotes_bookmarks_empty_collection, R.string.quotes_bookmarks_empty_collection_hint)
-                        }
-                        items(collection, key = { it.id }) { savedBook ->
-                            SavedBookCard(savedBook, coverOf) { selectedBookId = savedBook.id }
+                    } else {
+                        LazyColumn(
+                            state = bookListState, modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (collection.isNotEmpty()) item("heading", contentType = "heading") {
+                                CollectionLabel(stringResource(R.string.quotes_bookmarks_books_label))
+                            }
+                            if (collection.isEmpty()) item("empty", contentType = "empty") {
+                                EmptyQuotesAndBookmarks(libraryQuery, R.string.quotes_bookmarks_empty_collection, R.string.quotes_bookmarks_empty_collection_hint)
+                            }
+                            items(collection, key = { it.id }, contentType = { "saved_book" }) { savedBook ->
+                                SavedBookCard(savedBook, coverOf) { selectBook(savedBook.id) }
+                            }
                         }
                     }
-                } else key(book.id) {
-                    val annotations = remember(book, bookQuery, newestFirst) {
-                        requireNotNull(bookQuotesAndBookmarks(listOf(book), book.id, bookQuery, newestFirst))
-                    }
+                } else key(annotations.book.id) {
+                    val book = annotations.book
                     val pager = rememberPagerState(initialPage = initialTab ?: if (book.quotes.isEmpty()) 1 else 0) { 2 }
                     val scope = rememberCoroutineScope()
                     val nestedScrollConnection = remember(book.id) {
@@ -282,15 +371,20 @@ internal fun QuotesAndBookmarksContent(
                                 contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (book.fileName == null) item("missing") {
+                                if (book.fileName == null) item("missing", contentType = "missing_hint") {
                                     MissingBookHint { leaveEditor { onBookInfo(book.id) } }
                                 }
                                 if (page == 0) {
-                                    if (annotations.quotes.isNotEmpty()) item("sort") {
+                                    if (annotations.quotes.isNotEmpty()) item("sort", contentType = "sort_toggle") {
                                         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                                 TextButton(
-                                                    onClick = { leaveEditor { newestFirst = !newestFirst } },
+                                                    onClick = {
+                                                        leaveEditor {
+                                                            if (uiBindings != null) uiBindings.onToggleNewestFirst()
+                                                            else localNewestFirst = !localNewestFirst
+                                                        }
+                                                    },
                                                     modifier = Modifier.heightIn(min = 30.dp),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                     colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
@@ -305,10 +399,10 @@ internal fun QuotesAndBookmarksContent(
                                             }
                                         }
                                     }
-                                    if (annotations.quotes.isEmpty()) item("empty") {
+                                    if (annotations.quotes.isEmpty()) item("empty", contentType = "empty") {
                                         EmptyQuotesAndBookmarks(bookQuery, R.string.quotes_bookmarks_empty_book_quotes, R.string.quotes_bookmarks_empty_quotes_hint)
                                     }
-                                    items(annotations.quotes, key = { "quote:${it.id}" }) { quote ->
+                                    items(annotations.quotes, key = { "quote:${it.id}" }, contentType = { "quote" }) { quote ->
                                         QuoteCard(
                                             book, quote, editor?.takeIf { it.bookId == book.id && it.quoteId == quote.id },
                                             busy = busy || editor?.saving == true,
@@ -320,13 +414,13 @@ internal fun QuotesAndBookmarksContent(
                                         )
                                     }
                                 } else {
-                                    if (annotations.bookmarks.isNotEmpty()) item("heading") {
+                                    if (annotations.bookmarks.isNotEmpty()) item("heading", contentType = "heading") {
                                         CollectionLabel(stringResource(R.string.quotes_bookmarks_newest_first))
                                     }
-                                    if (annotations.bookmarks.isEmpty()) item("empty") {
+                                    if (annotations.bookmarks.isEmpty()) item("empty", contentType = "empty") {
                                         EmptyQuotesAndBookmarks(bookQuery, R.string.quotes_bookmarks_empty_book_bookmarks, R.string.quotes_bookmarks_empty_bookmarks_hint)
                                     }
-                                    items(annotations.bookmarks, key = { "bookmark:${it.bookmark.id}" }) { entry ->
+                                    items(annotations.bookmarks, key = { "bookmark:${it.bookmark.id}" }, contentType = { "bookmark" }) { entry ->
                                         BookmarkCard(
                                             entry, busy,
                                             onOpen = { onOpenQuoteOrBookmark(book.id, null, entry.bookmark.id) },
@@ -398,7 +492,7 @@ private fun CollectionLabel(text: String) {
 
 @Composable
 private fun AnnotationBookCover(book: Book, coverOf: (Book) -> File?, width: Dp = 42.dp, height: Dp = 60.dp) {
-    val file = remember(book.coverFileName) { coverOf(book) }
+    val file = remember(book.id, book.coverFileName) { coverOf(book) }
     Box(Modifier.size(width, height).clip(RoundedCornerShape(6.dp))) {
         BookCover(book, file, titleSize = 7.sp, padding = 5.dp)
     }
@@ -460,7 +554,7 @@ private fun QuoteCard(
     var showMenu by remember { mutableStateOf(false) }
     var shareFailed by remember { mutableStateOf(false) }
     val canToggleExpand = hasOverflow || expanded
-    val location = quoteDocumentLocation(book, quote)
+    val location = remember(book, quote) { quoteDocumentLocation(book, quote) }
     val attributedText = remember(quote.text, book.title, book.author) {
         formatQuoteForCopy(quote.text, book.title, book.author)
     }
@@ -640,7 +734,8 @@ private fun BookmarkCard(
     val (book, bookmark) = entry
     val colors = MaterialTheme.colorScheme
     var showMenu by remember { mutableStateOf(false) }
-    val location = bookmarkDocumentLocation(book, bookmark)
+    val location = remember(book, bookmark) { bookmarkDocumentLocation(book, bookmark) }
+    val excerpt = remember(bookmark.preview) { bookmarkExcerpt(bookmark.preview) }
     val canOpen = book.fileName != null && location != null
     Card(onClick = { if (canOpen) onOpen() else onBookInfo() }, shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)) {
@@ -666,7 +761,7 @@ private fun BookmarkCard(
                     }
                 }
             }
-            if (bookmark.preview.isNotBlank()) Text(bookmarkExcerpt(bookmark.preview), style = MaterialTheme.typography.bodyMedium,
+            if (bookmark.preview.isNotBlank()) Text(excerpt, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
             if (!canOpen) Text(stringResource(if (book.fileName == null) R.string.quotes_bookmarks_missing_book else R.string.quotes_bookmarks_unlinked_bookmark),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

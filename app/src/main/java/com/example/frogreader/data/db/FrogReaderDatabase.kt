@@ -21,7 +21,7 @@ import androidx.room3.RoomDatabase
         ReadingQueueFtsEntity::class,
         ReadingLogFtsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class FrogReaderDatabase : RoomDatabase() {

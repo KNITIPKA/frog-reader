@@ -26,6 +26,8 @@ data class ShelfEntity(
     val sortKey: Long = 0L,
     @ColumnInfo(name = "updated_at_millis")
     val updatedAtMillis: Long = 0L,
+    @ColumnInfo(name = "sort_mode", defaultValue = "'LAST_READ'")
+    val sortMode: String = "LAST_READ",
 )
 
 /**

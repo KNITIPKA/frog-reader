@@ -27,6 +27,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,6 +133,9 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
 ) : ViewModel() {
     private val _entries = MutableStateFlow<List<ReadingLogEntry>>(emptyList())
     val entries = _entries.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    private val _sortedEntries = MutableStateFlow<List<ReadingLogEntry>>(emptyList())
+    val sortedEntries = _sortedEntries.asStateFlow()
     private val _activeProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val activeProgress = _activeProgress.asStateFlow()
     private val _ready = MutableStateFlow(false)
@@ -151,11 +157,30 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
     init {
         viewModelScope.launch {
             val flow = withContext(Dispatchers.IO) { repository.readingLog }
-            flow.collect { if (!reordering) _entries.value = it; _ready.value = true }
+            flow.collect {
+                if (!reordering) _entries.value = it
+                _loaded.value = true
+            }
+        }
+        viewModelScope.launch {
+            combine(_entries, sort, _loaded) { entries, sortName, loaded ->
+                val selectedSort = ReadingLogSort.entries.firstOrNull { it.name == sortName } ?: ReadingLogSort.FINISHED_NEWEST
+                sortedReadingLog(entries, selectedSort) to loaded
+            }
+                .flowOn(Dispatchers.Default)
+                .collect { (sorted, loaded) ->
+                    if (!reordering) {
+                        _sortedEntries.value = sorted
+                        if (loaded) _ready.value = true
+                    }
+                }
         }
         viewModelScope.launch {
             val flow = withContext(Dispatchers.IO) { repository.books }
-            flow.collect { _activeProgress.value = readingLogActiveProgress(it) }
+            flow
+                .map(::readingLogActiveProgress)
+                .flowOn(Dispatchers.Default)
+                .collect { _activeProgress.value = it }
         }
         settings?.let { preferences -> viewModelScope.launch { preferences.appSettings.collect { value ->
             val knownSort = ReadingLogSort.entries.firstOrNull { it.name == value.readingLogSort }?.name ?: ReadingLogSort.FINISHED_NEWEST.name
@@ -304,7 +329,9 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
         if (!readingLogCanMove(displayed, reorderSort, id, target)) return
         if (reorderSort == ReadingLogSort.MANUAL) {
             val from = _entries.value.indexOfFirst { it.id == id }
-            _entries.value = _entries.value.toMutableList().apply { add(target, removeAt(from)) }
+            val updated = _entries.value.toMutableList().apply { add(target, removeAt(from)) }
+            _entries.value = updated
+            _sortedEntries.value = updated
         } else {
             val group = reorderDate ?: return
             if (readingLogReorderGroup(displayed.first { it.id == id }, reorderSort) != group) return
@@ -312,13 +339,19 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
             val moved = displayed.toMutableList().apply { add(target, removeAt(from)) }
                 .filter { readingLogReorderGroup(it, reorderSort) == group }.map { it.id }
             val chronologicalIds = if (reorderSort.descending) moved.reversed() else moved
-            _entries.value = withReadingLogDateOrder(_entries.value, chronologicalIds, reorderSort.byStart, group)
+            val updated = withReadingLogDateOrder(_entries.value, chronologicalIds, reorderSort.byStart, group)
+            _entries.value = updated
+            _sortedEntries.value = sortedReadingLog(updated, reorderSort)
         }
     }
     fun finishReorder(cancel: Boolean = false) {
         if (!reordering) return
+        val currentSort = ReadingLogSort.entries.firstOrNull { it.name == sort.value } ?: ReadingLogSort.FINISHED_NEWEST
         if (cancel || _entries.value == repository.readingLog.value) {
-            _entries.value = repository.readingLog.value; reordering = false; drainUndos(); return
+            val repoEntries = repository.readingLog.value
+            _entries.value = repoEntries
+            _sortedEntries.value = sortedReadingLog(repoEntries, currentSort)
+            reordering = false; drainUndos(); return
         }
         val date = reorderDate
         val selectedSort = reorderSort
@@ -335,7 +368,13 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
             }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { channel.send(ReadingLogEvent.Failed) }
-            finally { _entries.value = repository.readingLog.value; reordering = false; _busy.value = false; drainUndos() }
+            finally {
+                val repoEntries = repository.readingLog.value
+                val finalSort = ReadingLogSort.entries.firstOrNull { it.name == sort.value } ?: ReadingLogSort.FINISHED_NEWEST
+                _entries.value = repoEntries
+                _sortedEntries.value = sortedReadingLog(repoEntries, finalSort)
+                reordering = false; _busy.value = false; drainUndos()
+            }
         }
     }
     fun moveAccessibly(id: String, target: Int): Boolean {

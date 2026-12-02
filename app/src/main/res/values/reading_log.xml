@@ -15,7 +15,7 @@
     <string name="reading_log_manual_hint">Drag the handle to arrange remembered readings.</string>
     <string name="reading_log_dates_hint">Unknown dates stay at the end. Readings in progress use their last opening.</string>
     <string name="reading_log_paper">Paper book</string>
-    <string name="reading_log_external">Other app</string>
+    <string name="reading_log_external">Digital book</string>
     <string name="reading_log_partial_order_hint">Drag a handle to set the order within the same remembered month or year.</string>
     <string name="reading_log_period">Reading period</string>
     <string name="reading_log_frogreader">FrogReader</string>
@@ -39,10 +39,10 @@
     <string name="reading_log_date_order">The end cannot be before the start.</string>
     <string name="reading_log_rating">Your rating</string>
     <string name="reading_log_unrated">Not rated</string>
+    <string name="reading_log_clear_rating">Clear rating</string>
     <string name="reading_log_rating_value">%1$s out of 5 stars</string>
     <string name="reading_log_rating_less">Lower rating by half a star</string>
     <string name="reading_log_rating_more">Raise rating by half a star</string>
-    <string name="reading_log_clear_rating">Clear rating</string>
     <string name="reading_log_review">Your review</string>
     <string name="reading_log_review_hint">What stayed with you? (optional)</string>
     <string name="reading_log_cover">Cover</string>
@@ -60,9 +60,9 @@
     <string name="reading_log_details">Reading details</string>
     <string name="reading_log_no_review">No review yet</string>
     <string name="reading_log_review_action">Rate and review</string>
-    <string name="reading_log_calendar_time">Calendar duration</string>
+    <string name="reading_log_calendar_time">Days</string>
     <string name="reading_log_one_day">1 day</string>
-    <string name="reading_log_active_time">Time spent reading</string>
+    <string name="reading_log_active_time">Time</string>
     <string name="reading_log_repeated">Every rereading has its own dates, rating and review.</string>
     <string name="reading_log_open_reading">Open reading details</string>
 </resources>

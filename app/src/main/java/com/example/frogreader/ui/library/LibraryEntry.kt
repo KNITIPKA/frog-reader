@@ -2,9 +2,12 @@ package com.example.frogreader.ui.library
 
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.model.bookOrderKey
 import com.example.frogreader.data.model.shelfOrderKey
 import com.example.frogreader.data.model.sortTs
+import java.text.Collator
+import java.util.Locale
 
 /**
  * One slot in the library grid: either a loose book or a shelf. The screen gets
@@ -53,7 +56,7 @@ internal fun buildEntries(books: List<Book>, shelves: List<Shelf>): List<Library
     for (shelf in shelves) {
         val members = shelf.bookIds.mapNotNull { byId[it] }.filter { it.id !in shelved }
         members.forEach { shelved += it.id }
-        shelfEntries += LibraryEntry.ShelfEntry(shelf, members)
+        shelfEntries += LibraryEntry.ShelfEntry(shelf, sortShelfBooks(members, shelf.sortMode))
     }
 
     val loose: List<LibraryEntry> = books
@@ -66,4 +69,22 @@ internal fun buildEntries(books: List<Book>, shelves: List<Shelf>): List<Library
     return (loose + shelfEntries).sortedWith(
         compareByDescending<LibraryEntry> { it.sortTs }.thenBy { it.id },
     )
+}
+
+internal fun sortShelfBooks(books: List<Book>, mode: ShelfSortMode, locale: Locale = Locale.getDefault()): List<Book> {
+    return when (mode) {
+        ShelfSortMode.LAST_READ -> books.sortedByDescending { it.lastOpenedAtMillis ?: Long.MIN_VALUE }
+        ShelfSortMode.DATE_ADDED -> books.sortedByDescending { it.addedAtMillis }
+        ShelfSortMode.TITLE, ShelfSortMode.AUTHOR -> {
+            val collator = Collator.getInstance(locale).apply { strength = Collator.PRIMARY }
+            val byTitle = Comparator<Book> { first, second -> collator.compare(first.title, second.title) }
+            val byAuthor = Comparator<Book> { first, second ->
+                collator.compare(
+                    first.author?.trim()?.takeIf(String::isNotEmpty) ?: first.title,
+                    second.author?.trim()?.takeIf(String::isNotEmpty) ?: second.title,
+                )
+            }
+            books.sortedWith(if (mode == ShelfSortMode.TITLE) byTitle else byAuthor.then(byTitle))
+        }
+    }
 }

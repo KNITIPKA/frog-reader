@@ -62,6 +62,19 @@ class ReadingQueueSheetEntranceTest {
         entrance.reveal()
         assertTrue(entrance.visible)
         assertTrue(entrance.finished)
+        assertTrue(entrance.alpha == 1f)
+    }
+
+    @Test fun fallbackFadeStartsTransparentRevealsPanelAndAnimatesToOpaque() {
+        val entrance = ReadingQueueSheetEntrance()
+        entrance.revealWithFade()
+        assertTrue(entrance.visible)
+        assertTrue(entrance.finished)
+        assertTrue(entrance.alpha == 0f)
+        entrance.updateAlpha(0.5f)
+        assertTrue(entrance.alpha == 0.5f)
+        entrance.updateAlpha(1.5f)
+        assertTrue(entrance.alpha == 1f)
     }
 
 }

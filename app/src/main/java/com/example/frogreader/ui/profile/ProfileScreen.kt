@@ -110,6 +110,7 @@ fun ProfileScreen(
     onOpenReadingQueue: () -> Unit = {},
     onOpenReadingLog: () -> Unit = {},
     isActive: Boolean = true,
+    settingsHasBadge: Boolean = false,
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -147,6 +148,7 @@ fun ProfileScreen(
             readingLogCount = readingLog.size,
             contentPadding = contentPadding,
             isActive = isActive,
+            settingsHasBadge = settingsHasBadge,
             onOpenSettings = onOpenSettings,
             onOpenSearch = onOpenSearch,
             onOpenStats = onOpenStats,
@@ -188,6 +190,7 @@ internal fun ProfileDashboard(
     onSaveName: (String) -> Unit = {},
     onSaveGoal: suspend (Int) -> Unit = {},
     isActive: Boolean = true,
+    settingsHasBadge: Boolean = false,
 ) {
     val readMinutes = remember(stats) { stats.dailySeconds.values.sum() / 60 }
     val focusManager = LocalFocusManager.current
@@ -226,6 +229,7 @@ internal fun ProfileDashboard(
                 searchEnabled = false,
                 onSearchClick = onOpenSearch,
                 onOpenSettings = onOpenSettings,
+                settingsHasBadge = settingsHasBadge,
             ) {
                 ProfileCard(
                     name = settings.profileName,
@@ -257,11 +261,16 @@ internal fun ProfileDashboard(
                     onSaveGoal = onSaveGoal,
                     compact = compact,
                 )
+                val quoteCount = remember(books) { books.sumOf { it.quotes.size } }
+                val bookmarkCount = remember(books) { books.sumOf { it.bookmarks.size } }
+                val finishedCount = remember(books, readingLogCount) {
+                    readingLogCount ?: books.count { it.status == ReadingStatus.FINISHED }
+                }
                 ProfileSectionsCard(
-                    quotes = books.sumOf { it.quotes.size },
-                    bookmarks = books.sumOf { it.bookmarks.size },
+                    quotes = quoteCount,
+                    bookmarks = bookmarkCount,
                     toRead = readingQueueCount,
-                    finished = readingLogCount ?: books.count { it.status == ReadingStatus.FINISHED },
+                    finished = finishedCount,
                     onOpenQuotesAndBookmarks = onOpenQuotesAndBookmarks,
                     onOpenReadingQueue = onOpenReadingQueue,
                     onOpenReadingLog = onOpenReadingLog,
@@ -274,10 +283,6 @@ internal fun ProfileDashboard(
 
 /** Caps how far the sections card stretches on tall (tablet) windows. */
 private val ProfileSectionsMaxHeight = 360.dp
-
-// Placeholder until achievements exist; shown as "5 of 32" on the profile card.
-private const val PlaceholderAchievementsUnlocked = 5
-private const val PlaceholderAchievementsTotal = 32
 
 /**
  * A column whose last child receives at least the height left over by the others,
@@ -322,8 +327,6 @@ internal fun ProfileCard(
     onOpenStats: () -> Unit,
     onOpenAchievements: (() -> Unit)? = null,
     readMinutes: Long = 0,
-    achievementsUnlocked: Int = PlaceholderAchievementsUnlocked,
-    achievementsTotal: Int = PlaceholderAchievementsTotal,
     lastReadAtMillis: Long? = null,
     nowMillis: Long = System.currentTimeMillis(),
     onNameEditorBoundsChanged: (Rect?) -> Unit = {},
@@ -408,6 +411,7 @@ internal fun ProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Reserved for the Achievements screen when it is implemented.
                 ProfileActionTile(
                     icon = Icons.Rounded.EmojiEvents,
                     title = stringResource(R.string.profile_achievements),

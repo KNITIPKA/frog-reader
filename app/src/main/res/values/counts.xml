@@ -56,10 +56,6 @@
         <item quantity="one">The %1$d most recent backup is kept</item>
         <item quantity="other">The %1$d most recent backups are kept</item>
     </plurals>
-    <plurals name="profile_achievements_progress">
-        <item quantity="one">%1$d of %2$d unlocked</item>
-        <item quantity="other">%1$d of %2$d unlocked</item>
-    </plurals>
     <plurals name="scan_looking">
         <item quantity="one">%1$d found so far…</item>
         <item quantity="other">%1$d found so far…</item>
@@ -103,29 +99,5 @@
     <plurals name="profile_search_more_log">
         <item quantity="one">Show %1$d more log entry</item>
         <item quantity="other">Show %1$d more log entries</item>
-    </plurals>
-    <plurals name="profile_search_more_achievements">
-        <item quantity="one">Show %1$d more achievement</item>
-        <item quantity="other">Show %1$d more achievements</item>
-    </plurals>
-    <plurals name="achievement_books_read">
-        <item quantity="one">%1$d book finished</item>
-        <item quantity="other">%1$d books finished</item>
-    </plurals>
-    <plurals name="achievement_hours_read">
-        <item quantity="one">%1$d hour read</item>
-        <item quantity="other">%1$d hours read</item>
-    </plurals>
-    <plurals name="achievement_streak_days">
-        <item quantity="one">%1$d day streak</item>
-        <item quantity="other">%1$d day streak</item>
-    </plurals>
-    <plurals name="achievement_quotes_saved">
-        <item quantity="one">%1$d quote saved</item>
-        <item quantity="other">%1$d quotes saved</item>
-    </plurals>
-    <plurals name="achievement_queue_books">
-        <item quantity="one">%1$d book queued</item>
-        <item quantity="other">%1$d books queued</item>
     </plurals>
 </resources>

@@ -25,6 +25,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val PillSettleSpec = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = 550f,
+    visibilityThreshold = 0.0005f,
+)
+private const val PillSettleTolerance = 0.002f
 
 internal class PagerPillInteraction(
     val modifier: Modifier,
@@ -36,13 +44,21 @@ internal class PagerPillInteraction(
 @Composable
 internal fun rememberPagerPillInteraction(
     selectedIndex: Int,
+    selectedWidthFraction: Float,
     pagerProgress: () -> Float,
     enabled: Boolean,
     onSelect: (Int) -> Unit,
 ): PagerPillInteraction {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val slots = remember(size.width, rtl) { segmentSlots(size.width, listOf(1f, 1f), 0, rtl) }
+    val slots = remember(size.width, selectedWidthFraction, rtl) {
+        val width = size.width.toFloat()
+        val pillWidth = (width * selectedWidthFraction).roundToInt().toFloat()
+        listOf(
+            SegmentSlot(if (rtl) 1 else 0, 0f, pillWidth),
+            SegmentSlot(if (rtl) 0 else 1, width - pillWidth, width),
+        )
+    }
     val motion = remember { Animatable(0f) }
     var overrideProgress by remember { mutableStateOf(false) }
     var dragPill by remember { mutableStateOf<Rect?>(null) }
@@ -66,21 +82,21 @@ internal fun rememberPagerPillInteraction(
             dragPill = null
             if (destination != null) currentSelect(destination)
             val target = destination?.toFloat() ?: currentPager()
-            motion.animateTo(target, spring(dampingRatio = 0.86f, stiffness = 550f))
+            motion.animateTo(target, PillSettleSpec)
             // The page can finish after the capsule. Hand back only when their
             // positions agree, so the old pager position never pulls it backwards.
             if (destination != null) {
                 withTimeoutOrNull(1000) {
-                    snapshotFlow { abs(currentPager() - target) < 0.001f && currentSelection == destination }
+                    snapshotFlow { abs(currentPager() - target) <= PillSettleTolerance && currentSelection == destination }
                         .first { it }
                 }
             }
             // A guarded owner or interrupted page transition may reject the target.
             // Follow its actual position smoothly before restoring direct tracking.
-            do {
+            while (abs(motion.value - currentPager()) > PillSettleTolerance) {
                 val actual = currentPager()
-                motion.animateTo(actual, spring(dampingRatio = 0.86f, stiffness = 550f))
-            } while (abs(motion.value - currentPager()) > 0.001f)
+                motion.animateTo(actual, PillSettleSpec)
+            }
             overrideProgress = false
         }
     }
@@ -88,7 +104,7 @@ internal fun rememberPagerPillInteraction(
     return PagerPillInteraction(
         modifier = Modifier.onSizeChanged { size = it }
             .pointerInput(enabled, slots, size.height, selectedIndex) {
-                if (!enabled || slots.size != 2) return@pointerInput
+                if (!enabled || size.width == 0) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val grabbed = segmentPillAtProgress(slots, currentProgress(), size.height.toFloat())

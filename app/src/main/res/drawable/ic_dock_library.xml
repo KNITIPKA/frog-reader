@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- bookshelf from Material Design Icons, Apache-2.0 license. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9 3v15h3V3z M12 5l4 13l3 -1l-4 -13z M5 5v13h3V5z M3 19v2h18v-2z" />
+</vector>

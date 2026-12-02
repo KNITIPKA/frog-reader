@@ -102,3 +102,8 @@ sealed interface ImportMode {
      */
     data class Replace(val bookId: String) : ImportMode
 }
+
+internal sealed interface ImportShelfDestination {
+    data class Existing(val shelfId: String) : ImportShelfDestination
+    data class New(val name: String) : ImportShelfDestination
+}

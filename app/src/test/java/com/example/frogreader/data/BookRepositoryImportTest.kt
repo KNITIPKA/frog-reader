@@ -5,6 +5,12 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.ReadingProgress
+import com.example.frogreader.ui.library.ScanFolderState
+import com.example.frogreader.ui.library.ScanRow
+import com.example.frogreader.ui.library.ScanRowState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,6 +22,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 
 /**
@@ -148,6 +155,87 @@ class BookRepositoryImportTest {
         assertEquals(listOf(book.id), repository.books.value.map { it.id })
     }
 
+    @Test
+    fun `simultaneous imports to the same named shelf create one shelf and persist all members`() = runTest {
+        val repository = repository()
+        picked = fb2(title = "First book")
+        val first = repository.stageImport(anyUri)
+        picked = fb2(title = "Second book", name = "second.fb2")
+        val second = repository.stageImport(anyUri)
+
+        val shelf = coroutineScope {
+            val firstCommit = async {
+                repository.commitImportToShelf(first, ImportMode.New, ImportShelfDestination.New(" Fantasy "))
+            }
+            val secondCommit = async {
+                repository.commitImportToShelf(second, ImportMode.New, ImportShelfDestination.New("fantasy"))
+            }
+            firstCommit.await().also { assertEquals(it, secondCommit.await()) }
+        }
+
+        val reopened = repository()
+        assertEquals(shelf.shelfId, reopened.shelves.value.single().id)
+        assertEquals(2, reopened.shelves.value.single().bookIds.size)
+        assertEquals(reopened.books.value.map { it.id }.toSet(), reopened.shelves.value.single().bookIds.toSet())
+    }
+
+    @Test
+    fun `folder scan moves a selected identical file to the target shelf without importing another copy`() = runTest {
+        picked = fb2()
+        val repository = repository()
+        val book = repository.commitImport(repository.stageImport(anyUri), ImportMode.New)
+        val previous = repository.createShelf(listOf(book.id), "Previous")
+        val scan = ScanFolderState(repository, this, testDir)
+        try {
+            scan.chooseShelf(ImportShelfDestination.New(" Fantasy "))
+            scan.rows += ScanRow(
+                id = "duplicate",
+                uri = anyUri,
+                name = picked.name,
+                format = BookFormat.FB2,
+                sizeBytes = picked.length(),
+                lastModifiedMillis = 0L,
+                title = book.title,
+                state = ScanRowState.IN_LIBRARY,
+                match = DuplicateMatch.SAME_FILE,
+                selected = true,
+            )
+            val finished = CompletableDeferred<Pair<Int, Int>>()
+            scan.addSelected { added, failed -> finished.complete(added to failed) }
+
+            assertEquals(1 to 0, finished.await())
+            assertEquals(listOf(book.id), repository.books.value.map { it.id })
+            assertTrue(repository.shelves.value.single { it.id == previous.id }.bookIds.isEmpty())
+            val target = repository.shelves.value.single { it.name == "Fantasy" }
+            assertEquals(listOf(book.id), target.bookIds)
+            assertEquals(ImportShelfDestination.Existing(target.id), scan.shelfDestination)
+            assertFalse(scan.rows.single().selected)
+            assertEquals(1, booksDir.listFiles()?.size)
+            assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+        } finally {
+            scan.dispose()
+        }
+    }
+
+    @Test
+    fun `import to a removed shelf fails without leaving a book or its file behind`() = runTest {
+        picked = fb2()
+        val repository = repository()
+        val shelf = repository.createShelf(emptyList(), "Gone")
+        repository.deleteShelf(shelf.id)
+        val staged = repository.stageImport(anyUri)
+
+        val failure = runCatching {
+            repository.commitImportToShelf(staged, ImportMode.New, ImportShelfDestination.Existing(shelf.id))
+        }.exceptionOrNull()
+
+        assertTrue(failure is IOException)
+        assertTrue(repository.books.value.isEmpty())
+        assertTrue(StoreFixture.booksOnDisk(testDir).isEmpty())
+        assertTrue(booksDir.listFiles().orEmpty().isEmpty())
+        assertTrue(repository.shelves.value.isEmpty())
+    }
+
     // ---------------------------------------------------------- duplicates
 
     @Test
@@ -212,7 +300,7 @@ class BookRepositoryImportTest {
         assertEquals("legacy", staged.duplicateOf?.book?.id)
         assertEquals(
             "the backfilled hash was written back, so the next check is free",
-            staged.contentHash,
+            ContentHash.of(stored),
             repository.books.value.single().contentHash,
         )
     }

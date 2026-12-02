@@ -27,20 +27,26 @@ import kotlin.math.abs
 internal fun HeroBookHeading(title: String, author: String?, modifier: Modifier = Modifier) {
     val shownAuthor = author?.takeIf { it.isNotBlank() }
     val baseStyle = LocalTextStyle.current
-    val titleStyle = baseStyle.copy(
-        fontSize = 20.sp,
-        fontWeight = FontWeight.SemiBold,
-        lineHeight = 1.16.em,
-        letterSpacing = (-0.3).sp,
-        // This heading sits on the hero's neutral card, below the colored header.
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    val authorStyle = baseStyle.copy(
-        fontSize = 12.5.sp,
-        lineHeight = 16.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val measurer = rememberTextMeasurer()
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val titleStyle = remember(baseStyle, onSurface) {
+        baseStyle.copy(
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 1.16.em,
+            letterSpacing = (-0.3).sp,
+            // This heading sits on the hero's neutral card, below the colored header.
+            color = onSurface,
+        )
+    }
+    val authorStyle = remember(baseStyle, onSurfaceVariant) {
+        baseStyle.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            color = onSurfaceVariant,
+        )
+    }
+    val measurer = rememberTextMeasurer(cacheSize = 16)
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier) {
@@ -63,33 +69,54 @@ internal fun HeroBookHeading(title: String, author: String?, modifier: Modifier 
 
             // Only reflow a short, single-line title on compact screens.
             // Measure candidate lines rather than balancing character counts.
-            val displayTitle = if (constraints.maxWidth <= with(density) { 360.dp.roundToPx() } &&
+            var displayTitle = title
+            var baseLayout = naturalLayout
+            if (constraints.maxWidth <= with(density) { 360.dp.roundToPx() } &&
                 naturalLayout.lineCount == 1 && !naturalLayout.hasVisualOverflow
             ) {
-                heroTitleBreakCandidates(title).mapNotNull { candidate ->
+                var bestDiff = Float.MAX_VALUE
+                for (candidate in heroTitleBreakCandidates(title)) {
                     val layout = measurer.measure(
                         text = candidate, style = titleStyle, maxLines = 2, constraints = widthConstraints,
                     )
-                    if (layout.hasVisualOverflow || layout.lineCount != 2) return@mapNotNull null
+                    if (layout.hasVisualOverflow || layout.lineCount != 2) continue
                     val first = layout.getLineRight(0) - layout.getLineLeft(0)
                     val second = layout.getLineRight(1) - layout.getLineLeft(1)
                     // Avoid a tiny orphan word opposite a much longer line.
-                    if (minOf(first, second) < maxOf(first, second) * 0.35f) null
-                    else candidate to abs(first - second)
-                }.minByOrNull { it.second }?.first ?: title
-            } else title
-
-            var titleSp = 20f
-            while (titleSp > 14f && measurer.measure(
-                    text = displayTitle,
-                    style = titleStyle.copy(fontSize = titleSp.sp),
-                    maxLines = 2,
-                    constraints = titleConstraints,
-                ).hasVisualOverflow
-            ) {
-                titleSp -= 0.5f
+                    if (minOf(first, second) < maxOf(first, second) * 0.35f) continue
+                    val diff = abs(first - second)
+                    if (diff < bestDiff) {
+                        bestDiff = diff
+                        displayTitle = candidate
+                        baseLayout = layout
+                    }
+                }
             }
-            displayTitle to titleStyle.copy(fontSize = titleSp.sp)
+
+            // Reuse the 20sp layout we already measured; only binary-search smaller steps if it overflows.
+            val titleSp = if (!baseLayout.hasVisualOverflow && baseLayout.size.height <= titleConstraints.maxHeight) {
+                20f
+            } else {
+                var low = 0 // 14.0sp floor
+                var high = 11 // 19.5sp (in 0.5sp steps)
+                while (low < high) {
+                    val mid = (low + high + 1) ushr 1
+                    val candidateSp = 14f + mid * 0.5f
+                    val overflows = measurer.measure(
+                        text = displayTitle,
+                        style = titleStyle.copy(fontSize = candidateSp.sp),
+                        maxLines = 2,
+                        constraints = titleConstraints,
+                    ).hasVisualOverflow
+                    if (overflows) {
+                        high = mid - 1
+                    } else {
+                        low = mid
+                    }
+                }
+                14f + low * 0.5f
+            }
+            displayTitle to if (titleSp == 20f) titleStyle else titleStyle.copy(fontSize = titleSp.sp)
         }
 
         // Any space left after wrapping belongs above the heading, keeping
@@ -106,7 +133,6 @@ internal fun HeroBookHeading(title: String, author: String?, modifier: Modifier 
     }
 }
 
-private val HeroTitleWordSpaces = Regex(" +")
 private val HeroTitleConnectors = setOf(
     "a", "an", "the", "and", "or", "of", "in", "on", "to", "for", "at", "by", "from", "with",
     "и", "или", "а", "в", "во", "на", "с", "со", "к", "ко", "у", "о", "об", "от", "до",
@@ -115,12 +141,25 @@ private val HeroTitleConnectors = setOf(
 
 /** Display-only breaks: preserve existing line breaks and non-breaking spaces. */
 private fun heroTitleBreakCandidates(title: String): List<String> {
-    if ('\n' in title || '\r' in title) return emptyList()
-    return HeroTitleWordSpaces.findAll(title).mapNotNull { space ->
-        val first = title.substring(0, space.range.first).trim()
-        val second = title.substring(space.range.last + 1).trim()
-        if (first.isEmpty() || second.isEmpty() || second.first() in ",.;:!?—–-") return@mapNotNull null
+    if ('\n' in title || '\r' in title || ' ' !in title) return emptyList()
+    val candidates = ArrayList<String>(4)
+    val len = title.length
+    var i = 0
+    while (i < len) {
+        if (title[i] != ' ') {
+            i++
+            continue
+        }
+        val runStart = i
+        while (i < len && title[i] == ' ') i++
+        val runEnd = i
+        val first = title.substring(0, runStart).trim()
+        val second = title.substring(runEnd).trim()
+        if (first.isEmpty() || second.isEmpty() || second[0] in ",.;:!?—–-") continue
         val lastWord = first.substringAfterLast(' ').trim { !it.isLetter() }.lowercase(Locale.ROOT)
-        if (lastWord.isEmpty() || lastWord in HeroTitleConnectors) null else "$first\n$second"
-    }.toList()
+        if (lastWord.isNotEmpty() && lastWord !in HeroTitleConnectors) {
+            candidates.add("$first\n$second")
+        }
+    }
+    return candidates
 }

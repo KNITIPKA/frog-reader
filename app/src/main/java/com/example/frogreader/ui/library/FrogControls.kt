@@ -3,6 +3,7 @@ package com.example.frogreader.ui.library
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,12 +41,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,6 +92,7 @@ internal fun FrogHeaderContent(
     searchEnabled: Boolean = true,
     onSearchClick: (() -> Unit)? = null,
     controlColor: Color? = null,
+    settingsHasBadge: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -114,6 +120,7 @@ internal fun FrogHeaderContent(
                 contentDescription = stringResource(R.string.settings_title),
                 onClick = onOpenSettings,
                 containerColor = controlColor,
+                hasBadge = settingsHasBadge,
             )
         }
         content()
@@ -136,7 +143,7 @@ internal fun MorphingButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val corner by animateFloatAsState(
+    val corner = animateFloatAsState(
         targetValue = if (pressed) 10f else 20f,
         animationSpec = spring(
             stiffness = Spring.StiffnessMediumLow,
@@ -147,7 +154,10 @@ internal fun MorphingButton(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(corner.dp))
+            .graphicsLayer {
+                shape = RoundedCornerShape(corner.value.coerceAtLeast(0f).dp)
+                clip = true
+            }
             .background(color)
             .clickable(
                 interactionSource = interaction,
@@ -250,22 +260,65 @@ internal fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
+    hasBadge: Boolean = false,
 ) {
     val frog = LocalFrogColors.current
+    val badgeColor = MaterialTheme.colorScheme.primary
+    val badgeState = if (hasBadge) stringResource(R.string.updates_available) else null
     Box(
         modifier = modifier
             .size(42.dp)
             .clip(CircleShape)
             .background(containerColor ?: frog.glass)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .then(
+                if (badgeState != null) {
+                    Modifier.semantics(mergeDescendants = true) {
+                        stateDescription = badgeState
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = frog.ink2,
-            modifier = Modifier.size(21.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(27.dp)
+                .then(
+                    if (hasBadge) {
+                        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = frog.ink2,
+                modifier = Modifier.size(21.dp),
+            )
+            if (hasBadge) {
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(11.5.dp),
+                ) {
+                    // Punch a 1.5dp ring through the icon glyph so the button surface shows around the dot.
+                    drawCircle(
+                        color = Color.Transparent,
+                        radius = size.minDimension / 2f,
+                        blendMode = BlendMode.Clear,
+                    )
+                    drawCircle(
+                        color = badgeColor,
+                        radius = 4.25.dp.toPx(),
+                    )
+                }
+            }
+        }
     }
 }
 

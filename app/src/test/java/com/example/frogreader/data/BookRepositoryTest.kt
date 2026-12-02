@@ -152,9 +152,145 @@ class BookRepositoryTest {
 
         val orphanDir = File(testDir, "images/orphan-id")
         orphanDir.mkdirs()
+        val agedOrphanBook = File(testDir, "books/keep-on-corrupt.epub").apply {
+            parentFile!!.mkdirs()
+            writeText("orphan")
+            setLastModified(System.currentTimeMillis() - 2L * 60 * 60 * 1000)
+        }
+        val orphanSourceIndex = File(testDir, "reader-source-index/orphan-id/index.frb").apply {
+            parentFile!!.mkdirs()
+            writeText("index")
+        }
         repository.cleanOrphanCaches()
         assertTrue("Orphan cache should NOT be wiped when database is corrupted", orphanDir.exists())
+        assertTrue("Orphan books should NOT be wiped when database is corrupted", agedOrphanBook.exists())
+        assertTrue("Orphan source indexes should NOT be wiped when database is corrupted", orphanSourceIndex.exists())
         orphanDir.deleteRecursively()
+        agedOrphanBook.delete()
+        orphanSourceIndex.parentFile?.deleteRecursively()
+    }
+
+    @Test
+    fun testCleanOrphanCachesPrunesOrphansAndTempFilesWhileProtectingLiveFreshAndUndoAssets() = runTest {
+        val now = System.currentTimeMillis()
+        val oldMillis = now - 2L * 60 * 60 * 1000 // 2 hours ago (> 30 min grace)
+        val oldShareMillis = now - 8L * 24 * 60 * 60 * 1000 // 8 days ago (> 7 days)
+        val oldCameraMillis = now - 25L * 60 * 60 * 1000 // 25 hours ago (> 24 hours)
+
+        val liveBook = createSampleBook("live-book", "Live").copy(coverFileName = "live-book.img")
+        StoreFixture.seed(testDir, listOf(liveBook))
+
+        val liveFile = File(testDir, "books/live-book.epub").apply { parentFile!!.mkdirs(); writeText("live"); setLastModified(oldMillis) }
+        val liveCover = File(testDir, "covers/live-book.img").apply { parentFile!!.mkdirs(); writeText("cover"); setLastModified(oldMillis) }
+        val liveSourceIndex = File(testDir, "reader-source-index/live-book/index.frb").apply { parentFile!!.mkdirs(); writeText("idx") }
+
+        val orphanBook = File(testDir, "books/leaked.epub").apply { writeText("leaked"); setLastModified(oldMillis) }
+        val orphanCover = File(testDir, "covers/leaked.img").apply { writeText("leaked"); setLastModified(oldMillis) }
+        val orphanSourceIndex = File(testDir, "reader-source-index/deleted-book/index.frb").apply { parentFile!!.mkdirs(); writeText("stale") }
+        val freshDraftBook = File(testDir, "books/in-flight.epub").apply { writeText("draft") }
+        val freshDraftCover = File(testDir, "covers/in-flight.img").apply { writeText("draft") }
+
+        val cacheRoot = File(testDir, "cache").apply { mkdirs() }
+        val oldImportTmp = File(cacheRoot, "import-123.tmp").apply { writeText("old"); setLastModified(oldMillis) }
+        val oldAttachTmp = File(cacheRoot, "attach-456.tmp").apply { writeText("old"); setLastModified(oldMillis) }
+        val freshImportTmp = File(cacheRoot, "import-live.tmp").apply { writeText("live") }
+        val oldScanCover = File(cacheRoot, "scan-covers/old.img").apply { parentFile!!.mkdirs(); writeText("old"); setLastModified(oldMillis) }
+        val freshScanCover = File(cacheRoot, "scan-covers/fresh.img").apply { parentFile!!.mkdirs(); writeText("fresh") }
+        val oldShareDir = File(cacheRoot, "shared-books/old-share").apply { mkdirs() }
+        val oldShareFile = File(oldShareDir, "book.epub").apply { writeText("old") }
+        oldShareDir.setLastModified(oldShareMillis)
+        val freshShareDir = File(cacheRoot, "shared-books/fresh-share").apply { mkdirs() }
+        val freshShareFile = File(freshShareDir, "book.epub").apply { writeText("fresh") }
+        val oldCamera = File(cacheRoot, "reading-log-camera/cover-old.jpg").apply { parentFile!!.mkdirs(); writeText("old"); setLastModified(oldCameraMillis) }
+        val freshCamera = File(cacheRoot, "reading-log-camera/cover-fresh.jpg").apply { parentFile!!.mkdirs(); writeText("fresh") }
+
+        val repository = BookRepository(context = null)
+        val undoBookFile = File(testDir, "books/reading-list-undo.epub").apply { writeText("undo"); setLastModified(oldMillis) }
+        val undoCoverFile = File(testDir, "covers/reading-list-undo.img").apply { writeText("undo"); setLastModified(oldMillis) }
+        val queuedId = repository.saveReadingQueueEntry(
+            id = null,
+            title = "Queued",
+            author = "Author",
+            note = "",
+            attachment = Book(
+                id = "reading-list-undo",
+                title = "Queued",
+                format = BookFormat.EPUB,
+                fileName = undoBookFile.name,
+                coverFileName = undoCoverFile.name,
+                addedAtMillis = oldMillis,
+            ),
+        )
+        repository.deleteReadingQueueEntry(queuedId)
+
+        repository.cleanOrphanCaches()
+
+        assertTrue(liveFile.exists())
+        assertTrue(liveCover.exists())
+        assertTrue(liveSourceIndex.exists())
+        assertFalse("Aged orphan book should be reclaimed", orphanBook.exists())
+        assertFalse("Aged orphan cover should be reclaimed", orphanCover.exists())
+        assertFalse("Orphan EPUB source index should be pruned", orphanSourceIndex.exists())
+        assertTrue("Fresh unreferenced draft book must be protected", freshDraftBook.exists())
+        assertTrue("Fresh unreferenced draft cover must be protected", freshDraftCover.exists())
+        assertTrue("Recently deleted queue attachment must stay intact during Undo", undoBookFile.exists())
+        assertTrue("Recently deleted queue cover must stay intact during Undo", undoCoverFile.exists())
+        assertFalse("Abandoned import temp file should be deleted", oldImportTmp.exists())
+        assertFalse("Abandoned attach temp file should be deleted", oldAttachTmp.exists())
+        assertTrue("Fresh import temp file must be protected", freshImportTmp.exists())
+        assertFalse("Abandoned scan cover should be deleted", oldScanCover.exists())
+        assertTrue("Fresh scan cover must be protected", freshScanCover.exists())
+        assertFalse("Expired share snapshot should be deleted", oldShareFile.exists())
+        assertTrue("Recent share snapshot must be protected", freshShareFile.exists())
+        assertFalse("Expired camera temp file should be deleted", oldCamera.exists())
+        assertTrue("Fresh camera temp file must be protected", freshCamera.exists())
+    }
+
+    @Test
+    fun testReaderCachesLiveInCacheDirAndCleanOrphanCachesSweepsLegacyFilesDirCaches() = runTest {
+        val separateFiles = File(testDir, "separate-files").apply { mkdirs() }
+        val separateCache = File(testDir, "separate-cache").apply { mkdirs() }
+        try {
+            val ctx = org.mockito.Mockito.mock(android.content.Context::class.java).apply {
+                org.mockito.Mockito.`when`(filesDir).thenReturn(separateFiles)
+                org.mockito.Mockito.`when`(cacheDir).thenReturn(separateCache)
+            }
+            val liveBook = createSampleBook("live", "Live").copy(coverFileName = "live.img")
+            StoreFixture.seed(separateFiles, listOf(liveBook))
+            val liveFile = File(separateFiles, "books/live.epub").apply { parentFile!!.mkdirs(); writeText("book") }
+            val liveCover = File(separateFiles, "covers/live.img").apply { parentFile!!.mkdirs(); writeText("cover") }
+
+            val legacyDirs = listOf(
+                "images/live/img.png",
+                "reader-content/live/content.frb",
+                "pagination/live/layout.frb",
+                "reader-source-index/live/index.frb",
+                "reader-cache-usage/live",
+                "reader-cache-trash/tx/content-0",
+            ).map { File(separateFiles, it).apply { parentFile!!.mkdirs(); writeText("legacy") } }
+
+            val cacheSourceIndex = File(separateCache, "reader-source-index/live/index.frb").apply {
+                parentFile!!.mkdirs()
+                writeText("current")
+            }
+
+            val repository = BookRepository(ctx)
+            assertEquals(separateCache, repository.readerCacheRoot)
+            assertEquals(File(separateCache, "pagination"), repository.paginationCacheDir)
+
+            repository.cleanOrphanCaches()
+
+            legacyDirs.forEach { file ->
+                assertFalse("Legacy cache ${file.path} should be reclaimed from filesDir", file.exists())
+            }
+            assertTrue(liveFile.exists())
+            assertTrue(liveCover.exists())
+            assertTrue(cacheSourceIndex.exists())
+        } finally {
+            DatabaseManager.closeAndDeleteForFilesRoot(separateFiles)
+            separateFiles.deleteRecursively()
+            separateCache.deleteRecursively()
+        }
     }
 
     @Test

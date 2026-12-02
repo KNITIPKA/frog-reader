@@ -3,12 +3,15 @@ package com.example.frogreader.ui
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.model.sortTs
 import com.example.frogreader.ui.library.LibraryEntry
 import com.example.frogreader.ui.library.buildEntries
+import com.example.frogreader.ui.library.sortShelfBooks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /** The grid stream: shelves take their target's slot, and no book ever vanishes. */
 class LibraryEntriesTest {
@@ -22,6 +25,25 @@ class LibraryEntriesTest {
     )
 
     private fun sorted(books: List<Book>) = books.sortedByDescending { it.sortTs }
+
+    @Test
+    fun testShelfBookSortModes() {
+        val alpha = book("alpha", 10).copy(title = "alpha", author = "Zane", lastOpenedAtMillis = 100)
+        val sameTitle = book("same", 20).copy(title = "Alpha", author = "Zane", lastOpenedAtMillis = 100)
+        val beta = book("beta", 30).copy(title = "Beta", author = "   ")
+        val cyrillic = listOf(
+            book("ya", 50).copy(title = "Яблуко"),
+            book("a", 40).copy(title = "Абетка", author = ""),
+        )
+        val books = listOf(beta, sameTitle, alpha) + cyrillic
+
+        fun ordered(mode: ShelfSortMode) = sortShelfBooks(books, mode, Locale.ENGLISH).map { it.id }
+
+        assertEquals(listOf("same", "alpha", "beta", "ya", "a"), ordered(ShelfSortMode.LAST_READ))
+        assertEquals(listOf("ya", "a", "beta", "same", "alpha"), ordered(ShelfSortMode.DATE_ADDED))
+        assertEquals(listOf("same", "alpha", "beta", "a", "ya"), ordered(ShelfSortMode.TITLE))
+        assertEquals(listOf("beta", "same", "alpha", "a", "ya"), ordered(ShelfSortMode.AUTHOR))
+    }
 
     @Test
     fun testBooksOnlyKeepRepositoryOrder() {

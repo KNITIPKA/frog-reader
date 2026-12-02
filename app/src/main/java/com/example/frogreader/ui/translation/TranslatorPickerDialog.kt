@@ -84,13 +84,9 @@ val ExternalTextAction.emptyRes: Int
         ExternalTextAction.SEARCH -> R.string.external_text_search_empty
     }
 
-/** Refresh on return from another app and while a package changes with this screen open. */
 @Composable
-fun rememberExternalTextApps(action: ExternalTextAction): List<ExternalTextApp>? {
-    val context = LocalContext.current.applicationContext
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+private fun rememberPackageChangeRevision(context: Context): Int {
     var revision by remember(context) { mutableIntStateOf(0) }
-    var apps by remember(context, action) { mutableStateOf<List<ExternalTextApp>?>(null) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -107,17 +103,56 @@ fun rememberExternalTextApps(action: ExternalTextAction): List<ExternalTextApp>?
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
+    return revision
+}
+
+private fun queryExternalTextAppsSafe(context: Context, action: ExternalTextAction): List<ExternalTextApp> =
+    try {
+        queryExternalTextApps(context, action)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        // Package information can disappear during uninstall or replacement.
+        emptyList()
+    }
+
+/**
+ * Refresh all external text actions together with one shared package receiver and a single IO pass
+ * so multi-action settings pages never register duplicate receivers or duplicate PackageManager sweeps.
+ */
+@Composable
+fun rememberAllExternalTextApps(): Map<ExternalTextAction, List<ExternalTextApp>>? {
+    val context = LocalContext.current.applicationContext
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val revision = rememberPackageChangeRevision(context)
+    var appsByAction by remember(context) {
+        mutableStateOf<Map<ExternalTextAction, List<ExternalTextApp>>?>(null)
+    }
+    LaunchedEffect(context, lifecycle, revision) {
+        if (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+            appsByAction = withContext(Dispatchers.IO) {
+                buildMap(ExternalTextAction.entries.size) {
+                    for (action in ExternalTextAction.entries) {
+                        put(action, queryExternalTextAppsSafe(context, action))
+                    }
+                }
+            }
+        }
+    }
+    return appsByAction
+}
+
+/** Refresh on return from another app and while a package changes with this screen open. */
+@Composable
+fun rememberExternalTextApps(action: ExternalTextAction): List<ExternalTextApp>? {
+    val context = LocalContext.current.applicationContext
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val revision = rememberPackageChangeRevision(context)
+    var apps by remember(context, action) { mutableStateOf<List<ExternalTextApp>?>(null) }
     LaunchedEffect(context, action, lifecycle, revision) {
         if (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
             apps = withContext(Dispatchers.IO) {
-                try {
-                    queryExternalTextApps(context, action)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: RuntimeException) {
-                    // Package information can disappear during uninstall or replacement.
-                    emptyList()
-                }
+                queryExternalTextAppsSafe(context, action)
             }
         }
     }
@@ -133,8 +168,8 @@ fun ExternalTextAppPickerDialog(
     busy: Boolean = false,
     onReset: (() -> Unit)? = null,
     onAskEveryTime: (() -> Unit)? = null,
+    apps: List<ExternalTextApp>? = rememberExternalTextApps(action),
 ) {
-    val apps = rememberExternalTextApps(action)
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.floatingSurface,
         tonalElevation = 0.dp,
@@ -168,11 +203,11 @@ internal fun ExternalTextAppPickerContent(
     appIcon: @Composable (ExternalTextApp) -> Unit = { ExternalTextAppIcon(it) },
 ) {
     LazyColumn(Modifier.heightIn(max = 360.dp).selectableGroup()) {
-        item(key = "description") {
+        item(key = "description", contentType = "description") {
             Text(stringResource(action.descriptionRes), Modifier.padding(bottom = 12.dp))
         }
         if (action == ExternalTextAction.TRANSLATE) {
-            item(key = "hint") {
+            item(key = "hint", contentType = "hint") {
                 Text(
                     stringResource(R.string.external_text_process_text_hint),
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -182,14 +217,14 @@ internal fun ExternalTextAppPickerContent(
             }
         }
         if (apps == null || busy) {
-            item(key = "loading") {
+            item(key = "loading", contentType = "loading") {
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
         } else {
             if (onAskEveryTime != null) {
-                item(key = EXTERNAL_TEXT_ASK_EVERY_TIME) {
+                item(key = EXTERNAL_TEXT_ASK_EVERY_TIME, contentType = "choice") {
                     ExternalTextChoiceRow(
                         label = stringResource(R.string.external_text_ask_every_time),
                         selected = selected == EXTERNAL_TEXT_ASK_EVERY_TIME,
@@ -198,11 +233,11 @@ internal fun ExternalTextAppPickerContent(
                 }
             }
             if (apps.isEmpty()) {
-                item(key = "empty") {
+                item(key = "empty", contentType = "empty") {
                     Text(stringResource(action.emptyRes), Modifier.padding(vertical = 12.dp))
                 }
             } else {
-                items(apps, key = { it.id }) { app ->
+                items(apps, key = { it.id }, contentType = { "choice" }) { app ->
                     val selectedApp = resolveExternalTextApp(listOf(app), selected)
                     ExternalTextChoiceRow(
                         label = app.label,

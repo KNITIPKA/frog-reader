@@ -1,14 +1,21 @@
 package com.example.frogreader.data
 
 import android.content.Context
+import android.os.Looper
 import androidx.room3.withReadTransaction
 import androidx.room3.withWriteTransaction
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.db.buildReadingStats
 import com.example.frogreader.data.db.toEntities
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -31,19 +38,96 @@ data class ReadingStats(
 class StatsRepository(
     context: Context? = null,
     filesRootOverride: File? = null,
+    private val asyncInitialLoad: Boolean = false,
 ) {
     private val filesRoot: File = filesRootOverride ?: context?.filesDir ?: File("build/tmp/test_files")
     private val mutex = Mutex()
+    private val loadLock = Any()
+    private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _stats by lazy { MutableStateFlow(loadInitialStats()) }
-    val stats get() = _stats.asStateFlow()
+    @Volatile
+    private var loaded = false
 
-    private fun loadInitialStats(): ReadingStats = runBlocking(Dispatchers.IO) {
-        DatabaseManager.withSwapLock(filesRoot) { db ->
-            db.withReadTransaction {
-                val dao = db.statsAndAchievementsDao()
-                buildReadingStats(dao.getAllDailyStats(), dao.getStatsMeta())
+    @Volatile
+    private var initialLoadDeferred: Deferred<Unit>? = null
+
+    internal var isOnMainThreadForTests: (() -> Boolean)? = null
+
+    private fun isOnMainThread(): Boolean =
+        isOnMainThreadForTests?.invoke() ?: runCatching {
+            Looper.getMainLooper()?.thread === Thread.currentThread()
+        }.getOrDefault(false)
+
+    private val _isLoaded = MutableStateFlow(!asyncInitialLoad)
+    val isLoaded: StateFlow<Boolean> get() = _isLoaded.asStateFlow()
+
+    private val _stats = MutableStateFlow(ReadingStats())
+    val stats: StateFlow<ReadingStats>
+        get() {
+            if (!loaded) {
+                if (asyncInitialLoad && isOnMainThread()) {
+                    startWarmup()
+                } else {
+                    loadInitialStatsBlocking()
+                }
             }
+            return _stats.asStateFlow()
+        }
+
+    /**
+     * Starts loading initial reading stats asynchronously on `Dispatchers.IO`.
+     * Idempotent: repeated calls share the same in-flight or completed [Deferred].
+     */
+    fun startWarmup(scope: CoroutineScope = warmupScope): Deferred<Unit> {
+        if (loaded) return COMPLETED_UNIT
+        initialLoadDeferred?.takeIf { !it.isCancelled }?.let { return it }
+        synchronized(loadLock) {
+            if (loaded) return COMPLETED_UNIT
+            initialLoadDeferred?.takeIf { !it.isCancelled }?.let { return it }
+            var self: Deferred<Unit>? = null
+            val deferred = scope.async(Dispatchers.IO) {
+                try {
+                    loadInitialStatsSuspend()
+                } catch (e: Throwable) {
+                    synchronized(loadLock) {
+                        if (initialLoadDeferred === self) {
+                            initialLoadDeferred = null
+                        }
+                    }
+                    throw e
+                }
+            }
+            self = deferred
+            initialLoadDeferred = deferred
+            return deferred
+        }
+    }
+
+    /** Suspends without `runBlocking` until initial reading stats have been loaded. */
+    suspend fun awaitLoaded() {
+        if (loaded) return
+        startWarmup().await()
+    }
+
+    private suspend fun loadInitialStatsSuspend() {
+        mutex.withLock {
+            if (loaded) return
+            val initial = DatabaseManager.withSwapLock(filesRoot) { db ->
+                db.withReadTransaction {
+                    val dao = db.statsAndAchievementsDao()
+                    buildReadingStats(dao.getAllDailyStats(), dao.getStatsMeta())
+                }
+            }
+            _stats.value = initial
+            loaded = true
+            _isLoaded.value = true
+        }
+    }
+
+    private fun loadInitialStatsBlocking() {
+        if (loaded) return
+        runBlocking(Dispatchers.IO) {
+            startWarmup().await()
         }
     }
 
@@ -51,10 +135,7 @@ class StatsRepository(
         if (seconds <= 0) return
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                // Initialize before committing: a lazy load after the write already includes
-                // this increment. Publish the committed database state so another writer's
-                // increments are retained as well.
-                val state = _stats
+                // Publish the committed database state so another writer's increments are retained.
                 val updated = DatabaseManager.withSwapLock(filesRoot) { db ->
                     db.withWriteTransaction {
                         val dao = db.statsAndAchievementsDao()
@@ -66,7 +147,9 @@ class StatsRepository(
                         buildReadingStats(dao.getAllDailyStats(), dao.getStatsMeta())
                     }
                 }
-                state.value = updated
+                _stats.value = updated
+                loaded = true
+                _isLoaded.value = true
             }
         }
     }
@@ -78,8 +161,9 @@ class StatsRepository(
     ) {
         require(filesRoot.canonicalFile == bookFilesRoot.canonicalFile) { "Reading counters must share one database." }
         mutex.withLock {
-            val state = _stats
-            state.value = block()
+            _stats.value = block()
+            loaded = true
+            _isLoaded.value = true
         }
     }
 
@@ -94,6 +178,8 @@ class StatsRepository(
                     }
                 }
                 _stats.value = replacement
+                loaded = true
+                _isLoaded.value = true
             }
         }
     }
@@ -111,6 +197,8 @@ class StatsRepository(
             }
         }
         _stats.value = reloaded
+        loaded = true
+        _isLoaded.value = true
     }
 
     /** Keep pending increments behind the restored database and its matching in-memory state. */
@@ -129,6 +217,9 @@ class StatsRepository(
         }
     }
 
+    companion object {
+        private val COMPLETED_UNIT: Deferred<Unit> = CompletableDeferred(Unit)
+    }
 }
 
 /**

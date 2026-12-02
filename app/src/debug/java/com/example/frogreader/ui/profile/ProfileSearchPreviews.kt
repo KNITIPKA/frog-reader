@@ -11,8 +11,6 @@ import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.data.model.ReadingLogStatus
-import com.example.frogreader.data.model.ResolvedAchievement
-import com.example.frogreader.data.search.AchievementSearchHit
 import com.example.frogreader.data.search.BookmarkSearchHit
 import com.example.frogreader.data.search.ProfileSearchResults
 import com.example.frogreader.data.search.QuoteSearchHit
@@ -142,8 +140,6 @@ private fun sampleEnglishSearchState(categoryOrderExpanded: Boolean): ProfileSea
     val bm = "…how we choose to spend our time…"
     val queueTitle = "A Brief History of Time"
     val logTitle = "The Time Machine"
-    val achTitle = "Time Well Spent"
-    val achDesc = "Read for 10 hours in total"
 
     return ProfileSearchUiState(
         query = q,
@@ -231,23 +227,6 @@ private fun sampleEnglishSearchState(categoryOrderExpanded: Boolean): ProfileSea
                     status = ReadingLogStatus.FINISHED,
                     reviewSnippet = null,
                     reviewSpans = emptyList(),
-                ),
-            ),
-            achievements = listOf(
-                AchievementSearchHit(
-                    achievement = ResolvedAchievement(
-                        id = "time_well_spent",
-                        title = achTitle,
-                        description = achDesc,
-                        progressLabel = "10 hours read",
-                        targetValue = 10L,
-                        currentValue = 10L,
-                        unlocked = true,
-                        unlockedAtMillis = 1_700_000_000_000L,
-                        displayOrder = 3,
-                    ),
-                    titleSpans = SearchMatchHighlighter.findMatchSpans(achTitle, q),
-                    descriptionSpans = SearchMatchHighlighter.findMatchSpans(achDesc, q),
                 ),
             ),
         ),

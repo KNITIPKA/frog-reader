@@ -6,4 +6,19 @@
     <string name="reading_log_cover_remove">Remove</string>
     <string name="reading_log_date_not_set">Not set</string>
     <string name="reading_log_full_review">Read full review</string>
+    <string name="reading_log_started_today">Started today</string>
+    <string name="reading_log_finished_today">Finished today</string>
+    <string name="reading_log_stopped_today">Stopped today</string>
+    <string name="reading_log_clear_date">Clear date</string>
+    <string name="reading_log_progress_label">Progress</string>
+    <string name="reading_log_add_review">Add a review</string>
+    <string name="reading_log_edit_review">Edit review</string>
+    <string name="reading_log_review_prompt">What stayed with you?</string>
+    <string name="reading_log_tap_to_review">Tap to jot down what stayed with you</string>
+    <string name="reading_log_precision_day">Day</string>
+    <string name="reading_log_precision_month">Month</string>
+    <string name="reading_log_precision_year">Year</string>
+    <string name="reading_log_today">Today</string>
+    <string name="reading_log_yesterday">Yesterday</string>
+    <string name="reading_log_clear">Clear</string>
 </resources>

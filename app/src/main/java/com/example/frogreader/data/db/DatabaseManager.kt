@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -50,8 +51,8 @@ object DatabaseManager {
             synchronized(this) {
                 database?.let { return it }
                 if (recover) recoverInterruptedRestore(dbFile)
-                validateExistingFileHeader(dbFile)
-                dbFile.parentFile?.mkdirs()
+                val existed = validateExistingFileHeader(dbFile)
+                if (!existed) dbFile.parentFile?.mkdirs()
                 val opened = buildDatabase(dbFile)
                 database = opened
                 return opened
@@ -303,6 +304,19 @@ object DatabaseManager {
     fun restoreSettingsRollbackMarkerFileFor(filesRoot: File): File =
         File(databaseFileFor(filesRoot).parentFile, "restore_settings_rollback")
 
+    fun restoreDatabaseBackupFileFor(filesRoot: File): File =
+        restoreBackupFile(databaseFileFor(filesRoot))
+
+    /**
+     * Fast lock-free check whether any interrupted-restore artifact exists on disk.
+     * Ordered backup -> rollback marker -> settings snapshot so an atomic move removing
+     * `.pre_restore_bak` cannot hide the marker/snapshot durably created before it.
+     */
+    fun hasPendingRestoreArtifacts(filesRoot: File): Boolean =
+        restoreDatabaseBackupFileFor(filesRoot).exists() ||
+            restoreSettingsRollbackMarkerFileFor(filesRoot).exists() ||
+            restoreSettingsBackupFileFor(filesRoot).exists()
+
     private fun restoreBackupFile(dbFile: File) = File(dbFile.parentFile, "${dbFile.name}.pre_restore_bak")
 
     private fun atomicMove(from: File, to: File) {
@@ -354,18 +368,33 @@ object DatabaseManager {
         FileOutputStream(file, true).use { it.fd.sync() }
     }
 
-    private fun validateExistingFileHeader(file: File) {
-        if (!file.exists()) return
-        val len = file.length()
-        if (len == 0L) return
-        if (len < SQLITE_MAGIC.size) {
-            throw LibraryIndexCorruptedException("SQLite database file is corrupted (truncated header): ${file.name}")
+    /**
+     * Validates an existing SQLite file header without extra `exists()` / `length()` stats.
+     * Returns `true` if a non-empty valid SQLite file already exists on disk, `false` if absent/empty.
+     */
+    private fun validateExistingFileHeader(file: File): Boolean {
+        val input = try {
+            FileInputStream(file)
+        } catch (_: FileNotFoundException) {
+            return false
         }
         val header = ByteArray(SQLITE_MAGIC.size)
-        val read = FileInputStream(file).use { it.read(header) }
-        if (read != SQLITE_MAGIC.size || !header.contentEquals(SQLITE_MAGIC)) {
+        var totalRead = 0
+        input.use { stream ->
+            while (totalRead < header.size) {
+                val read = stream.read(header, totalRead, header.size - totalRead)
+                if (read < 0) break
+                totalRead += read
+            }
+        }
+        if (totalRead == 0) return false
+        if (totalRead < SQLITE_MAGIC.size) {
+            throw LibraryIndexCorruptedException("SQLite database file is corrupted (truncated header): ${file.name}")
+        }
+        if (!header.contentEquals(SQLITE_MAGIC)) {
             throw LibraryIndexCorruptedException("SQLite database file is corrupted (invalid header): ${file.name}")
         }
+        return true
     }
 
     private fun buildDatabase(
@@ -374,7 +403,7 @@ object DatabaseManager {
     ): FrogReaderDatabase =
         Room.databaseBuilder<FrogReaderDatabase>(name = dbFile.absolutePath)
             .setDriver(BundledSQLiteDriver())
-            .addMigrations(DatabaseMigrations.MIGRATION_1_2)
+            .addMigrations(DatabaseMigrations.MIGRATION_1_2, DatabaseMigrations.MIGRATION_2_3)
             .setJournalMode(journalMode)
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(object : RoomDatabase.Callback() {
@@ -382,6 +411,9 @@ object DatabaseManager {
                     connection.execSQL("PRAGMA foreign_keys = ON")
                     connection.execSQL("PRAGMA busy_timeout = 5000")
                     connection.execSQL("PRAGMA temp_store = MEMORY")
+                    if (journalMode == RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING) {
+                        connection.execSQL("PRAGMA synchronous = NORMAL")
+                    }
                 }
             })
             .build()

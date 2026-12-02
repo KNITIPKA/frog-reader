@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,6 +77,8 @@ internal fun FrogSegmentedControl(
     indicatorRadius: Dp = 20.dp,
     indicatorBorder: Color = Color.Transparent,
     minItemHeight: Dp = 40.dp,
+    vertical: Boolean = false,
+    dragSelectionEnabled: Boolean = true,
     content: @Composable (index: Int, selected: Boolean, color: Color) -> Unit,
 ) {
     if (count == 0) return
@@ -81,10 +86,12 @@ internal fun FrogSegmentedControl(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val gapPx = with(density) { gap.roundToPx() }
     val radiusPx = with(density) { indicatorRadius.toPx() }
-    val actualWeights = List(count) { weights.getOrElse(it) { 1f } }
+    val actualWeights = List(count) { if (vertical) 1f else weights.getOrElse(it) { 1f } }
+    val reverseSlots = rtl && !vertical
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val slots = remember(size.width, actualWeights, gapPx, rtl) {
-        segmentSlots(size.width, actualWeights, gapPx, rtl)
+    val axisSize = if (vertical) size.height else size.width
+    val slots = remember(axisSize, actualWeights, gapPx, reverseSlots) {
+        segmentSlots(axisSize, actualWeights, gapPx, reverseSlots)
     }
     val motion = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
     var initialized by remember { mutableStateOf(false) }
@@ -93,8 +100,12 @@ internal fun FrogSegmentedControl(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val scope = rememberCoroutineScope()
     val effectiveIndex = pending?.to ?: selectedIndex
-    val target = slots.firstOrNull { it.index == effectiveIndex }?.rect(size.height.toFloat())
-    val dragging = dragPill != null
+    fun SegmentSlot.indicatorBounds(drawSize: Size): Rect =
+        if (vertical) Rect(0f, left, drawSize.width, right) else rect(drawSize.height)
+
+    val target = slots.firstOrNull { it.index == effectiveIndex }?.indicatorBounds(size.toSize())
+    val dragging by remember { derivedStateOf { dragPill != null } }
+    val maskPath = remember { Path() }
     LaunchedEffect(target, dragging) {
         if (target == null || dragging) return@LaunchedEffect
         if (!initialized) {
@@ -118,8 +129,9 @@ internal fun FrogSegmentedControl(
         if (current.width > 0f && current.height > 0f) return current
         // Drawing already has measured bounds on the first frame, before the
         // size callback can recompose animation state (also true in previews).
-        return segmentSlots(drawSize.width.toInt(), actualWeights, gapPx, rtl)
-            .firstOrNull { it.index == effectiveIndex }?.rect(drawSize.height) ?: Rect.Zero
+        val drawAxisSize = if (vertical) drawSize.height else drawSize.width
+        return segmentSlots(drawAxisSize.toInt(), actualWeights, gapPx, reverseSlots)
+            .firstOrNull { it.index == effectiveIndex }?.indicatorBounds(drawSize) ?: Rect.Zero
     }
 
     fun finishDrag(destination: Int?) {
@@ -138,7 +150,7 @@ internal fun FrogSegmentedControl(
             .background(containerColor).padding(padding),
     ) {
         Box(
-            Modifier.pointerInput(enabled, slots, selectedIndex, size.height) {
+            if (vertical || !dragSelectionEnabled) Modifier else Modifier.pointerInput(enabled, slots, selectedIndex, size.height) {
                 if (!enabled || slots.size < 2) return@pointerInput
                 awaitEachGesture {
                     // Read Main after the child selectable has seen its down.
@@ -179,9 +191,10 @@ internal fun FrogSegmentedControl(
                 }
             },
         ) {
-            SegmentContentRow( 
-                actualWeights, gapPx, rtl,
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min).onSizeChanged { size = it },
+            SegmentContentLayout(
+                actualWeights, gapPx, rtl, vertical,
+                Modifier.fillMaxWidth().then(if (vertical) Modifier else Modifier.height(IntrinsicSize.Min))
+                    .onSizeChanged { size = it },
             ) { index ->
                 val interactionSource = remember { MutableInteractionSource() }
                 Box(
@@ -211,13 +224,16 @@ internal fun FrogSegmentedControl(
             }
             // Clip the selected ink to the *moving* capsule. Text stays readable
             // throughout travel, including when the pill covers parts of two labels.
-            SegmentContentRow(
-                actualWeights, gapPx, rtl,
+            SegmentContentLayout(
+                actualWeights, gapPx, rtl, vertical,
                 Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
                     val layer = this
                     val visiblePill = renderedPill(this.size)
-                    val mask = Path().apply { addRoundRect(RoundRect(visiblePill, CornerRadius(radiusPx))) }
-                    if (visiblePill.width > 0f) clipPath(mask) { layer.drawContent() }
+                    if (visiblePill.width > 0f && visiblePill.height > 0f) {
+                        maskPath.rewind()
+                        maskPath.addRoundRect(RoundRect(visiblePill, CornerRadius(radiusPx)))
+                        clipPath(maskPath) { layer.drawContent() }
+                    }
                 },
             ) { index ->
                 Box(contentAlignment = Alignment.Center) {
@@ -228,9 +244,41 @@ internal fun FrogSegmentedControl(
     }
 }
 
+@Composable
+private fun SegmentContentLayout(
+    weights: List<Float>,
+    gap: Int,
+    rtl: Boolean,
+    vertical: Boolean,
+    modifier: Modifier,
+    content: @Composable (Int) -> Unit,
+) {
+    if (!vertical) {
+        SegmentContentRow(weights, gap, rtl, modifier, content)
+        return
+    }
+    Layout(modifier = modifier, content = { weights.indices.forEach { content(it) } }) { measurables, constraints ->
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else
+            constraints.constrainWidth(measurables.maxOf { it.maxIntrinsicWidth(Int.MAX_VALUE) })
+        val itemHeight = measurables.maxOf { it.minIntrinsicHeight(width) }
+        val height = constraints.constrainHeight(itemHeight * weights.size + gap * (weights.size - 1))
+        val slots = segmentSlots(height, weights, gap, rtl = false)
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val slotHeight = slots.getOrNull(index)?.width?.toInt() ?: 0
+            measurable.measure(constraints.copy(minWidth = width, maxWidth = width,
+                minHeight = slotHeight, maxHeight = slotHeight))
+        }
+        layout(width, height) {
+            placeables.forEachIndexed { index, item ->
+                item.place(0, slots.getOrNull(index)?.left?.toInt() ?: 0)
+            }
+        }
+    }
+}
+
 /** Uses the same rounded pixel bounds for drawing, hit testing, RTL and layout. */
 @Composable
-private fun SegmentContentRow(
+internal fun SegmentContentRow(
     weights: List<Float>,
     gap: Int,
     rtl: Boolean,

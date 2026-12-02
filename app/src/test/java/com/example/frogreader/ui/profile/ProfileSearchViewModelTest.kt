@@ -2,8 +2,6 @@ package com.example.frogreader.ui.profile
 
 import android.content.Context
 import com.example.frogreader.data.BookRepository
-import com.example.frogreader.data.ReadingStats
-import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.StoreFixture
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
@@ -21,12 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +66,6 @@ class ProfileSearchViewModelTest {
     ) : ProfileSearchPreferences {
         val state = MutableStateFlow(initialOrder to initialHidden)
         override val categoryPreferences: Flow<Pair<List<ProfileSearchCategory>, Set<ProfileSearchCategory>>> = state
-        override val dailyGoalMinutes: Flow<Int> = MutableStateFlow(30)
         var saveCount = 0
 
         override suspend fun saveCategories(
@@ -83,7 +78,7 @@ class ProfileSearchViewModelTest {
     }
 
     @Test
-    fun `search populates 5 categories, recalculates visible count on eye toggle, and persists drag reorder`() = runTest(testDispatcher) {
+    fun `search populates 4 categories, recalculates visible count on eye toggle, and persists drag reorder`() = runTest(testDispatcher) {
         val artOfReading = Book(
             id = "b1",
             title = "The Art of Reading",
@@ -148,13 +143,10 @@ class ProfileSearchViewModelTest {
         )
         val ctx = contextFor(filesRoot)
         val bookRepo = BookRepository(ctx)
-        val statsRepo = StatsRepository(ctx)
-        statsRepo.replaceAll(ReadingStats(dailySeconds = mapOf("2026-10-20" to 36_000L)))
 
         val prefs = FakePreferences()
         val vm = ProfileSearchViewModel(
             bookRepository = bookRepo,
-            statsRepository = statsRepo,
             searchRepository = ProfileSearchRepository(filesRoot, ioDispatcher = testDispatcher),
             preferences = prefs,
         )
@@ -164,7 +156,7 @@ class ProfileSearchViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         // Room's internal query pool runs on Dispatchers.IO; wait on real wall-clock briefly if needed:
         val deadline = System.nanoTime() + 5_000_000_000L
-        while (vm.uiState.value.results.totalCountAllCategories != 7 && System.nanoTime() < deadline) {
+        while (vm.uiState.value.results.totalCountAllCategories != 6 && System.nanoTime() < deadline) {
             Thread.sleep(10)
             testDispatcher.scheduler.advanceUntilIdle()
         }
@@ -173,20 +165,19 @@ class ProfileSearchViewModelTest {
         assertEquals(1, settled.results.bookmarks.size)
         assertEquals(1, settled.results.readingQueue.size)
         assertEquals(1, settled.results.readingLog.size)
-        assertEquals(1, settled.results.achievements.size)
-        assertEquals(7, settled.visibleResultCount)
+        assertEquals(6, settled.visibleResultCount)
 
-        // Hide QUOTES via eye toggle -> visibleResultCount drops from 7 to 4 immediately & persists
+        // Hide QUOTES via eye toggle -> visibleResultCount drops from 6 to 3 immediately & persists
         vm.toggleCategoryVisibility(ProfileSearchCategory.QUOTES)
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(4, vm.uiState.value.visibleResultCount)
+        assertEquals(3, vm.uiState.value.visibleResultCount)
         assertTrue(ProfileSearchCategory.QUOTES in prefs.state.value.second)
 
-        // Reorder ACHIEVEMENTS (index 4) to top (index 0)
-        assertTrue(vm.moveCategory(fromIndex = 4, toIndex = 0))
+        // Reorder READING_LOG (index 3) to top (index 0)
+        assertTrue(vm.moveCategory(fromIndex = 3, toIndex = 0))
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(ProfileSearchCategory.ACHIEVEMENTS, vm.uiState.value.categoryOrder.first())
-        assertEquals(ProfileSearchCategory.ACHIEVEMENTS, prefs.state.value.first.first())
+        assertEquals(ProfileSearchCategory.READING_LOG, vm.uiState.value.categoryOrder.first())
+        assertEquals(ProfileSearchCategory.READING_LOG, prefs.state.value.first.first())
 
         // Expand "Show 1 more quote" and verify clearQuery resets expansion
         vm.toggleCategoryExpanded(ProfileSearchCategory.QUOTES)
@@ -204,16 +195,14 @@ class ProfileSearchViewModelTest {
             ProfileSearchCategory.READING_LOG,
             ProfileSearchCategory.QUOTES,
             ProfileSearchCategory.BOOKMARKS,
-            ProfileSearchCategory.ACHIEVEMENTS,
             ProfileSearchCategory.READING_QUEUE,
         )
-        val customHidden = setOf(ProfileSearchCategory.BOOKMARKS, ProfileSearchCategory.ACHIEVEMENTS)
+        val customHidden = setOf(ProfileSearchCategory.BOOKMARKS, ProfileSearchCategory.READING_QUEUE)
         val ctx = contextFor(filesRoot)
         val prefs = FakePreferences(initialOrder = customOrder, initialHidden = customHidden)
 
         val vm = ProfileSearchViewModel(
             bookRepository = BookRepository(ctx),
-            statsRepository = StatsRepository(ctx),
             searchRepository = ProfileSearchRepository(filesRoot),
             preferences = prefs,
         )

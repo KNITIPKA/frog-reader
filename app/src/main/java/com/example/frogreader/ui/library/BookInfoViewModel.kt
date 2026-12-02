@@ -13,6 +13,7 @@ import com.example.frogreader.data.metadata.MetadataFileInfo
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ReadingLogEntry
+import com.example.frogreader.ui.profile.readingLogActiveProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ internal data class BookInfoState(
     val shareError: String? = null,
     val readingLogEntry: ReadingLogEntry? = null,
     val readingHistory: List<ReadingLogEntry> = emptyList(),
+    val activeProgressFraction: Float? = null,
     val logOnly: Boolean = false,
     val reviewSaving: Boolean = false,
     val reviewError: Boolean = false,
@@ -52,17 +54,16 @@ internal data class BookInfoState(
 internal class BookInfoViewModel(private val app: FrogReaderApp, private val bookId: String, private val readingLogId: String? = null) : ViewModel() {
     private val repository = app.bookRepository
     private val _state = run {
-        val initialBook = repository.books.value.firstOrNull { it.id == bookId }
+        val initialBook = if (readingLogId == null) repository.books.value.firstOrNull { it.id == bookId } else null
         val initialCover = initialBook?.let(repository::coverFileFor)
-        val initialFile = initialBook?.let(repository::bookFileFor)
         MutableStateFlow(
             BookInfoState(
                 book = initialBook,
                 cover = initialCover,
                 loading = initialBook == null,
                 fileLoading = initialBook != null,
-                fileAvailable = initialFile != null,
-                sizeBytes = initialFile?.length() ?: (initialBook?.sizeBytes ?: 0L),
+                fileAvailable = initialBook?.fileName != null,
+                sizeBytes = initialBook?.sizeBytes ?: 0L,
             )
         )
     }
@@ -79,10 +80,24 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                     "reading-log:${selected.id}", selected.title, selected.author, BookFormat.EPUB,
                     addedAtMillis = selected.createdAtMillis, series = selected.series.takeIf { it.isNotBlank() })
                 val historyId = libraryBook?.id ?: selected?.linkedBookId
-                ResolvedBook(book, selected, log.filter { historyId != null && it.linkedBookId == historyId }, libraryBook == null && selected != null)
+                val activeFraction = selected?.let { readingLogActiveProgress(books)[it.id] }
+                ResolvedBook(
+                    book = book,
+                    entry = selected,
+                    history = log.filter { historyId != null && it.linkedBookId == historyId },
+                    logOnly = libraryBook == null && selected != null,
+                    activeProgressFraction = activeFraction,
+                )
             }.distinctUntilChanged().collectLatest { resolved ->
                 val book = resolved.book
-                _state.update { it.copy(readingLogEntry = resolved.entry, readingHistory = resolved.history, logOnly = resolved.logOnly) }
+                _state.update {
+                    it.copy(
+                        readingLogEntry = resolved.entry,
+                        readingHistory = resolved.history,
+                        activeProgressFraction = resolved.activeProgressFraction,
+                        logOnly = resolved.logOnly,
+                    )
+                }
                 val previous = _state.value
                 if (book == null) {
                     _state.update {
@@ -98,27 +113,29 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                     }
                     return@collectLatest
                 }
-                val currentFile = if (resolved.logOnly) null else repository.bookFileFor(book)
                 val fileMismatch = previous.book?.fileName != book.fileName
                 val changedFile = previous.loading || previous.fileLoading || fileMismatch
-                val availableNow = currentFile != null
+                val optimisticAvailable = !resolved.logOnly && book.fileName != null
 
                 _state.update {
-                    val resolvedSize = currentFile?.length()
-                        ?: (if (!fileMismatch && it.sizeBytes > 0) it.sizeBytes else book.sizeBytes)
+                    val resolvedSize = when {
+                        book.sizeBytes > 0L -> book.sizeBytes
+                        !fileMismatch && it.sizeBytes > 0L -> it.sizeBytes
+                        else -> book.sizeBytes
+                    }
                     it.copy(
                         book = book,
                         cover = if (resolved.entry != null) repository.coverFileFor(resolved.entry) else repository.coverFileFor(book),
                         loading = false,
                         fileLoading = changedFile,
-                        fileAvailable = availableNow,
+                        fileAvailable = if (changedFile) optimisticAvailable else it.fileAvailable,
                         sizeBytes = resolvedSize,
                     )
                 }
 
                 if (changedFile) {
                     val (file, size, info) = withContext(Dispatchers.IO) {
-                        val f = currentFile?.takeIf { it.isFile } ?: if (resolved.logOnly) null else repository.bookFileFor(book)?.takeIf { it.isFile }
+                        val f = if (resolved.logOnly) null else repository.bookFileFor(book)?.takeIf { it.isFile }
                         val s = f?.length() ?: book.sizeBytes
                         val i = if (f == null) null else try {
                             repository.metadataFileInfo(book)
@@ -184,20 +201,52 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
         _state.update { it.copy(readingRemoved = false, removedReading = null) }
     }
 
-    fun saveReview(ratingHalfStars: Int?, review: String) {
-        if (_state.value.reviewSaving || bookId.isBlank()) return
-        _state.update { it.copy(reviewSaving = true, reviewError = false) }
-        viewModelScope.launch {
-            try {
-                repository.saveBookReview(bookId, ratingHalfStars, review)
-                _state.update { it.copy(reviewSavedGeneration = it.reviewSavedGeneration + 1) }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _state.update { it.copy(reviewError = true) } }
-            finally { _state.update { it.copy(reviewSaving = false) } }
+    fun saveBookRating(ratingHalfStars: Int?) {
+        if (bookId.isBlank()) return
+        val currentBook = _state.value.book ?: return
+        if (currentBook.effectiveRatingHalfStars == ratingHalfStars) return
+        saveFeedback(markSaved = false) { repository.setRatingHalfStars(bookId, ratingHalfStars) }
+    }
+
+    fun saveReview(review: String) {
+        if (readingLogId == null && bookId.isBlank()) return
+        saveFeedback(markSaved = true) {
+            if (readingLogId != null) repository.setReadingLogReview(readingLogId, review)
+            else repository.setReview(bookId, review.trim())
         }
     }
 
-    private data class ResolvedBook(val book: Book?, val entry: ReadingLogEntry?, val history: List<ReadingLogEntry>, val logOnly: Boolean)
+    fun saveReadingLogRating(ratingHalfStars: Int?) {
+        val id = readingLogId ?: return
+        val entry = repository.readingLog.value.firstOrNull { it.id == id } ?: return
+        if (entry.ratingHalfStars == ratingHalfStars) return
+        saveFeedback(markSaved = false) { repository.setReadingLogRating(id, ratingHalfStars) }
+    }
+
+    private fun saveFeedback(markSaved: Boolean, save: suspend () -> Unit) {
+        if (_state.value.reviewSaving) return
+        _state.update { it.copy(reviewSaving = true, reviewError = false) }
+        viewModelScope.launch {
+            try {
+                save()
+                if (markSaved) _state.update { it.copy(reviewSavedGeneration = it.reviewSavedGeneration + 1) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(reviewError = true) }
+            } finally {
+                _state.update { it.copy(reviewSaving = false) }
+            }
+        }
+    }
+
+    private data class ResolvedBook(
+        val book: Book?,
+        val entry: ReadingLogEntry?,
+        val history: List<ReadingLogEntry>,
+        val logOnly: Boolean,
+        val activeProgressFraction: Float? = null,
+    )
 
     companion object {
         fun factory(bookId: String, readingLogId: String? = null) = viewModelFactory {

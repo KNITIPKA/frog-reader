@@ -71,12 +71,19 @@ internal suspend fun BookRepository.conflictFor(
     )
 }
 
-/** Compares by length first: two different covers rarely weigh the same. */
+/** Compares raw and display-optimized cover bytes so unchanged re-imports never look different. */
 internal fun coversDiffer(existing: File?, incoming: ByteArray?): Boolean = when {
     existing == null && incoming == null -> false
     existing == null || incoming == null -> true
-    existing.length() != incoming.size.toLong() -> true
-    else -> runCatching { !existing.readBytes().contentEquals(incoming) }.getOrDefault(true)
+    else -> runCatching {
+        val existingBytes = existing.readBytes()
+        if (existingBytes.contentEquals(incoming)) {
+            false
+        } else {
+            val optimized = com.example.frogreader.data.BookCoverOptimizer.optimize(incoming)
+            !existingBytes.contentEquals(optimized)
+        }
+    }.getOrDefault(true)
 }
 
 /**

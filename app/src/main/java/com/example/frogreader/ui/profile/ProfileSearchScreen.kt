@@ -2,7 +2,6 @@ package com.example.frogreader.ui.profile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -46,8 +47,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Checklist
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
@@ -79,10 +77,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,7 +120,6 @@ import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.ReadingLogStatus
-import com.example.frogreader.data.search.AchievementSearchHit
 import com.example.frogreader.data.search.BookmarkSearchHit
 import com.example.frogreader.data.search.MatchSpan
 import com.example.frogreader.data.search.QuoteSearchHit
@@ -134,7 +139,6 @@ fun ProfileSearchScreen(
     onOpenBookmark: (BookmarkSearchHit) -> Unit,
     onOpenReadingQueue: (ReadingQueueSearchHit) -> Unit,
     onOpenReadingLog: (ReadingLogSearchHit) -> Unit,
-    onOpenAchievement: (AchievementSearchHit) -> Unit,
     viewModel: ProfileSearchViewModel = viewModel(factory = ProfileSearchViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -158,7 +162,6 @@ fun ProfileSearchScreen(
         onOpenBookmark = onOpenBookmark,
         onOpenReadingQueue = onOpenReadingQueue,
         onOpenReadingLog = onOpenReadingLog,
-        onOpenAchievement = onOpenAchievement,
     )
 }
 
@@ -179,7 +182,6 @@ internal fun ProfileSearchContent(
     onOpenBookmark: (BookmarkSearchHit) -> Unit = {},
     onOpenReadingQueue: (ReadingQueueSearchHit) -> Unit = {},
     onOpenReadingLog: (ReadingLogSearchHit) -> Unit = {},
-    onOpenAchievement: (AchievementSearchHit) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -207,6 +209,7 @@ internal fun ProfileSearchContent(
         )
 
         val hasQuery = state.query.isNotBlank()
+        val isSearching = hasQuery && state.results.query != state.query
         val visibleNonEmptyCategories = remember(state.categoryOrder, state.hiddenCategories, state.results) {
             state.categoryOrder.filter { category ->
                 category !in state.hiddenCategories && state.results.countFor(category) > 0
@@ -223,9 +226,8 @@ internal fun ProfileSearchContent(
                 top = 6.dp,
                 bottom = 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "toolbar") {
+            item(key = "toolbar", contentType = "toolbar") {
                 ProfileSearchToolbarRow(
                     hasQuery = hasQuery,
                     visibleCount = state.visibleResultCount,
@@ -234,26 +236,28 @@ internal fun ProfileSearchContent(
                 )
             }
 
-            item(key = "category_order_panel") {
+            item(key = "category_order_panel", contentType = "category_order") {
                 AnimatedVisibility(
                     visible = state.isCategoryOrderExpanded,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
-                    CategoryOrderCard(
-                        categoryOrder = state.categoryOrder,
-                        hiddenCategories = state.hiddenCategories,
-                        searchColors = searchColors,
-                        onToggleVisibility = onToggleCategoryVisibility,
-                        onMoveCategory = onMoveCategory,
-                        onDone = onDismissCategoryOrder,
-                    )
+                    Box(Modifier.padding(top = 16.dp)) {
+                        CategoryOrderCard(
+                            categoryOrder = state.categoryOrder,
+                            hiddenCategories = state.hiddenCategories,
+                            searchColors = searchColors,
+                            onToggleVisibility = onToggleCategoryVisibility,
+                            onMoveCategory = onMoveCategory,
+                            onDone = onDismissCategoryOrder,
+                        )
+                    }
                 }
             }
 
             when {
                 !hasQuery -> {
-                    item(key = "empty_prompt") {
+                    item(key = "empty_prompt", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
                             icon = Icons.Rounded.Search,
                             title = stringResource(R.string.profile_search_empty_prompt_title),
@@ -262,7 +266,7 @@ internal fun ProfileSearchContent(
                     }
                 }
                 state.allCategoriesHidden -> {
-                    item(key = "all_hidden") {
+                    item(key = "all_hidden", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
                             icon = Icons.Outlined.VisibilityOff,
                             title = stringResource(R.string.profile_search_all_hidden_title),
@@ -270,8 +274,8 @@ internal fun ProfileSearchContent(
                         )
                     }
                 }
-                visibleNonEmptyCategories.isEmpty() -> {
-                    item(key = "no_results") {
+                visibleNonEmptyCategories.isEmpty() && !isSearching -> {
+                    item(key = "no_results", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
                             icon = Icons.Rounded.Search,
                             title = stringResource(R.string.profile_search_no_results_title, state.query.trim()),
@@ -281,27 +285,24 @@ internal fun ProfileSearchContent(
                 }
                 else -> {
                     visibleNonEmptyCategories.forEach { category ->
-                        item(key = "section_${category.name}") {
-                            ProfileSearchCategorySection(
-                                category = category,
-                                query = state.query,
-                                results = state.results,
-                                expanded = category in state.expandedCategories,
-                                palette = searchColors.paletteFor(category),
-                                onToggleExpand = { onToggleCategoryExpanded(category) },
-                                onOpenQuote = onOpenQuote,
-                                onOpenBookmark = onOpenBookmark,
-                                onOpenReadingQueue = onOpenReadingQueue,
-                                onOpenReadingLog = onOpenReadingLog,
-                                onOpenAchievement = onOpenAchievement,
-                            )
-                        }
+                        profileSearchCategorySection(
+                            category = category,
+                            query = state.results.query.ifBlank { state.query },
+                            results = state.results,
+                            expanded = category in state.expandedCategories,
+                            palette = searchColors.paletteFor(category),
+                            onToggleExpand = { onToggleCategoryExpanded(category) },
+                            onOpenQuote = onOpenQuote,
+                            onOpenBookmark = onOpenBookmark,
+                            onOpenReadingQueue = onOpenReadingQueue,
+                            onOpenReadingLog = onOpenReadingLog,
+                        )
                     }
                 }
             }
 
-            item(key = "nav_spacer") {
-                Spacer(Modifier.navigationBarsPadding())
+            item(key = "nav_spacer", contentType = "nav_spacer") {
+                Spacer(Modifier.height(16.dp).navigationBarsPadding())
             }
         }
     }
@@ -676,8 +677,9 @@ private fun CategoryOrderCard(
     }
 }
 
-@Composable
-private fun ProfileSearchCategorySection(
+private val CategoryCardCornerRadius = 22.dp
+
+private fun LazyListScope.profileSearchCategorySection(
     category: ProfileSearchCategory,
     query: String,
     results: com.example.frogreader.data.search.ProfileSearchResults,
@@ -688,19 +690,16 @@ private fun ProfileSearchCategorySection(
     onOpenBookmark: (BookmarkSearchHit) -> Unit,
     onOpenReadingQueue: (ReadingQueueSearchHit) -> Unit,
     onOpenReadingLog: (ReadingLogSearchHit) -> Unit,
-    onOpenAchievement: (AchievementSearchHit) -> Unit,
 ) {
     val totalCount = results.countFor(category)
     if (totalCount == 0) return
+    val hasFooter = totalCount > COLLAPSED_PREVIEW_LIMIT
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    item(key = "section_header_${category.name}", contentType = "category_header") {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 2.dp),
+                .padding(start = 2.dp, end = 2.dp, top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -724,101 +723,217 @@ private fun ProfileSearchCategorySection(
                 color = palette.headerInk,
             )
         }
+    }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(),
-            shape = RoundedCornerShape(22.dp),
-            color = palette.cardContainer,
-            border = BorderStroke(1.dp, palette.cardBorder),
-            tonalElevation = 0.dp,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                when (category) {
-                    ProfileSearchCategory.QUOTES -> {
-                        val shown = if (expanded) results.quotes else results.quotes.take(COLLAPSED_PREVIEW_LIMIT)
-                        shown.forEachIndexed { index, hit ->
-                            if (index > 0) CategoryCardDivider(palette.cardDivider, inset = true)
-                            QuoteResultRow(
-                                hit = hit,
-                                query = query,
-                                palette = palette,
-                                onClick = { onOpenQuote(hit) },
-                            )
-                        }
-                    }
-                    ProfileSearchCategory.BOOKMARKS -> {
-                        val shown = if (expanded) results.bookmarks else results.bookmarks.take(COLLAPSED_PREVIEW_LIMIT)
-                        shown.forEachIndexed { index, hit ->
-                            if (index > 0) CategoryCardDivider(palette.cardDivider, inset = true)
-                            BookmarkResultRow(
-                                hit = hit,
-                                palette = palette,
-                                onClick = { onOpenBookmark(hit) },
-                            )
-                        }
-                    }
-                    ProfileSearchCategory.READING_QUEUE -> {
-                        val shown = if (expanded) results.readingQueue else results.readingQueue.take(COLLAPSED_PREVIEW_LIMIT)
-                        shown.forEachIndexed { index, hit ->
-                            if (index > 0) CategoryCardDivider(palette.cardDivider, inset = true)
-                            ReadingQueueResultRow(
-                                hit = hit,
-                                palette = palette,
-                                onClick = { onOpenReadingQueue(hit) },
-                            )
-                        }
-                    }
-                    ProfileSearchCategory.READING_LOG -> {
-                        val shown = if (expanded) results.readingLog else results.readingLog.take(COLLAPSED_PREVIEW_LIMIT)
-                        shown.forEachIndexed { index, hit ->
-                            if (index > 0) CategoryCardDivider(palette.cardDivider, inset = true)
-                            ReadingLogResultRow(
-                                hit = hit,
-                                palette = palette,
-                                onClick = { onOpenReadingLog(hit) },
-                            )
-                        }
-                    }
-                    ProfileSearchCategory.ACHIEVEMENTS -> {
-                        val shown = if (expanded) results.achievements else results.achievements.take(COLLAPSED_PREVIEW_LIMIT)
-                        shown.forEachIndexed { index, hit ->
-                            if (index > 0) CategoryCardDivider(palette.cardDivider, inset = true)
-                            AchievementResultRow(
-                                hit = hit,
-                                palette = palette,
-                                onClick = { onOpenAchievement(hit) },
-                            )
-                        }
-                    }
-                }
-
-                if (totalCount > COLLAPSED_PREVIEW_LIMIT) {
-                    val remaining = totalCount - COLLAPSED_PREVIEW_LIMIT
-                    CategoryCardDivider(palette.cardDivider, inset = false)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 46.dp)
-                            .clickable(role = Role.Button, onClick = onToggleExpand)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = if (expanded) {
-                                stringResource(R.string.profile_search_show_less)
-                            } else {
-                                showMoreLabel(category, remaining)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accentInk,
-                        )
-                    }
+    when (category) {
+        ProfileSearchCategory.QUOTES -> {
+            val shown = if (expanded) results.quotes else results.quotes.take(COLLAPSED_PREVIEW_LIMIT)
+            itemsIndexed(
+                items = shown,
+                key = { _, hit -> "quote_${hit.quoteId}" },
+                contentType = { _, _ -> "quote_hit" },
+            ) { index, hit ->
+                CategoryCardSlice(
+                    isFirst = index == 0,
+                    isLast = index == shown.lastIndex && !hasFooter,
+                    palette = palette,
+                    showTopDivider = index > 0,
+                    insetDivider = true,
+                ) {
+                    QuoteResultRow(
+                        hit = hit,
+                        query = query,
+                        palette = palette,
+                        onClick = { onOpenQuote(hit) },
+                    )
                 }
             }
         }
+        ProfileSearchCategory.BOOKMARKS -> {
+            val shown = if (expanded) results.bookmarks else results.bookmarks.take(COLLAPSED_PREVIEW_LIMIT)
+            itemsIndexed(
+                items = shown,
+                key = { _, hit -> "bookmark_${hit.bookmarkId}" },
+                contentType = { _, _ -> "bookmark_hit" },
+            ) { index, hit ->
+                CategoryCardSlice(
+                    isFirst = index == 0,
+                    isLast = index == shown.lastIndex && !hasFooter,
+                    palette = palette,
+                    showTopDivider = index > 0,
+                    insetDivider = true,
+                ) {
+                    BookmarkResultRow(
+                        hit = hit,
+                        palette = palette,
+                        onClick = { onOpenBookmark(hit) },
+                    )
+                }
+            }
+        }
+        ProfileSearchCategory.READING_QUEUE -> {
+            val shown = if (expanded) results.readingQueue else results.readingQueue.take(COLLAPSED_PREVIEW_LIMIT)
+            itemsIndexed(
+                items = shown,
+                key = { _, hit -> "queue_${hit.entryId}" },
+                contentType = { _, _ -> "queue_hit" },
+            ) { index, hit ->
+                CategoryCardSlice(
+                    isFirst = index == 0,
+                    isLast = index == shown.lastIndex && !hasFooter,
+                    palette = palette,
+                    showTopDivider = index > 0,
+                    insetDivider = true,
+                ) {
+                    ReadingQueueResultRow(
+                        hit = hit,
+                        palette = palette,
+                        onClick = { onOpenReadingQueue(hit) },
+                    )
+                }
+            }
+        }
+        ProfileSearchCategory.READING_LOG -> {
+            val shown = if (expanded) results.readingLog else results.readingLog.take(COLLAPSED_PREVIEW_LIMIT)
+            itemsIndexed(
+                items = shown,
+                key = { _, hit -> "log_${hit.entryId}" },
+                contentType = { _, _ -> "log_hit" },
+            ) { index, hit ->
+                CategoryCardSlice(
+                    isFirst = index == 0,
+                    isLast = index == shown.lastIndex && !hasFooter,
+                    palette = palette,
+                    showTopDivider = index > 0,
+                    insetDivider = true,
+                ) {
+                    ReadingLogResultRow(
+                        hit = hit,
+                        palette = palette,
+                        onClick = { onOpenReadingLog(hit) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (hasFooter) {
+        val remaining = totalCount - COLLAPSED_PREVIEW_LIMIT
+        item(key = "section_footer_${category.name}", contentType = "category_footer") {
+            CategoryCardSlice(
+                isFirst = false,
+                isLast = true,
+                palette = palette,
+                showTopDivider = true,
+                insetDivider = false,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                        .clickable(role = Role.Button, onClick = onToggleExpand)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = if (expanded) {
+                            stringResource(R.string.profile_search_show_less)
+                        } else {
+                            showMoreLabel(category, remaining)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accentInk,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders one virtualized slice of a grouped category card with continuous outer borders
+ * and rounded top/bottom caps so expanded results stay virtualized in the parent [LazyColumn].
+ */
+@Composable
+private fun CategoryCardSlice(
+    isFirst: Boolean,
+    isLast: Boolean,
+    palette: ProfileSearchCategoryPalette,
+    showTopDivider: Boolean,
+    insetDivider: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val shape = remember(isFirst, isLast) {
+        when {
+            isFirst && isLast -> RoundedCornerShape(CategoryCardCornerRadius)
+            isFirst -> RoundedCornerShape(topStart = CategoryCardCornerRadius, topEnd = CategoryCardCornerRadius)
+            isLast -> RoundedCornerShape(bottomStart = CategoryCardCornerRadius, bottomEnd = CategoryCardCornerRadius)
+            else -> RectangleShape
+        }
+    }
+    val borderColor = palette.cardBorder
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.cardContainer)
+            .drawWithCache {
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val w = size.width
+                val h = size.height
+                val maxRadius = if (isFirst && isLast) {
+                    ((minOf(w, h) - strokePx) / 2f).coerceAtLeast(0f)
+                } else {
+                    minOf((w - strokePx) / 2f, h - half).coerceAtLeast(0f)
+                }
+                val radius = (CategoryCardCornerRadius.toPx() - half).coerceIn(0f, maxRadius)
+                val stroke = Stroke(width = strokePx)
+                val openBorderPath = when {
+                    isFirst && isLast -> null
+                    isFirst -> Path().apply {
+                        moveTo(half, h)
+                        lineTo(half, half + radius)
+                        arcTo(Rect(half, half, half + 2f * radius, half + 2f * radius), 180f, 90f, false)
+                        lineTo(w - half - radius, half)
+                        arcTo(Rect(w - half - 2f * radius, half, w - half, half + 2f * radius), 270f, 90f, false)
+                        lineTo(w - half, h)
+                    }
+                    isLast -> Path().apply {
+                        moveTo(half, 0f)
+                        lineTo(half, h - half - radius)
+                        arcTo(Rect(half, h - half - 2f * radius, half + 2f * radius, h - half), 180f, -90f, false)
+                        lineTo(w - half - radius, h - half)
+                        arcTo(Rect(w - half - 2f * radius, h - half - 2f * radius, w - half, h - half), 90f, -90f, false)
+                        lineTo(w - half, 0f)
+                    }
+                    else -> null
+                }
+                onDrawWithContent {
+                    drawContent()
+                    if (w <= strokePx || h <= strokePx) return@onDrawWithContent
+                    when {
+                        isFirst && isLast -> drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius(radius, radius),
+                            style = stroke,
+                        )
+                        openBorderPath != null -> drawPath(openBorderPath, color = borderColor, style = stroke)
+                        else -> {
+                            drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokePx)
+                            drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokePx)
+                        }
+                    }
+                }
+            },
+    ) {
+        if (showTopDivider) {
+            CategoryCardDivider(palette.cardDivider, inset = insetDivider)
+        }
+        content()
     }
 }
 
@@ -1221,100 +1336,6 @@ private fun ReadingLogResultRow(
 }
 
 @Composable
-private fun AchievementResultRow(
-    hit: AchievementSearchHit,
-    palette: ProfileSearchCategoryPalette,
-    onClick: () -> Unit,
-) {
-    val item = hit.achievement
-    val titleAnnotated = remember(item.title, hit.titleSpans, palette.highlightFill, palette.highlightInk) {
-        SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = item.title,
-            spans = hit.titleSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-    val descAnnotated = remember(item.description, hit.descriptionSpans, palette.highlightFill, palette.highlightInk) {
-        SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = item.description,
-            spans = hit.descriptionSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-    val statusColor = if (item.unlocked) palette.accentInk else palette.subtitleInk
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryItemBadge(
-            icon = Icons.Outlined.EmojiEvents,
-            palette = palette,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = titleAnnotated,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                fontWeight = FontWeight.Medium,
-                color = palette.titleInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = descAnnotated,
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = palette.subtitleInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                Icon(
-                    imageVector = if (item.unlocked) Icons.Outlined.CheckCircle else Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(15.dp),
-                )
-                val progressText = item.progressLabel?.takeIf { it.isNotBlank() }
-                    ?: "${item.currentValue}/${item.targetValue}"
-                Text(
-                    text = stringResource(
-                        if (item.unlocked) R.string.profile_search_achievement_unlocked
-                        else R.string.profile_search_achievement_progress,
-                        progressText,
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = statusColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.accentInk,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
 private fun ProfileSearchStatusPlaceholder(
     icon: ImageVector,
     title: String,
@@ -1357,7 +1378,6 @@ private fun categoryDisplayName(category: ProfileSearchCategory): String = strin
         ProfileSearchCategory.BOOKMARKS -> R.string.profile_search_category_bookmarks
         ProfileSearchCategory.READING_QUEUE -> R.string.profile_search_category_reading_queue
         ProfileSearchCategory.READING_LOG -> R.string.profile_search_category_reading_log
-        ProfileSearchCategory.ACHIEVEMENTS -> R.string.profile_search_category_achievements
     },
 )
 
@@ -1366,7 +1386,6 @@ private fun categoryHeaderIcon(category: ProfileSearchCategory): ImageVector = w
     ProfileSearchCategory.BOOKMARKS -> Icons.Outlined.BookmarkBorder
     ProfileSearchCategory.READING_QUEUE -> Icons.Rounded.Checklist
     ProfileSearchCategory.READING_LOG -> Icons.Rounded.History
-    ProfileSearchCategory.ACHIEVEMENTS -> Icons.Outlined.EmojiEvents
 }
 
 @Composable
@@ -1376,7 +1395,6 @@ private fun showMoreLabel(category: ProfileSearchCategory, count: Int): String =
         ProfileSearchCategory.BOOKMARKS -> R.plurals.profile_search_more_bookmarks
         ProfileSearchCategory.READING_QUEUE -> R.plurals.profile_search_more_queue
         ProfileSearchCategory.READING_LOG -> R.plurals.profile_search_more_log
-        ProfileSearchCategory.ACHIEVEMENTS -> R.plurals.profile_search_more_achievements
     },
     count,
     count,

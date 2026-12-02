@@ -109,6 +109,12 @@
     <string name="shelf_add_new">New shelf</string>
     <string name="shelf_add_new_hint">Make one and name it</string>
     <string name="shelf_menu_rename">Rename</string>
+    <string name="shelf_sort_books">Sort books</string>
+    <string name="shelf_sort_last_read">Last read</string>
+    <string name="shelf_sort_title">Title (A–Z)</string>
+    <string name="shelf_sort_author">Author</string>
+    <string name="shelf_sort_date_added">Date added</string>
+    <string name="shelf_update_failed">Couldn’t update the shelf</string>
     <string name="shelf_menu_delete">Delete</string>
     <string name="shelf_menu_remove_from_shelf">Remove from shelf</string>
 
@@ -476,7 +482,7 @@
         <item quantity="one">%1$d bookmark</item>
         <item quantity="other">%1$d bookmarks</item>
     </plurals>
-    <string name="profile_search_hint">Search quotes, queue, log, achievements…</string>
+    <string name="profile_search_hint">Search in profile</string>
     <string name="profile_coming_soon">Coming soon</string>
     <string name="profile_achievements">Achievements</string>
     <string name="profile_stats">Statistics</string>
@@ -528,6 +534,12 @@
     <string name="scan_access_lost">Lost access to this folder</string>
     <string name="scan_access_lost_hint">Pick it again to carry on.</string>
     <string name="scan_pick_again">Pick a folder</string>
+    <string name="scan_shelf_target">Shelf: %1$s</string>
+    <string name="scan_shelf_none">No shelf</string>
+    <string name="scan_shelf_create">Create a new shelf</string>
+    <string name="scan_shelf_name">Shelf name</string>
+    <string name="scan_shelf_unavailable">Shelf unavailable</string>
+    <string name="scan_shelf_duplicates">Selected files already in your library move to this shelf.</string>
     <string name="metadata_back">Back</string>
     <string name="metadata_retry">Try again</string>
     <string name="metadata_cover_preview">Book cover preview</string>
@@ -671,7 +683,6 @@
     <string name="profile_search_category_bookmarks">Bookmarks</string>
     <string name="profile_search_category_reading_queue">Reading Queue</string>
     <string name="profile_search_category_reading_log">Reading Log</string>
-    <string name="profile_search_category_achievements">Achievements</string>
     <string name="profile_search_hide_category">Hide %1$s</string>
     <string name="profile_search_show_category">Show %1$s</string>
     <string name="profile_search_drag_category">Drag to reorder %1$s</string>
@@ -679,7 +690,7 @@
     <string name="profile_search_move_down">Move %1$s down</string>
     <string name="profile_search_show_less">Show fewer</string>
     <string name="profile_search_empty_prompt_title">Search across your profile</string>
-    <string name="profile_search_empty_prompt_subtitle">Find saved quotes, bookmarks, Reading Queue intentions, Reading Log history, and achievements in one place.</string>
+    <string name="profile_search_empty_prompt_subtitle">Find quotes, bookmarks, Reading Queue entries, and Reading Log history.</string>
     <string name="profile_search_no_results_title">No results for “%1$s”</string>
     <string name="profile_search_no_results_subtitle">Check the spelling or show hidden categories in Category order.</string>
     <string name="profile_search_all_hidden_title">All categories are hidden</string>
@@ -688,24 +699,4 @@
     <string name="profile_search_meta_chapter">%1$s · Ch. %2$d</string>
     <string name="profile_search_quoted_text">“%1$s”</string>
     <string name="profile_search_log_subtitle_with_author">%1$s · %2$s</string>
-    <string name="profile_search_achievement_unlocked">Unlocked · %1$s</string>
-    <string name="profile_search_achievement_progress">In progress · %1$s</string>
-
-    <!-- Reader achievements catalog -->
-    <string name="achievement_first_book_title">First Chapter Closed</string>
-    <string name="achievement_first_book_desc">Finish your first book</string>
-    <string name="achievement_five_books_title">Steady Reader</string>
-    <string name="achievement_five_books_desc">Finish 5 books</string>
-    <string name="achievement_twenty_five_books_title">Personal Library</string>
-    <string name="achievement_twenty_five_books_desc">Finish 25 books</string>
-    <string name="achievement_time_well_spent_title">Time Well Spent</string>
-    <string name="achievement_time_well_spent_desc">Read for 10 hours in total</string>
-    <string name="achievement_hundred_hours_title">Deep Immersion</string>
-    <string name="achievement_hundred_hours_desc">Read for 100 hours in total</string>
-    <string name="achievement_week_streak_title">Week of Reading</string>
-    <string name="achievement_week_streak_desc">Keep a 7-day reading streak</string>
-    <string name="achievement_quote_keeper_title">Keeper of Words</string>
-    <string name="achievement_quote_keeper_desc">Save 10 quotes in your books</string>
-    <string name="achievement_curious_queue_title">Next on the Desk</string>
-    <string name="achievement_curious_queue_desc">Keep 5 books in your Reading Queue</string>
 </resources>

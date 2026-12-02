@@ -3,11 +3,23 @@
     <string name="reading_log_filter_all">All</string>
     <string name="reading_log_filter_reading">Reading</string>
     <string name="reading_log_no_dates">Dates not recorded</string>
-    <string name="reading_log_last_opened_short">Last opened %1$s</string>
+    <string name="reading_log_last_opened_short">Opened %1$s</string>
     <string name="reading_log_filter_empty">No readings here yet</string>
     <string name="reading_log_filter_empty_hint">Readings with this status will appear here.</string>
     <string name="reading_log_show_all">Show all readings</string>
     <string name="reading_log_progress_percent">%1$d%%</string>
     <string name="reading_log_progress_read">%1$d%% read</string>
     <string name="reading_log_progress_stopped">Stopped at %1$d%%</string>
+    <string name="reading_log_sort_short_finished_newest">Newest</string>
+    <string name="reading_log_sort_short_finished_oldest">Oldest</string>
+    <string name="reading_log_sort_short_started_newest">Started</string>
+    <string name="reading_log_sort_short_started_oldest">Earliest</string>
+    <string name="reading_log_sort_short_manual">Manual</string>
+    <string name="reading_log_verdict_5">Masterpiece</string>
+    <string name="reading_log_verdict_4">Recommended</string>
+    <string name="reading_log_verdict_3">Good read</string>
+    <string name="reading_log_verdict_2">Mixed</string>
+    <string name="reading_log_verdict_1">Not for me</string>
+    <string name="reading_log_note_expand">Expand review</string>
+    <string name="reading_log_note_collapse">Collapse review</string>
 </resources>

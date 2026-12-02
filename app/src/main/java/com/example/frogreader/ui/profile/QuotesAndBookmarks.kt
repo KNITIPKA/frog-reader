@@ -8,6 +8,8 @@ import com.example.frogreader.data.model.Quote
 
 internal data class SavedBookmark(val book: Book, val bookmark: Bookmark)
 
+private val COLLAPSE_WHITESPACE = Regex("\\s+")
+
 /** Counts belong to the selected book, independent of search filtering. */
 internal data class BookQuotesAndBookmarks(val book: Book, val quotes: List<Quote>, val bookmarks: List<SavedBookmark>) {
     val quoteCount: Int get() = book.quotes.size
@@ -16,7 +18,7 @@ internal data class BookQuotesAndBookmarks(val book: Book, val quotes: List<Quot
 
 /** Display-only: the raw preview also anchors file replacement and must remain untouched. */
 internal fun bookmarkExcerpt(preview: String): String {
-    val text = preview.trim().replace(Regex("\\s+"), " ")
+    val text = preview.trim().replace(COLLAPSE_WHITESPACE, " ")
     if (preview.length < BOOKMARK_PREVIEW_CHARS || text.isEmpty() || text.last() in ".!?…。！？\"”»") return text
     val safeText = text.trimEnd { it.isHighSurrogate() }
     val lastSpace = safeText.lastIndexOf(' ')

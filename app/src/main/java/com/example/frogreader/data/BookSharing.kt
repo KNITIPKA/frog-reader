@@ -13,12 +13,20 @@ import java.util.UUID
 
 internal data class BookTransferFormat(val extension: String, val mimeType: String)
 
-internal fun bookTransferFormat(format: BookFormat, nativeLabel: String?): BookTransferFormat = when (format) {
+internal fun bookTransferFormat(
+    format: BookFormat,
+    nativeLabel: String?,
+    zippedFb2: Boolean = false,
+): BookTransferFormat = when (format) {
     BookFormat.PDF -> BookTransferFormat("pdf", "application/pdf")
     BookFormat.TXT -> BookTransferFormat("txt", "text/plain")
     BookFormat.MD -> BookTransferFormat("md", "text/markdown")
     BookFormat.EPUB -> BookTransferFormat("epub", "application/epub+zip")
-    BookFormat.FB2 -> BookTransferFormat("fb2", "application/x-fictionbook+xml")
+    BookFormat.FB2 -> if (zippedFb2) {
+        BookTransferFormat("fb2.zip", "application/zip")
+    } else {
+        BookTransferFormat("fb2", "application/x-fictionbook+xml")
+    }
     BookFormat.MOBI -> when (nativeLabel) {
         "AZW3" -> BookTransferFormat("azw3", "application/vnd.amazon.mobi8-ebook")
         "PalmDOC" -> BookTransferFormat("prc", "application/x-mobipocket-ebook")
@@ -49,7 +57,9 @@ internal object BookSharing {
         val book = repository.ensurePdfAnnotations(bookId) ?: throw IOException("Book no longer exists.")
         val source = repository.bookFileFor(book) ?: throw IOException("Book file is missing.")
         val nativeLabel = runCatching { repository.metadataFileInfo(book).label }.getOrNull()
-        val format = bookTransferFormat(book.format, nativeLabel)
+        val zippedFb2 = book.format == BookFormat.FB2 &&
+            com.example.frogreader.data.parser.BookParsers.isZippedFb2(source)
+        val format = bookTransferFormat(book.format, nativeLabel, zippedFb2 = zippedFb2)
         val root = File(cacheDir, "shared-books").apply { mkdirs() }
         // Keep recent attachments available to receivers; reclaim only old share snapshots.
         val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000

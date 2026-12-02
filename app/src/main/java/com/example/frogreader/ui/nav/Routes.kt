@@ -46,6 +46,9 @@ data class ReaderRoute(val bookId: String, val quoteId: String? = null, val book
 data object SettingsRoute
 
 @Serializable
+data object UpdatesRoute
+
+@Serializable
 data object StatsRoute
 
 /** The two destinations the navigation bar switches between. */

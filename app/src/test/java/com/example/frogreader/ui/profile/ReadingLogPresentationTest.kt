@@ -68,4 +68,16 @@ class ReadingLogPresentationTest {
         assertEquals(2, readingLogMoveTarget(all, visible, ReadingLogSort.MANUAL, first.id, 1))
         assertEquals(0, readingLogMoveTarget(all, visible, ReadingLogSort.MANUAL, otherMonth.id, 0))
     }
+
+    @Test fun `rating verdicts map all half star steps cleanly`() {
+        assertEquals(ReadingLogRatingVerdict.NOT_FOR_ME, readingLogRatingVerdict(2))
+        assertEquals(ReadingLogRatingVerdict.NOT_FOR_ME, readingLogRatingVerdict(3))
+        assertEquals(ReadingLogRatingVerdict.MIXED, readingLogRatingVerdict(4))
+        assertEquals(ReadingLogRatingVerdict.MIXED, readingLogRatingVerdict(5))
+        assertEquals(ReadingLogRatingVerdict.GOOD_READ, readingLogRatingVerdict(6))
+        assertEquals(ReadingLogRatingVerdict.GOOD_READ, readingLogRatingVerdict(7))
+        assertEquals(ReadingLogRatingVerdict.RECOMMENDED, readingLogRatingVerdict(8))
+        assertEquals(ReadingLogRatingVerdict.RECOMMENDED, readingLogRatingVerdict(9))
+        assertEquals(ReadingLogRatingVerdict.MASTERPIECE, readingLogRatingVerdict(10))
+    }
 }
