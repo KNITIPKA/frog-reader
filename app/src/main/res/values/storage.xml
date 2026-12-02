@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_storage_title">Storage</string>
+    <string name="settings_storage_summary_default">Manage library &amp; cache</string>
+    <string name="settings_storage_summary_with_cache">%1$s · %2$s cache</string>
+    <string name="settings_storage_summary_total_only">%1$s used</string>
+
+    <string name="storage_hero_label">Used by FrogReader</string>
+    <string name="storage_measuring">Calculating storage…</string>
+    <string name="storage_empty_summary">No books stored yet</string>
+    <string name="storage_summary_books_and_cache">%1$s · %2$s cache</string>
+    <string name="storage_summary_books_clean_cache">%1$s · Cache is clear</string>
+    <string name="storage_summary_cache_only">%1$s in reader cache</string>
+    <string name="storage_clear_cache_action">Clear cache · %1$s</string>
+    <string name="storage_clear_cache_clean">Cache is clear</string>
+    <string name="storage_clearing_cache">Clearing cache…</string>
+    <string name="storage_bar_a11y_empty">Storage breakdown: empty</string>
+    <string name="storage_bar_a11y_summary">Storage breakdown: %1$s</string>
+    <string name="storage_bar_a11y_item">%1$s %2$s</string>
+    <string name="storage_load_error">Couldn\'t read storage usage</string>
+    <string name="storage_load_error_subtitle">Please try again in a moment.</string>
+    <string name="storage_retry">Try again</string>
+
+    <string name="storage_breakdown_section">Breakdown</string>
+    <string name="storage_category_books">Books</string>
+    <string name="storage_category_covers">Covers</string>
+    <string name="storage_category_fonts">Custom fonts</string>
+    <string name="storage_category_cache">Reader cache</string>
+    <string name="storage_category_data">Library data</string>
+
+    <string name="storage_books_subtitle_empty">Offline library files</string>
+    <string name="storage_books_subtitle">%1$s · Offline library files</string>
+    <string name="storage_covers_subtitle_empty">Library thumbnails</string>
+    <string name="storage_covers_subtitle">%1$s · Library thumbnails</string>
+    <string name="storage_fonts_subtitle_empty">No custom fonts imported</string>
+    <string name="storage_fonts_subtitle">%1$s · Imported reader fonts</string>
+    <string name="storage_cache_subtitle">Parsed chapters, illustrations &amp; page layouts · Rebuilt automatically</string>
+    <string name="storage_data_subtitle">Database, progress, notes &amp; bookmarks</string>
+
+    <string name="storage_optimize_section">Library optimization</string>
+    <string name="storage_optimize_title">Compact library files</string>
+    <string name="storage_optimize_desc_both">%1$s (%2$s) and %3$s (%4$s) can be compacted to save space. Reading progress, quotes, and bookmarks stay untouched.</string>
+    <string name="storage_optimize_desc_fb2_only">%1$s (%2$s) can be compressed to save space. Reading progress, quotes, and bookmarks stay untouched.</string>
+    <string name="storage_optimize_desc_covers_only">%1$s (%2$s) can be resized and compressed to save space. Reading progress, quotes, and bookmarks stay untouched.</string>
+    <string name="storage_optimize_action">Optimize library</string>
+    <string name="storage_optimizing_progress">Optimizing %1$d of %2$d</string>
+    <string name="storage_optimizing_preparing">Optimizing library…</string>
+    <string name="storage_optimizing_reassurance">Reading progress, quotes, and bookmarks stay untouched.</string>
+    <string name="storage_optimized_title">Library is optimized</string>
+    <string name="storage_optimized_subtitle">All books and covers are stored in compact formats.</string>
+
+    <string name="storage_footer_reassurance">Clearing cache never removes books, reading progress, quotes, or bookmarks. Cached layouts and illustrations are rebuilt automatically when needed.</string>
+
+    <string name="storage_snackbar_cache_cleared">Freed %1$s</string>
+    <string name="storage_snackbar_cache_already_clear">Cache is already clear</string>
+    <string name="storage_snackbar_optimized_freed">Library optimized · Freed %1$s</string>
+    <string name="storage_snackbar_optimized_no_savings">Library optimization finished</string>
+    <string name="storage_snackbar_clear_failed">Couldn\'t clear reader cache. Please try again.</string>
+    <string name="storage_snackbar_optimize_failed">Couldn\'t finish optimizing your library. Please try again.</string>
+
+    <plurals name="storage_books_count">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="storage_covers_count">
+        <item quantity="one">%1$d cover</item>
+        <item quantity="other">%1$d covers</item>
+    </plurals>
+    <plurals name="storage_fonts_count">
+        <item quantity="one">%1$d font</item>
+        <item quantity="other">%1$d fonts</item>
+    </plurals>
+    <plurals name="storage_plain_fb2_count">
+        <item quantity="one">%1$d uncompressed FB2 book</item>
+        <item quantity="other">%1$d uncompressed FB2 books</item>
+    </plurals>
+    <plurals name="storage_oversized_covers_count">
+        <item quantity="one">%1$d oversized cover</item>
+        <item quantity="other">%1$d oversized covers</item>
+    </plurals>
+</resources>
