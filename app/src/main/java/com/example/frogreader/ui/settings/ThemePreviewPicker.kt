@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -34,12 +33,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -55,7 +59,6 @@ import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.ui.theme.ThemePreviewCoverColors
-import com.example.frogreader.ui.theme.animatedColorScheme
 import com.example.frogreader.ui.theme.appColorSchemeFor
 import com.example.frogreader.ui.theme.displayNameRes
 import com.example.frogreader.ui.theme.floatingSurface
@@ -109,14 +112,13 @@ private fun ThemePreviewOption(
     modifier: Modifier,
     enabled: Boolean,
 ) {
-    val target = appColorSchemeFor(theme, settings.dynamicColor)
-    val scheme = animatedColorScheme(target)
+    val scheme = appColorSchemeFor(theme, settings.dynamicColor)
     val selected = theme == effectiveTheme
-    val selection by animateFloatAsState(
+    val selectionState = animateFloatAsState(
         if (selected) 1f else 0f, tween(220), label = "themePreviewSelection",
     )
-    val border by animateColorAsState(
-        if (selected) target.primary else target.outlineVariant.copy(alpha = .24f),
+    val borderColorState = animateColorAsState(
+        if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = .24f),
         tween(220), label = "themePreviewOutline",
     )
     val covers = themePreviewCoverColorsFor(theme, scheme, settings.dynamicColor)
@@ -156,7 +158,8 @@ private fun ThemePreviewOption(
             scheme = scheme,
             covers = covers,
             dark = theme.isDark(),
-            border = BorderStroke(.5.dp + 1.dp * selection, border),
+            selectionState = selectionState,
+            borderColorState = borderColorState,
             modifier = specimenModifier,
         )
     }
@@ -179,21 +182,39 @@ private fun MiniLibrary(
     scheme: ColorScheme,
     covers: ThemePreviewCoverColors,
     dark: Boolean,
-    border: BorderStroke,
+    selectionState: State<Float>,
+    borderColorState: State<Color>,
     modifier: Modifier,
 ) {
     BoxWithConstraints(modifier.aspectRatio(.8f).clearAndSetSemantics { }) {
         // Scale the entire drawing together; device font size affects only the real labels.
         val unit = maxWidth / 114f
+        val cornerRadius = unit * 16
         val cardSurface = if (dark) scheme.surfaceContainerHighest else scheme.floatingSurface
         val placeholder = lerp(cardSurface, scheme.onSurface, if (dark) .24f else .1f)
         val selectedTab = if (dark) scheme.secondaryContainer else scheme.primaryContainer
         val onSelectedTab = if (dark) scheme.onSecondaryContainer else scheme.onPrimaryContainer
         Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(unit * 16),
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = (.5.dp + 1.dp * selectionState.value).toPx()
+                    val halfStroke = strokePx / 2f
+                    val radiusPx = (cornerRadius.toPx() - halfStroke).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = borderColorState.value,
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(
+                            (size.width - strokePx).coerceAtLeast(0f),
+                            (size.height - strokePx).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                        style = Stroke(width = strokePx),
+                    )
+                },
+            shape = RoundedCornerShape(cornerRadius),
             color = if (dark) scheme.surfaceContainerHigh else scheme.background,
-            border = border,
             shadowElevation = 2.dp,
             tonalElevation = 0.dp,
         ) {

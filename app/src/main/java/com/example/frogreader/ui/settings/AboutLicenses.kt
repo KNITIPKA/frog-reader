@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
 
 internal enum class AboutLicensePage { APP, THIRD_PARTY }
 
+private val LicenseParagraphSplitRegex = Regex("\\n\\s*\\n")
+
 /** Packaged texts remain available without a network connection. */
 @Composable
 internal fun AboutLicensesDialog(initialPage: AboutLicensePage, onDismiss: () -> Unit) {
@@ -53,7 +55,7 @@ internal fun AboutLicensesDialog(initialPage: AboutLicensePage, onDismiss: () ->
                 }
                 files.flatMap { file ->
                     context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
-                        .split(Regex("\\n\\s*\\n"))
+                        .split(LicenseParagraphSplitRegex)
                 }
             }.getOrDefault(listOf(unavailable))
         }
@@ -84,11 +86,15 @@ internal fun AboutLicensesDialog(initialPage: AboutLicensePage, onDismiss: () ->
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (page == AboutLicensePage.APP) {
-                        item {
+                        item(key = "app_notice", contentType = "notice") {
                             Text(stringResource(R.string.settings_about_license_notice), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    items(paragraphs.size) { index ->
+                    items(
+                        count = paragraphs.size,
+                        key = { index -> "${page.name}:$index" },
+                        contentType = { "paragraph" },
+                    ) { index ->
                         Text(paragraphs[index], style = MaterialTheme.typography.bodySmall)
                     }
                 }

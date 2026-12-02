@@ -3,6 +3,8 @@ package com.example.frogreader.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.PdfToolbarAppearance
@@ -12,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,16 +64,20 @@ class SettingsRestoreRecoveryTest {
     }
 
     @Test
-    fun `PDF toolbar appearance defaults to glass and survives settings restore`() = runTest {
+    fun `PDF toolbar appearance defaults to solid and survives settings restore`() = runTest {
         val repository = repository()
-        assertEquals(PdfToolbarAppearance.GLASS, repository.appSettings.first().pdfToolbarAppearance)
+        assertEquals(PdfToolbarAppearance.SOLID, repository.appSettings.first().pdfToolbarAppearance)
 
         repository.updateApp { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.CLEAR) }
         val snapshot = repository.snapshotForBackup()
         assertEquals(PdfToolbarAppearance.CLEAR, snapshot.app.pdfToolbarAppearance)
 
-        repository.updateApp { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.SOLID) }
+        preferences.edit { prefs -> prefs[stringPreferencesKey("pdf_toolbar_appearance")] = "GLASS" }
         assertEquals(PdfToolbarAppearance.SOLID, repository().appSettings.first().pdfToolbarAppearance)
+
+        val legacyJson = """{"reader":{},"app":{"pdfToolbarAppearance":"GLASS"}}"""
+        val decodedLegacy = Json { ignoreUnknownKeys = true }.decodeFromString<BackupSettings>(legacyJson)
+        assertEquals(PdfToolbarAppearance.SOLID, decodedLegacy.app.pdfToolbarAppearance)
 
         repository.applyBackupSettings(snapshot)
         assertEquals(snapshot.app, repository().appSettings.first())

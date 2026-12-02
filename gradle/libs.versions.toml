@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 # Kotlin version for compiler plugins (Compose, serialization).
 # Compose and serialization plugins use the same Kotlin compiler version.
 kotlin = "2.4.20"

@@ -23,14 +23,15 @@ import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingLogEntry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
@@ -123,13 +124,22 @@ class BackupViewModel(
 
     private val operationMutex = Mutex()
 
-    val librarySummary: StateFlow<LibrarySummary> = combine(app.bookRepository.books, app.bookRepository.readingQueue, app.bookRepository.readingLog) { books, list, log ->
-        summarizeLibrary(books, list.mapNotNull { it.attachment }, log)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val librarySummary: StateFlow<LibrarySummary> = combine(
+        app.bookRepository.books,
+        app.bookRepository.readingQueue,
+        app.bookRepository.readingLog,
+    ) { books, list, log ->
+        Triple(books, list, log)
     }
+        .mapLatest { (books, list, log) ->
+            summarizeLibrary(books, list.mapNotNull { it.attachment }, log)
+        }
+        .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = summarizeLibrary(app.bookRepository.books.value, app.bookRepository.readingQueue.value.mapNotNull { it.attachment }, app.bookRepository.readingLog.value),
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = LibrarySummary(),
         )
 
     private val _snapshots = MutableStateFlow<List<Snapshot>>(emptyList())
@@ -156,6 +166,7 @@ class BackupViewModel(
     val lastBackupAt: StateFlow<Long?> = app.settingsRepository.lastBackupAt
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val _snapshotsActive = MutableStateFlow(false)
     private var snapshotRefreshJob: Job? = null
     private var snapshotRefreshVersion = 0L
     private var folderChangeJob: Job? = null
@@ -164,11 +175,17 @@ class BackupViewModel(
     init {
         // A scheduled backup runs outside this ViewModel. Observing its timestamp
         // keeps the folder history current when the worker finishes while the
-        // settings screen is open, as well as on initial load and folder changes.
+        // backup settings page is open, as well as on first visit and folder changes.
         viewModelScope.launch {
+            _snapshotsActive.first { it }
             combine(folder, lastBackupAt) { folderUri, recordedAt -> folderUri to recordedAt }
                 .collect { (folderUri, _) -> refreshSnapshots(folderUri) }
         }
+    }
+
+    /** Starts observing backup folder snapshots once the Backup screen is actually opened. */
+    fun activate() {
+        _snapshotsActive.value = true
     }
 
     fun suggestedFileName(): String = backups.suggestedFileName()
@@ -271,7 +288,7 @@ class BackupViewModel(
             }
 
             recordSuccessfulBackupAtBestEffort()
-            _state.value = State.ExportDone(librarySummary.value.bookCount)
+            _state.value = State.ExportDone(app.bookRepository.books.value.size)
         }
     }
 
@@ -307,7 +324,7 @@ class BackupViewModel(
             }
 
             recordSuccessfulBackupAtBestEffort()
-            _state.value = State.ExportDone(librarySummary.value.bookCount)
+            _state.value = State.ExportDone(app.bookRepository.books.value.size)
             refreshSnapshots(folderUri)
         }
     }

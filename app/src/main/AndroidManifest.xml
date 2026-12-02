@@ -69,16 +69,6 @@
         the app does not use.
     -->
 
-    <!--
-        WorkManager (pulled in by the home-screen widget through Glance) merges
-        FOREGROUND_SERVICE into the manifest. Nothing here ever runs one: the
-        only worker is a plain periodic backup, with no setExpedited and no
-        setForeground. Left in, targetSdk 36 requires a foreground service type
-        to be declared and justified in the Play Console for a service the app
-        never starts.
-    -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
-
     <application
         android:name=".FrogReaderApp"
         android:allowBackup="true"
@@ -151,6 +141,28 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_continue_reading" />
         </receiver>
+
+        <!--
+            Defer WorkManager initialization to on-demand Configuration.Provider on FrogReaderApp,
+            and disable EmojiCompat/ProcessLifecycle eager startup initializers (API 28+ uses native
+            system emoji rendering and MainActivity/Compose use LocalLifecycleOwner). Keep
+            ProfileInstallerInitializer so ART baseline profiles install on-device.
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>

@@ -27,6 +27,7 @@ import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.ShelfSortMode
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -245,7 +246,11 @@ class BackupArchiveTest {
 
     @Test
     fun `everything the user made survives a data-only round trip`() = runTest {
-        val bytes = seedSourceAndExport(books = listOf(book("a"), book("b")), mode = BackupMode.DATA)
+        val bytes = seedSourceAndExport(
+            books = listOf(book("a"), book("b")),
+            shelves = listOf(Shelf("s1", "Favourites", listOf("a", "b"), 1_000L, sortMode = ShelfSortMode.AUTHOR)),
+            mode = BackupMode.DATA,
+        )
         val restored = BackupArchive.restore(ByteArrayInputStream(bytes), targetFilesRoot)
 
         val repo = BookRepository(contextFor(targetFilesRoot))
@@ -266,6 +271,7 @@ class BackupArchiveTest {
         assertEquals("preview", a.bookmarks.single().preview)
         assertNull("DATA restore on fresh device clears unarchived book fileName", a.fileName)
         assertEquals(listOf("a", "b"), repo.shelves.value.single().bookIds)
+        assertEquals(ShelfSortMode.AUTHOR, repo.shelves.value.single().sortMode)
         assertEquals(3_600L, statsRepo.stats.value.dailySeconds["2026-08-09"])
         assertEquals(1_785_000_000_000L, statsRepo.stats.value.lastReadAtMillis)
         assertEquals(21f, restored.settings?.reader?.fontSizeSp)

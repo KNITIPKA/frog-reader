@@ -23,9 +23,28 @@ Tabler Icons — Copyright (c) 2020-2026 Paweł Kuna. MIT licence.
 The GitHub, Telegram and Signal icons are derived from Tabler Icons.
 https://github.com/tabler/tabler-icons
 
+Material Design Icons — Pictogrammers. Apache License 2.0.
+The dock library icon is derived from Material Design Icons.
+https://github.com/Templarian/MaterialDesign
+
+Lucide Icons — Copyright (c) 2026 Lucide Icons and Contributors. ISC license.
+The dock's profile icon is derived from Lucide.
+https://github.com/lucide-icons/lucide
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 Runtime libraries
 
-Rust engine — Rust standard library 1.90.0, JNI, LZ4, CRC32 and Brotli crates
+Rust engine — Rust standard library 1.90.0, JNI, DEFLATE (zlib-rs), CRC32 and Brotli crates
 (including brotli-decompressor 6.4.0, alloc-stdlib 0.3.0 and alloc-no-stdlib 3.0.0).
 The native engine is packaged in every APK. Exact crate versions are locked in
 rust/Cargo.lock. Original MIT, Apache-2.0, BSD-3-Clause, Unicode-3.0 and Rust

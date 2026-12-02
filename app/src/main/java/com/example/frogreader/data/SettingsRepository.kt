@@ -18,6 +18,8 @@ import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ProfileSearchCategory
+import com.example.frogreader.data.model.ProfileSearchCategoryOrderSerializer
+import com.example.frogreader.data.model.ProfileSearchHiddenCategoriesSerializer
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import java.io.File
@@ -227,7 +229,7 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val volumeKeyPaging: Boolean = true,
     val readerChromeStyle: ReaderChromeStyle = ReaderChromeStyle.FLOATING,
-    val pdfToolbarAppearance: PdfToolbarAppearance = PdfToolbarAppearance.GLASS,
+    val pdfToolbarAppearance: PdfToolbarAppearance = PdfToolbarAppearance.SOLID,
     val showPdfTopBar: Boolean = true,
     val showCollapsedReaderHandle: Boolean = false,
     val expandReaderPanelsOnSwipe: Boolean = false,
@@ -254,8 +256,10 @@ data class AppSettings(
     /** Stable mode name; unknown future modes fall back to newest completion in the log UI. */
     val readingLogSort: String = "FINISHED_NEWEST",
     /** User-customized order of categories in Profile Global Search. */
+    @kotlinx.serialization.Serializable(with = ProfileSearchCategoryOrderSerializer::class)
     val profileSearchCategoryOrder: List<ProfileSearchCategory> = ProfileSearchCategory.DEFAULT_ORDER,
     /** Categories hidden via the eye toggle in Profile Global Search. */
+    @kotlinx.serialization.Serializable(with = ProfileSearchHiddenCategoriesSerializer::class)
     val profileSearchHiddenCategories: Set<ProfileSearchCategory> = emptySet(),
 )
 
@@ -323,6 +327,10 @@ class SettingsRepository(
         withContext(Dispatchers.IO) {
             restoreSettingsMutex.withLock {
                 if (restoreRecoveryChecked) return@withLock
+                if (!DatabaseManager.hasPendingRestoreArtifacts(context.filesDir)) {
+                    restoreRecoveryChecked = true
+                    return@withLock
+                }
                 // Opening the database first rolls an interrupted swap back and creates the
                 // marker that distinguishes rollback from a committed restore.
                 DatabaseManager.withSwapLock(context.filesDir) { }
@@ -383,6 +391,7 @@ class SettingsRepository(
             writeReaderSettings(prefs, settings.reader)
             writeAppSettings(prefs, settings.app)
         }
+        rememberBootLibraryViewMode(context, settings.app.viewMode)
     }
 
     internal suspend fun finishRestoreSettings() = withContext(Dispatchers.IO) {
@@ -559,11 +568,14 @@ class SettingsRepository(
         recoveredPreferences.map { it.readReaderSettings() }
 
     val appSettings: Flow<AppSettings> =
-        recoveredPreferences.map { it.readAppSettings() }
+        recoveredPreferences.map { prefs ->
+            prefs.readAppSettings().also { rememberBootLibraryViewMode(context, it.viewMode) }
+        }
 
     val libraryViewMode: Flow<LibraryViewMode> =
         recoveredPreferences.map { prefs ->
             enumOrDefault(prefs[Keys.libraryViewMode], LibraryViewMode.GRID)
+                .also { rememberBootLibraryViewMode(context, it) }
         }
 
     suspend fun setLibraryViewMode(mode: LibraryViewMode) {
@@ -595,9 +607,13 @@ class SettingsRepository(
 
     suspend fun updateApp(transform: (AppSettings) -> AppSettings) {
         ensureRestoreRecovered()
+        var savedMode: LibraryViewMode? = null
         preferences.edit { prefs ->
-            writeAppSettings(prefs, transform(prefs.readAppSettings()))
+            val updated = transform(prefs.readAppSettings())
+            writeAppSettings(prefs, updated)
+            savedMode = updated.viewMode
         }
+        savedMode?.let { rememberBootLibraryViewMode(context, it) }
     }
 
     private fun writeReaderSettings(prefs: MutablePreferences, settings: ReaderSettings) {
@@ -787,6 +803,7 @@ class SettingsRepository(
     companion object {
         private const val KEY_THEME = "app_theme"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_LIBRARY_VIEW_MODE = "library_view_mode"
 
         /**
          * The appearance the app was last running in, readable synchronously.
@@ -811,6 +828,25 @@ class SettingsRepository(
         fun bootDynamicColor(context: Context): Boolean =
             context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_DYNAMIC_COLOR, AppSettings().dynamicColor)
+
+        fun bootLibraryViewMode(context: Context): LibraryViewMode {
+            val name = runCatching {
+                context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_LIBRARY_VIEW_MODE, null)
+            }.getOrNull()
+            return name?.let { runCatching { LibraryViewMode.valueOf(it) }.getOrNull() }
+                ?: AppSettings().viewMode
+        }
+
+        fun rememberBootLibraryViewMode(context: Context, mode: LibraryViewMode) {
+            runCatching {
+                if (bootLibraryViewMode(context) == mode) return
+                context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    ?.putString(KEY_LIBRARY_VIEW_MODE, mode.name)
+                    ?.apply()
+            }
+        }
 
         fun rememberBootAppearance(
             context: Context,

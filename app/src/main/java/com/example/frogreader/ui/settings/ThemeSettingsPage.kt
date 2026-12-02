@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.ui.theme.animatedColorScheme
 
@@ -24,6 +26,11 @@ internal fun ThemeSettingsPage(
 ) {
     val systemDark = isSystemInDarkTheme()
     val effectiveTheme = settings.effectiveTheme(systemDark)
+    val onSelectTheme = remember(onUpdate) {
+        { theme: AppTheme ->
+            onUpdate { current -> current.copy(theme = theme, followSystemTheme = false) }
+        }
+    }
 
     MaterialTheme(colorScheme = animatedColorScheme(MaterialTheme.colorScheme)) {
         SettingsPageScaffold(
@@ -39,9 +46,7 @@ internal fun ThemeSettingsPage(
             ThemePreviewPicker(
                 settings = settings,
                 effectiveTheme = effectiveTheme,
-                onSelect = { theme ->
-                    onUpdate { current -> current.copy(theme = theme, followSystemTheme = false) }
-                },
+                onSelect = onSelectTheme,
             )
 
             Spacer(Modifier.height(24.dp))

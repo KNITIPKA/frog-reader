@@ -19,7 +19,10 @@ val versionProps = Properties().apply {
 }
 val releaseVersionCode = requireNotNull(versionProps.getProperty("code")).toInt()
 val releaseVersionName = requireNotNull(versionProps.getProperty("name"))
+val debugVersionCode = requireNotNull(versionProps.getProperty("debug.code")).toInt()
+val debugVersionName = requireNotNull(versionProps.getProperty("debug.name"))
 require(releaseVersionCode > 0 && releaseVersionName.isNotBlank())
+require(debugVersionCode > 0 && debugVersionName.isNotBlank())
 
 // Private signing material stays outside Git. Configure credentials via
 // FROGREADER_KEYSTORE_* environment variables, -PsigningProperties=<file>, or a
@@ -53,6 +56,26 @@ val signingKeys = listOf(
 )
 val hasReleaseSigning = signingPropsArg != null || signingKeys.any { optionalSigningValue(it) != null }
 
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+val requestedAbis = providers.gradleProperty("abiFilter").orNull
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.distinct()
+    ?.also { abis ->
+        require(abis.isNotEmpty()) { "abiFilter must name at least one ABI from $supportedAbis" }
+        val unsupported = abis.filterNot { it in supportedAbis }
+        require(unsupported.isEmpty()) {
+            "Unsupported abiFilter entries: $unsupported (supported: $supportedAbis)"
+        }
+    }
+val activeRustAbis = requestedAbis ?: supportedAbis
+// Opt-in per-ABI split APKs for GitHub / F-Droid distribution (-PabiSplits=true).
+// Kept off by default so standard assembleRelease and bundleRelease (AAB) remain compatible.
+val enableAbiSplits = providers.gradleProperty("abiSplits")
+    .map { it.toBooleanStrict() }
+    .getOrElse(false)
+
 android {
     namespace = "com.example.frogreader"
     // A small JNI adapter calls annotation functions in the existing PDFium binary.
@@ -80,12 +103,43 @@ android {
         targetSdk = 36
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+        buildConfigField("boolean", "GITHUB_UPDATES", "false")
         // The welcome badge follows the same release label as About and Settings.
         resValue("string", "welcome_release_label", versionName!!)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild.cmake.arguments += "-DANDROID_STL=none"
+        if (requestedAbis != null) {
+            ndk {
+                abiFilters.addAll(requestedAbis)
+            }
+        }
     }
+
+    androidResources {
+        // Keep packaged locales aligned with res/xml/locales_config.xml (add "uk" when values-uk lands).
+        localeFilters += listOf("en")
+    }
+
+    bundle {
+        abi { enableSplit = true }
+        density { enableSplit = true }
+        language { enableSplit = true }
+    }
+
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include(*activeRustAbis.toTypedArray())
+                isUniversalApk = true
+            }
+        }
+    }
+
+    // Explicitly retain R8 DEX startup layout optimization (also default true in AGP 9.5.1).
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
 
     signingConfigs {
         if (hasReleaseSigning) {
@@ -100,11 +154,22 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Allow local debug installs alongside the permanently signed release app.
+            applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "GITHUB_UPDATES", "true")
+            resValue("string", "welcome_release_label", debugVersionName)
+        }
         release {
             optimization {
                 enable = true
             }
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
+        }
+        create("githubRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "GITHUB_UPDATES", "true")
         }
     }
     compileOptions {
@@ -113,26 +178,31 @@ android {
     }
     buildFeatures {
         aidl = true
+        buildConfig = true
         compose = true
         resValues = true
     }
     packaging {
-        // Keep the supplied AndroidX/PDFium binaries unchanged. Only our small
-        // annotation JNI adapter is compiled locally.
-        jniLibs.keepDebugSymbols += setOf(
-            "**/libandroidx.graphics.path.so",
-            "**/libdatastore_shared_counter.so",
-            "**/libimage_processing_util_jni.so",
-            "**/libsurface_util_jni.so",
-            "**/libpdfium.so",
-            "**/libpdfiumandroid.so",
-            "**/libsqliteJni.so",
-        )
+        // NDK 30 is always pinned for CMake + Rust, so AGP strips native libraries
+        // (including bundled SQLite and DataStore JNI symbols) cleanly on release builds.
+        jniLibs.useLegacyPackaging = false
     }
     testOptions {
         unitTests {
             isReturnDefaultValues = true
         }
+    }
+}
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("githubRelease")) {
+    // The updater feed distributes a single APK for all four supported ABIs.
+    it.enable = requestedAbis == null && !enableAbiSplits
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.outputs.forEach { output ->
+        output.versionCode.set(debugVersionCode)
+        output.versionName.set(debugVersionName)
     }
 }
 
@@ -184,12 +254,13 @@ val cargoNdkBuild by tasks.registering(CargoNdkBuildTask::class) {
     description = "Builds Android JNI libraries with pinned cargo-ndk and NDK, without host test hooks."
     workingDir(rustWorkspace)
     inputs.files(rustInputs, rustToolchain).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("abis", activeRustAbis.joinToString(","))
     jniOutputDirectory.set(rustJniOutput)
     environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.sdkDirectory.get()
         .dir("ndk/30.0.16248370").asFile.absolutePath)
     commandLine("sh", rustWorkspace.file("build-android.sh").asFile.absolutePath,
         cargoExecutable, rustJniOutput.get().asFile.absolutePath,
-        rustAndroidOutput.get().asFile.absolutePath)
+        rustAndroidOutput.get().asFile.absolutePath, activeRustAbis.joinToString(","))
 }
 
 androidComponents.onVariants { variant ->
