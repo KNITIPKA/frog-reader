@@ -120,11 +120,27 @@ class PdfReaderViewModelTest {
         return model
     }
 
+    private suspend fun awaitBooks(
+        repository: BookRepository,
+        predicate: (List<Book>) -> Boolean,
+    ): List<Book> {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (true) {
+            dispatcher.scheduler.runCurrent()
+            val current = repository.books.value
+            if (predicate(current)) return current
+            if (System.nanoTime() >= deadline) {
+                fail("Timed out waiting for repository.books condition; last=$current")
+            }
+            withContext(Dispatchers.Default) { delay(5) }
+        }
+    }
+
     private suspend fun ready(model: PdfReaderViewModel, repository: BookRepository) {
         // A retry is launched asynchronously; first let it replace the previous error state.
         dispatcher.scheduler.runCurrent()
         assertTrue(model.state.first { it !is PdfReaderState.Loading } is PdfReaderState.Ready)
-        repository.books.first { it.single().status == ReadingStatus.READING }
+        awaitBooks(repository) { it.single().status == ReadingStatus.READING }
     }
 
     @Test fun `PDF progress bookmarks and quote rectangles persist through the existing stores`() = runTest(dispatcher) {
@@ -137,7 +153,7 @@ class PdfReaderViewModelTest {
         model.savePosition()
         model.toggleBookmark()
         model.addQuote("A passage across pages", bounds, QuoteColor.BLUE)
-        repository.books.first { it.single().quotes.size == 1 && it.single().bookmarks.size == 1 }
+        awaitBooks(repository) { it.single().quotes.size == 1 && it.single().bookmarks.size == 1 }
         val reopened = BookRepository(context).bookById("book")!!
         assertEquals(location, reopened.progress.documentLocation)
         assertEquals(10, reopened.progress.totalPages)
@@ -148,7 +164,7 @@ class PdfReaderViewModelTest {
         assertEquals(4, (reopened.quotes.single().documentLocation as DocumentLocation.Pdf).pageIndex)
         assertEquals(-1, reopened.quotes.single().chapterIndex)
         model.toggleBookmark()
-        repository.books.first { it.single().bookmarks.isEmpty() }
+        awaitBooks(repository) { it.single().bookmarks.isEmpty() }
         assertEquals(1, repository.bookById("book")!!.quotes.size)
     }
 
@@ -160,7 +176,7 @@ class PdfReaderViewModelTest {
         model.setReadingActive(true)
         now = 12_500
         model.setReadingActive(false)
-        repository.books.first { it.single().readingSeconds == 12L }
+        awaitBooks(repository) { it.single().readingSeconds == 12L }
         stats.stats.first { it.secondsOn(LocalDate.now()) == 12L }
         model.flushTime()
         runCurrent()
@@ -186,7 +202,7 @@ class PdfReaderViewModelTest {
         now = 12_500
         model.setReadingActive(false)
         releaseStart.complete(Unit)
-        repository.books.first { it.single().readingSeconds == 12L }
+        awaitBooks(repository) { it.single().readingSeconds == 12L }
         stats.stats.first { it.secondsOn(LocalDate.now()) == 12L }
         assertEquals(12L, repository.readingLog.value.single().readingSeconds)
         assertEquals(repository.bookById("book")!!.activeReadingLogId, repository.readingLog.value.single().id)
@@ -250,7 +266,7 @@ class PdfReaderViewModelTest {
             StoreFixture.unblockWrites(temporary.root)
         }
         model.retryWrites()
-        repository.books.first { it.single().progress.documentLocation == original }
+        awaitBooks(repository) { it.single().progress.documentLocation == original }
         assertEquals(original, BookRepository(context).bookById("book")!!.progress.documentLocation)
         assertFalse(model.saveError.value)
     }
@@ -495,7 +511,7 @@ class PdfReaderViewModelTest {
         // Immediately reflected on StateFlow without waiting for async SQLite write.
         assertTrue(model.settings.value.pdfSinglePage)
         assertEquals(AppTheme.OLED, model.settings.value.pdfTheme)
-        repository.books.first {
+        awaitBooks(repository) {
             val saved = it.single().readerSettings
             saved?.pdfSinglePage == true && saved.pdfTheme == AppTheme.OLED
         }
