@@ -26,6 +26,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -82,23 +83,37 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
@@ -133,6 +148,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -145,8 +161,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -172,6 +190,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
@@ -190,12 +210,14 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -228,6 +250,7 @@ import com.example.frogreader.data.model.FOOTNOTE_TAG
 import com.example.frogreader.data.model.LINK_TAG
 import com.example.frogreader.data.model.LinkedDocumentTarget
 import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
+import com.example.frogreader.data.model.MARKDOWN_SYNTAX_TAG
 import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
 import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
 import com.example.frogreader.data.model.MarkdownBoxKind
@@ -255,6 +278,7 @@ import com.example.frogreader.ui.reader.selection.readerHighlights
 import com.example.frogreader.ui.reader.selection.rememberReaderHighlights
 import com.example.frogreader.ui.reader.selection.rememberTextFragment
 import com.example.frogreader.data.effectiveTheme
+import com.example.frogreader.ui.theme.canonicalMarkdownCalloutType
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.floatingSurface
 import kotlinx.coroutines.delay
@@ -1094,6 +1118,26 @@ private fun ReaderContent(
         )
     }
 
+    // Local fallback collapsible fold state until Stage 2 integration wires
+    // ReaderViewModel.toggledCollapsibleIds and viewModel.toggleMarkdownCollapsible.
+    var localToggledCollapsibleIds by rememberSaveable(
+        ready.book.id,
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) {
+        mutableStateOf(emptySet<String>())
+    }
+    val toggledCollapsibleIds: Set<String> = localToggledCollapsibleIds
+    val onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { boxId, _ ->
+        localToggledCollapsibleIds = if (boxId in localToggledCollapsibleIds) {
+            localToggledCollapsibleIds - boxId
+        } else {
+            localToggledCollapsibleIds + boxId
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1154,6 +1198,8 @@ private fun ReaderContent(
                     onSaveReview = ::saveReviewAndExit,
                     onExitReview = ::saveReviewAndExit,
                     onContentReady = { readingSurfaceReady = true },
+                    toggledCollapsibleIds = toggledCollapsibleIds,
+                    onToggleCollapsible = onToggleCollapsible,
                 )
 
                 ReadingMode.PAGES -> PagedReader(
@@ -1191,6 +1237,8 @@ private fun ReaderContent(
                     onSaveReview = ::saveReviewAndExit,
                     onExitReview = ::saveReviewAndExit,
                     onContentReady = { readingSurfaceReady = true },
+                    toggledCollapsibleIds = toggledCollapsibleIds,
+                    onToggleCollapsible = onToggleCollapsible,
                 )
             }
 
@@ -1782,6 +1830,10 @@ private fun NoteSheet(
                     .calculateRightPadding(LayoutDirection.Ltr) + 16.dp
                 val contentWidth = maxWidth -
                     ReaderMetrics.horizontalPadding(settings) * 2
+                var noteToggledIds by remember(noteKey) { mutableStateOf(emptySet<String>()) }
+                val onToggleNoteCollapsible: (String, Int) -> Unit = { boxId, _ ->
+                    noteToggledIds = if (boxId in noteToggledIds) noteToggledIds - boxId else noteToggledIds + boxId
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
@@ -1802,6 +1854,10 @@ private fun NoteSheet(
                         if (index in notePlan.suppressedElements && settings.bookStyles) {
                             return@items
                         }
+                        val itemBoxes = notePlan.boxesByElement[index]
+                        if (itemBoxes.isHiddenByMarkdownCollapsible(noteToggledIds, settings.showMarkdownProperties)) {
+                            return@items
+                        }
                         val plannedFloat = notePlan.floatByTarget[index]
                         RenderPart(
                             element = note.elements[index],
@@ -1816,7 +1872,8 @@ private fun NoteSheet(
                             bookFonts = bookFonts,
                             language = language,
                             footnotes = footnotes,
-                            publisherBoxes = notePlan.boxesByElement[index],
+                            itemIndex = index,
+                            publisherBoxes = itemBoxes,
                             publisherFloat = plannedFloat?.let { float ->
                                 ReaderPublisherFloat(
                                     side = float.side,
@@ -1830,6 +1887,8 @@ private fun NoteSheet(
                                     },
                                 )
                             },
+                            toggledCollapsibleIds = noteToggledIds,
+                            onToggleCollapsible = onToggleNoteCollapsible,
                         )
                     }
                 }
@@ -1918,6 +1977,10 @@ private fun LinkedDocumentOverlay(
             contentWidth = contentWidth,
             viewportHeight = viewportHeight,
         )
+        var linkedToggledIds by remember(document.id) { mutableStateOf(emptySet<String>()) }
+        val onToggleLinkedCollapsible: (String, Int) -> Unit = { boxId, _ ->
+            linkedToggledIds = if (boxId in linkedToggledIds) linkedToggledIds - boxId else linkedToggledIds + boxId
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1929,6 +1992,9 @@ private fun LinkedDocumentOverlay(
             items(document.items.size, key = { it }) { index ->
                 val readerItem = document.items[index]
                 if (readerItem.suppressedByPublisherFloat && settings.bookStyles) {
+                    return@items
+                }
+                if (readerItem.publisherBoxes.isHiddenByMarkdownCollapsible(linkedToggledIds, settings.showMarkdownProperties)) {
                     return@items
                 }
                 RenderPart(
@@ -1946,8 +2012,11 @@ private fun LinkedDocumentOverlay(
                         stableInsets.calculateBottomPadding(),
                     language = language,
                     footnotes = footnotes,
+                    itemIndex = index,
                     publisherBoxes = readerItem.publisherBoxes,
                     publisherFloat = readerItem.publisherFloat,
+                    toggledCollapsibleIds = linkedToggledIds,
+                    onToggleCollapsible = onToggleLinkedCollapsible,
                 )
             }
         }
@@ -2218,6 +2287,8 @@ private fun ScrollReader(
     onSaveReview: () -> Unit,
     onExitReview: () -> Unit,
     onContentReady: () -> Unit,
+    toggledCollapsibleIds: Set<String> = emptySet(),
+    onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val readingGeneration = remember { viewModel.readingGeneration.value }
@@ -2549,6 +2620,13 @@ private fun ScrollReader(
                 if (readerItem.suppressedByPublisherFloat && settings.bookStyles) {
                     return@items
                 }
+                if (readerItem.publisherBoxes.isHiddenByMarkdownCollapsible(
+                        toggledCollapsibleIds = toggledCollapsibleIds,
+                        showMarkdownProperties = settings.showMarkdownProperties,
+                    )
+                ) {
+                    return@items
+                }
                 RenderPart(
                     element = readerItem.element,
                     textOverride = null,
@@ -2569,6 +2647,8 @@ private fun ScrollReader(
                     itemIndex = index,
                     publisherBoxes = readerItem.publisherBoxes,
                     publisherFloat = readerItem.publisherFloat,
+                    toggledCollapsibleIds = toggledCollapsibleIds,
+                    onToggleCollapsible = onToggleCollapsible,
                 )
             }
             if (ready.globalCoordinatesReady) item(key = "completion") {
@@ -2638,6 +2718,8 @@ private fun PagedReader(
     onSaveReview: () -> Unit,
     onExitReview: () -> Unit,
     onContentReady: () -> Unit,
+    toggledCollapsibleIds: Set<String> = emptySet(),
+    onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { _, _ -> },
 ) {
     val appContext = LocalContext.current.applicationContext
     val density = LocalDensity.current
@@ -3514,6 +3596,8 @@ private fun PagedReader(
                                 footnotes = footnotes.takeIf { sourceCoordinatesMatch },
                                 searchHighlight = searchHighlight,
                                 highlights = highlights,
+                                toggledCollapsibleIds = toggledCollapsibleIds,
+                                onToggleCollapsible = onToggleCollapsible,
                             )
                             SelectionHandles(selection, colors.accent, pageEpoch = highlights.epoch)
                             val counter = if (sheetPages && settings.showPageCounter) counterAt(contentPageIndex) else null
@@ -3663,6 +3747,8 @@ private fun PageView(
     footnotes: FootnoteHandler?,
     searchHighlight: String?,
     highlights: ReaderHighlights,
+    toggledCollapsibleIds: Set<String> = emptySet(),
+    onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { _, _ -> },
 ) {
     val allowsVerticalScroll = page.parts.any(PagePart::allowsVerticalScroll)
     val overflowScroll = rememberScrollState()
@@ -3713,6 +3799,8 @@ private fun PageView(
                 publisherBoxes = part.publisherBoxes,
                 publisherStartsElement = part.publisherStartsElement,
                 publisherEndsElement = part.publisherEndsElement,
+                toggledCollapsibleIds = toggledCollapsibleIds,
+                onToggleCollapsible = onToggleCollapsible,
             )
         }
     }
@@ -3896,6 +3984,12 @@ internal fun RenderPart(
     publisherEndsElement: Boolean = true,
     /** Reading viewport for publisher vh image limits in scrolling mode. */
     viewportHeight: androidx.compose.ui.unit.Dp? = null,
+    /** Shared collapsible fold-toggle state (`CALLOUT`, `DETAILS`, `PROPERTIES`). */
+    toggledCollapsibleIds: Set<String> = emptySet(),
+    /** Shared collapsible toggle callback (anchorItemIndex preserves paged reading position). */
+    onToggleCollapsible: ((boxId: String, anchorItemIndex: Int) -> Unit)? = null,
+    /** Optional explicit collapsed header id supplied by paginated `PagePart`. */
+    collapsedBoxId: String? = null,
 ) {
     val density = LocalDensity.current
     val viewportHeightPx = with(density) { viewportHeight?.roundToPx() }
@@ -3931,21 +4025,58 @@ internal fun RenderPart(
             viewportHeightPx = viewportHeightPx,
         )
     }
-    val boxContentWidth = with(density) { boxGeometry.contentWidthPx.toDp() }
+    val semanticFrameBoxes = remember(publisherBoxes) { publisherBoxes.markdownSemanticFrameBoxes() }
+    val codeBlockBox = remember(publisherBoxes) { publisherBoxes.markdownCodeBlockBox() }
+    val startingHeaderBox = remember(publisherBoxes, publisherStartsElement) {
+        publisherBoxes.startingMarkdownHeaderBox(publisherStartsElement)
+    }
+    val semanticContentInsets = remember(semanticFrameBoxes, density) {
+        computeMarkdownFrameContentInsetsPx(semanticFrameBoxes.size, density)
+    }
+    val effectiveBoxLeftPx = if (semanticFrameBoxes.isNotEmpty()) {
+        maxOf(boxGeometry.contentLeftPx, semanticContentInsets.first)
+    } else {
+        boxGeometry.contentLeftPx
+    }
+    val effectiveBoxRightPx = if (semanticFrameBoxes.isNotEmpty()) {
+        minOf(
+            boxGeometry.contentRightPx,
+            (columnWidthPx - semanticContentInsets.second).coerceAtLeast(effectiveBoxLeftPx + 1),
+        )
+    } else {
+        boxGeometry.contentRightPx
+    }
+    val effectiveBoxContentWidthPx = (effectiveBoxRightPx - effectiveBoxLeftPx).coerceAtLeast(1)
+    val boxContentWidth = with(density) { effectiveBoxContentWidthPx.toDp() }
     val (startInset, endInset) =
         ReaderMetrics.horizontalInsets(element, boxContentWidth, fontSize)
     val (leftInset, _) =
         ReaderMetrics.physicalHorizontalInsets(element, boxContentWidth, fontSize)
     val basePadding = ReaderMetrics.horizontalPadding(settings)
-    val publisherLeftInset = with(density) { boxGeometry.contentLeftPx.toDp() }
+    val publisherLeftInset = with(density) { effectiveBoxLeftPx.toDp() }
     val publisherTopInset = with(density) { boxGeometry.topInsetPx.toDp() }
     val publisherBottomInset = with(density) { boxGeometry.bottomInsetPx.toDp() }
     val leftPadding = basePadding + publisherLeftInset + leftInset
+    val semanticBottomPadding = if (semanticFrameBoxes.isNotEmpty() &&
+        publisherEndsElement &&
+        semanticFrameBoxes.any { it.endsAtElement }
+    ) {
+        MARKDOWN_FRAME_BOTTOM_CONTENT_PAD_DP + MARKDOWN_FRAME_OUTER_GAP_DP
+    } else {
+        0.dp
+    }
     val effectiveVTop = vTop + publisherTopInset
-    val effectiveVBottom = vBottom + publisherBottomInset
+    val effectiveVBottom = vBottom + publisherBottomInset + semanticBottomPadding
     val publisherOwnsBackground = settings.bookStyles &&
         hasPublisherBoxBackground(publisherBoxes)
-    val surroundingBackground = if (settings.bookStyles) {
+    val innermostSemanticBackground = semanticFrameBoxes.lastOrNull()?.boxMeta?.let { meta ->
+        when (meta.kind) {
+            MarkdownBoxKind.CALLOUT -> colors.markdownCallout(meta.calloutType).background
+            MarkdownBoxKind.DETAILS -> colors.embedCardBackground
+            else -> null
+        }
+    }
+    val surroundingBackground = innermostSemanticBackground ?: if (settings.bookStyles) {
         publisherBoxEffectiveBackground(publisherBoxes, colors.background)
     } else {
         colors.background
@@ -3970,7 +4101,7 @@ internal fun RenderPart(
     // end up 1px narrower — a word then wraps to an extra line only on
     // screen and the page bottom gets clipped.
     val exactTextWidth = with(density) {
-        (boxGeometry.contentWidthPx - startInset.roundToPx() - endInset.roundToPx())
+        (effectiveBoxContentWidthPx - startInset.roundToPx() - endInset.roundToPx())
             .coerceAtLeast(1)
             .toDp()
     }
@@ -3989,12 +4120,20 @@ internal fun RenderPart(
             val meta = propertiesBox.boxMeta
             if (meta != null && meta.properties.isNotEmpty()) {
                 if (propertiesBox.startsAtElement && publisherStartsElement) {
+                    val isPropertiesCollapsed = propertiesBox.id == collapsedBoxId ||
+                        propertiesBox.isMarkdownCollapsed(toggledCollapsibleIds)
                     MarkdownPropertiesCard(
                         boxId = propertiesBox.id,
                         meta = meta,
                         colors = colors,
                         horizontalPadding = basePadding,
                         onTagClick = footnotes?.onMarkdownTag,
+                        expanded = !isPropertiesCollapsed,
+                        onToggle = if (onToggleCollapsible != null) {
+                            { onToggleCollapsible(propertiesBox.id, itemIndex) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 return@CompositionLocalProvider
@@ -4020,13 +4159,152 @@ internal fun RenderPart(
             }
         }
 
-        val markdownFrameBox = publisherBoxes.lastOrNull { box ->
-            val kind = box.boxMeta?.kind
-            kind == MarkdownBoxKind.CALLOUT ||
-                kind == MarkdownBoxKind.DETAILS ||
-                kind == MarkdownBoxKind.CODE_BLOCK
-        }
         val columnLeftPx = with(density) { basePadding.toPx() }
+        if (startingHeaderBox != null) {
+            val headerMeta = startingHeaderBox.boxMeta
+            if (headerMeta != null) {
+                val isCollapsed = startingHeaderBox.id == collapsedBoxId ||
+                    startingHeaderBox.isMarkdownCollapsed(toggledCollapsibleIds)
+                val headerDepth = (semanticFrameBoxes.size - 1).coerceIn(0, MAX_MARKDOWN_NESTED_INSET_DEPTH)
+                val headerStartPad = basePadding + MARKDOWN_NESTED_STEP_LEFT_DP * headerDepth
+                val headerEndPad = basePadding + MARKDOWN_NESTED_STEP_RIGHT_DP * headerDepth
+                val toggleHandler: (() -> Unit)? = if (headerMeta.collapsible && onToggleCollapsible != null) {
+                    { onToggleCollapsible(startingHeaderBox.id, itemIndex) }
+                } else {
+                    null
+                }
+                val resolvedTitle = remember(headerMeta, element) {
+                    resolveMarkdownBoxHeaderTitle(headerMeta, element)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawMarkdownSemanticFrames(
+                            frames = semanticFrameBoxes,
+                            colors = colors,
+                            columnLeftPx = columnLeftPx,
+                            columnWidthPx = columnWidthPx.toFloat(),
+                            partStartsElement = publisherStartsElement,
+                            partEndsElement = publisherEndsElement,
+                            collapsedHeaderBoxId = if (isCollapsed) startingHeaderBox.id else null,
+                        ),
+                ) {
+                    when (headerMeta.kind) {
+                        MarkdownBoxKind.CALLOUT -> MarkdownCalloutHeader(
+                            meta = headerMeta,
+                            title = resolvedTitle,
+                            colors = colors,
+                            startPadding = headerStartPad,
+                            endPadding = headerEndPad,
+                            topOuterGap = if (headerDepth == 0) MARKDOWN_FRAME_OUTER_GAP_DP else MARKDOWN_NESTED_TOP_GAP_DP,
+                            bottomOuterGap = if ((startingHeaderBox.endsAtElement && publisherEndsElement) || isCollapsed) {
+                                MARKDOWN_FRAME_OUTER_GAP_DP
+                            } else {
+                                0.dp
+                            },
+                            isCollapsed = isCollapsed,
+                            onToggle = toggleHandler,
+                            footnotes = footnotes,
+                            searchHighlight = searchHighlight,
+                            highlights = highlights,
+                            itemIndex = itemIndex,
+                            charStart = charStart,
+                            invertImages = actuallyInvert,
+                            bookFonts = bookFonts,
+                            publisherStyles = settings.bookStyles,
+                        )
+
+                        MarkdownBoxKind.DETAILS -> MarkdownDetailsHeader(
+                            meta = headerMeta,
+                            title = resolvedTitle,
+                            colors = colors,
+                            startPadding = headerStartPad,
+                            endPadding = headerEndPad,
+                            topOuterGap = if (headerDepth == 0) MARKDOWN_FRAME_OUTER_GAP_DP else MARKDOWN_NESTED_TOP_GAP_DP,
+                            bottomOuterGap = if ((startingHeaderBox.endsAtElement && publisherEndsElement) || isCollapsed) {
+                                MARKDOWN_FRAME_OUTER_GAP_DP
+                            } else {
+                                0.dp
+                            },
+                            isCollapsed = isCollapsed,
+                            onToggle = toggleHandler,
+                            footnotes = footnotes,
+                            searchHighlight = searchHighlight,
+                            highlights = highlights,
+                            itemIndex = itemIndex,
+                            charStart = charStart,
+                            invertImages = actuallyInvert,
+                            bookFonts = bookFonts,
+                            publisherStyles = settings.bookStyles,
+                        )
+
+                        else -> Unit
+                    }
+                }
+                return@CompositionLocalProvider
+            }
+        }
+
+        if (codeBlockBox != null) {
+            val codeMeta = codeBlockBox.boxMeta
+            if (codeMeta != null) {
+                val frameModifier = if (semanticFrameBoxes.isNotEmpty()) {
+                    Modifier.drawMarkdownSemanticFrames(
+                        frames = semanticFrameBoxes,
+                        colors = colors,
+                        columnLeftPx = columnLeftPx,
+                        columnWidthPx = columnWidthPx.toFloat(),
+                        partStartsElement = publisherStartsElement,
+                        partEndsElement = publisherEndsElement,
+                        collapsedHeaderBoxId = null,
+                    )
+                } else {
+                    Modifier
+                }
+                val codeStartPad = if (semanticFrameBoxes.isNotEmpty()) {
+                    basePadding + with(density) { semanticContentInsets.first.toDp() }
+                } else {
+                    basePadding
+                }
+                val codeEndPad = if (semanticFrameBoxes.isNotEmpty()) {
+                    basePadding + with(density) { semanticContentInsets.second.toDp() }
+                } else {
+                    basePadding
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(frameModifier)
+                        .padding(
+                            start = codeStartPad,
+                            end = codeEndPad,
+                            top = if (codeBlockBox.startsAtElement && publisherStartsElement) 6.dp else 0.dp,
+                            bottom = (if (codeBlockBox.endsAtElement && publisherEndsElement) 6.dp else 0.dp) +
+                                semanticBottomPadding,
+                        ),
+                ) {
+                    MarkdownCodeBlock(
+                        element = element,
+                        textOverride = textOverride,
+                        meta = codeMeta,
+                        drawTop = codeBlockBox.startsAtElement && publisherStartsElement,
+                        drawBottom = codeBlockBox.endsAtElement && publisherEndsElement,
+                        settings = settings,
+                        fontSize = fontSize,
+                        colors = colors,
+                        bookFonts = bookFonts,
+                        language = language,
+                        searchHighlight = searchHighlight,
+                        highlights = highlights,
+                        itemIndex = itemIndex,
+                        charStart = charStart,
+                        invertImages = actuallyInvert,
+                    )
+                }
+                return@CompositionLocalProvider
+            }
+        }
+
         val renderElementBox: @Composable () -> Unit = {
         Box(
             Modifier
@@ -4458,7 +4736,7 @@ internal fun RenderPart(
             // mode measures once locally (no page-fit contract there).
             val scrollMeasurer = rememberTextMeasurer(cacheSize = 0)
             val density = LocalDensity.current
-            val widthPx = boxGeometry.contentWidthPx
+            val widthPx = effectiveBoxContentWidthPx
             val layout = tableLayout ?: remember(
                 element,
                 widthPx,
@@ -4496,6 +4774,7 @@ internal fun RenderPart(
                 publisherBackgroundAlreadyApplied = publisherOwnsBackground,
                 highlights = highlights,
                 itemIndex = itemIndex,
+                viewportWidthPx = widthPx,
                 modifier = Modifier.absolutePadding(
                     left = basePadding + publisherLeftInset + centeredTableInset,
                     top = effectiveVTop,
@@ -4517,28 +4796,20 @@ internal fun RenderPart(
         }
     }
         }
-        if (markdownFrameBox != null) {
-            Column(
+        if (semanticFrameBoxes.isNotEmpty()) {
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .drawMarkdownSemanticBox(
-                        box = markdownFrameBox,
+                    .drawMarkdownSemanticFrames(
+                        frames = semanticFrameBoxes,
                         colors = colors,
                         columnLeftPx = columnLeftPx,
                         columnWidthPx = columnWidthPx.toFloat(),
                         partStartsElement = publisherStartsElement,
                         partEndsElement = publisherEndsElement,
+                        collapsedHeaderBoxId = null,
                     ),
             ) {
-                if (markdownFrameBox.startsAtElement && publisherStartsElement) {
-                    markdownFrameBox.boxMeta?.let { frameMeta ->
-                        MarkdownSemanticFrameHeader(
-                            meta = frameMeta,
-                            colors = colors,
-                            horizontalPadding = basePadding,
-                        )
-                    }
-                }
                 renderElementBox()
             }
         } else {
@@ -4587,8 +4858,18 @@ private fun MarkdownPropertiesCard(
     colors: ReaderColors,
     horizontalPadding: Dp,
     onTagClick: ((String) -> Unit)?,
+    expanded: Boolean = !meta.defaultFolded,
+    onToggle: (() -> Unit)? = null,
 ) {
-    var expanded by remember(boxId, meta.defaultFolded) { mutableStateOf(!meta.defaultFolded) }
+    var localExpanded by remember(boxId, meta.defaultFolded) { mutableStateOf(!meta.defaultFolded) }
+    val isExpanded = if (onToggle != null) expanded else localExpanded
+    val handleToggle: () -> Unit = {
+        if (onToggle != null) {
+            onToggle()
+        } else {
+            localExpanded = !localExpanded
+        }
+    }
     val shape = RoundedCornerShape(12.dp)
     Surface(
         color = colors.propertiesBackground,
@@ -4607,7 +4888,11 @@ private fun MarkdownPropertiesCard(
                     .fillMaxWidth()
                     .then(
                         if (meta.collapsible) {
-                            Modifier.clickable(role = Role.Button) { expanded = !expanded }
+                            Modifier
+                                .semantics {
+                                    stateDescription = if (isExpanded) "Expanded" else "Collapsed"
+                                }
+                                .clickable(role = Role.Button, onClick = handleToggle)
                         } else {
                             Modifier
                         },
@@ -4630,14 +4915,14 @@ private fun MarkdownPropertiesCard(
                 )
                 if (meta.collapsible) {
                     Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
                         tint = colors.propertiesKeyText,
                         modifier = Modifier.size(18.dp),
                     )
                 }
             }
-            if (expanded) {
+            if (isExpanded) {
                 HorizontalDivider(color = colors.propertiesBorder, thickness = 1.dp)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -4873,139 +5158,655 @@ private fun MarkdownEmbedCard(
     }
 }
 
+private const val MAX_MARKDOWN_NESTED_INSET_DEPTH = 4
+private val MARKDOWN_NESTED_STEP_LEFT_DP = 10.dp
+private val MARKDOWN_NESTED_STEP_RIGHT_DP = 8.dp
+private val MARKDOWN_FRAME_CONTENT_LEFT_DP = 14.dp
+private val MARKDOWN_FRAME_CONTENT_RIGHT_DP = 12.dp
+private val MARKDOWN_FRAME_OUTER_GAP_DP = 6.dp
+private val MARKDOWN_NESTED_TOP_GAP_DP = 4.dp
+private val MARKDOWN_FRAME_BOTTOM_CONTENT_PAD_DP = 6.dp
+private val MARKDOWN_CALLOUT_ACCENT_BAR_DP = 3.5.dp
+
+private fun computeMarkdownFrameContentInsetsPx(
+    frameDepth: Int,
+    density: androidx.compose.ui.unit.Density,
+): Pair<Int, Int> {
+    if (frameDepth <= 0) return 0 to 0
+    val nestedSteps = (frameDepth - 1).coerceAtMost(MAX_MARKDOWN_NESTED_INSET_DEPTH)
+    return with(density) {
+        val left = (MARKDOWN_NESTED_STEP_LEFT_DP * nestedSteps + MARKDOWN_FRAME_CONTENT_LEFT_DP).roundToPx()
+        val right = (MARKDOWN_NESTED_STEP_RIGHT_DP * nestedSteps + MARKDOWN_FRAME_CONTENT_RIGHT_DP).roundToPx()
+        left to right
+    }
+}
+
+/** Distinct Material Rounded icon for all 13 canonical Obsidian callout types. */
+internal fun markdownCalloutIcon(type: String?): ImageVector = when (canonicalMarkdownCalloutType(type)) {
+    "abstract" -> Icons.Rounded.Description
+    "info" -> Icons.Rounded.Info
+    "todo" -> Icons.Rounded.CheckCircleOutline
+    "tip" -> Icons.Rounded.Lightbulb
+    "success" -> Icons.Rounded.Check
+    "question" -> Icons.AutoMirrored.Rounded.HelpOutline
+    "warning" -> Icons.Rounded.WarningAmber
+    "failure" -> Icons.Rounded.Cancel
+    "danger" -> Icons.Rounded.Bolt
+    "bug" -> Icons.Rounded.BugReport
+    "example" -> Icons.AutoMirrored.Rounded.FormatListBulleted
+    "quote" -> Icons.Rounded.FormatQuote
+    else -> Icons.Rounded.Edit
+}
+
+/** Default capitalized label when a callout omits an explicit title. */
+internal fun markdownCalloutDefaultTitle(type: String?): String {
+    val raw = type?.trim()?.takeIf { it.isNotEmpty() } ?: canonicalMarkdownCalloutType(type)
+    return raw.replaceFirstChar { ch ->
+        if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+    }
+}
+
+/** Normalized uppercase header label for fenced code blocks (`KOTLIN`, `PYTHON`, `DIFF`, or `CODE`). */
+internal fun normalizeCodeBlockLanguageLabel(language: String?): String =
+    language?.trim()?.takeIf { it.isNotEmpty() }?.uppercase() ?: "CODE"
+
+private fun resolveMarkdownBoxHeaderTitle(
+    meta: MarkdownBoxMeta,
+    element: ContentElement,
+): AnnotatedString {
+    meta.title?.takeIf { it.text.isNotBlank() }?.let { return it }
+    (element as? ContentElement.Paragraph)?.text?.takeIf { it.text.isNotBlank() }?.let { return it }
+    return AnnotatedString(
+        when (meta.kind) {
+            MarkdownBoxKind.CALLOUT -> markdownCalloutDefaultTitle(meta.calloutType)
+            MarkdownBoxKind.DETAILS -> "Details"
+            else -> ""
+        },
+    )
+}
+
 /**
- * Clean Stage 1 framing for `CALLOUT`, `DETAILS`, and `CODE_BLOCK` boxes so
- * they render with theme-consistent surfaces before Stage 2's full folding and
- * syntax chrome lands.
+ * Draws all enclosing Markdown `CALLOUT` and `DETAILS` frames in outer-to-inner
+ * order, supporting 3+ levels of nesting with distinct left accent bars, tinted
+ * backgrounds, nested hairline borders, and clean top/bottom closure (including
+ * when a collapsible header is currently folded).
  */
-private fun Modifier.drawMarkdownSemanticBox(
-    box: ReaderPublisherBox,
+private fun Modifier.drawMarkdownSemanticFrames(
+    frames: List<ReaderPublisherBox>,
     colors: ReaderColors,
     columnLeftPx: Float,
     columnWidthPx: Float,
     partStartsElement: Boolean,
     partEndsElement: Boolean,
+    collapsedHeaderBoxId: String?,
 ): Modifier {
-    val meta = box.boxMeta ?: return this
-    val drawTop = partStartsElement && box.startsAtElement
-    val drawBottom = partEndsElement && box.endsAtElement
+    if (frames.isEmpty()) return this
     return drawBehind {
-        val left = columnLeftPx.coerceIn(0f, size.width)
-        val right = (columnLeftPx + columnWidthPx).coerceIn(left, size.width)
-        val boxWidth = right - left
-        if (boxWidth <= 1f || size.height <= 0f) return@drawBehind
+        val baseLeft = columnLeftPx.coerceIn(0f, size.width)
+        val baseRight = (columnLeftPx + columnWidthPx).coerceIn(baseLeft, size.width)
+        val stepLeftPx = MARKDOWN_NESTED_STEP_LEFT_DP.toPx()
+        val stepRightPx = MARKDOWN_NESTED_STEP_RIGHT_DP.toPx()
+        val outerGapPx = MARKDOWN_FRAME_OUTER_GAP_DP.toPx()
+        val nestedTopGapPx = MARKDOWN_NESTED_TOP_GAP_DP.toPx()
+        val accentWidthPx = MARKDOWN_CALLOUT_ACCENT_BAR_DP.toPx()
         val borderPx = 1.dp.toPx()
-        when (meta.kind) {
-            MarkdownBoxKind.CALLOUT -> {
-                val palette = colors.markdownCallout(meta.calloutType)
-                val accentWidth = 3.dp.toPx()
-                drawRect(
-                    color = palette.background,
-                    topLeft = Offset(left, 0f),
-                    size = Size(boxWidth, size.height),
-                )
-                drawRect(
-                    color = palette.accent,
-                    topLeft = Offset(left, 0f),
-                    size = Size(accentWidth, size.height),
-                )
-            }
+        val minFrameWidthPx = 48.dp.toPx()
 
-            MarkdownBoxKind.CODE_BLOCK -> {
-                drawRect(
-                    color = colors.codeBlockBackground,
-                    topLeft = Offset(left, 0f),
-                    size = Size(boxWidth, size.height),
-                )
-                drawLine(colors.codeBlockBorder, Offset(left, 0f), Offset(left, size.height), borderPx)
-                drawLine(colors.codeBlockBorder, Offset(right, 0f), Offset(right, size.height), borderPx)
-                if (drawTop) {
-                    drawLine(colors.codeBlockBorder, Offset(left, 0f), Offset(right, 0f), borderPx)
-                }
-                if (drawBottom) {
-                    drawLine(colors.codeBlockBorder, Offset(left, size.height), Offset(right, size.height), borderPx)
-                }
-            }
+        for ((index, box) in frames.withIndex()) {
+            val meta = box.boxMeta ?: continue
+            val depth = index.coerceAtMost(MAX_MARKDOWN_NESTED_INSET_DEPTH)
+            val left = (baseLeft + stepLeftPx * depth).coerceAtMost(baseRight - minFrameWidthPx).coerceAtLeast(baseLeft)
+            val right = (baseRight - stepRightPx * depth).coerceAtLeast(left + 2f).coerceAtMost(baseRight)
+            val boxWidth = right - left
+            if (boxWidth <= 1f || size.height <= 0f) continue
 
-            MarkdownBoxKind.DETAILS -> {
-                drawRect(
-                    color = colors.propertiesBackground,
-                    topLeft = Offset(left, 0f),
-                    size = Size(boxWidth, size.height),
-                )
-                drawLine(colors.propertiesBorder, Offset(left, 0f), Offset(left, size.height), borderPx)
-                drawLine(colors.propertiesBorder, Offset(right, 0f), Offset(right, size.height), borderPx)
-                if (drawTop) {
-                    drawLine(colors.propertiesBorder, Offset(left, 0f), Offset(right, 0f), borderPx)
-                }
-                if (drawBottom) {
-                    drawLine(colors.propertiesBorder, Offset(left, size.height), Offset(right, size.height), borderPx)
-                }
+            val drawTop = partStartsElement && box.startsAtElement
+            val drawBottom = (partEndsElement && box.endsAtElement) || box.id == collapsedHeaderBoxId
+            val topY = if (drawTop) {
+                if (depth == 0) outerGapPx else nestedTopGapPx
+            } else {
+                0f
             }
+            val bottomInset = if (drawBottom) {
+                if (depth == 0) outerGapPx else outerGapPx + (depth * 2).dp.toPx().coerceAtMost(6.dp.toPx())
+            } else {
+                0f
+            }
+            val bottomY = (size.height - bottomInset).coerceAtLeast(topY + 1f)
+            val boxHeight = bottomY - topY
 
-            MarkdownBoxKind.PROPERTIES,
-            MarkdownBoxKind.EMBED_CARD,
-            -> Unit
+            when (meta.kind) {
+                MarkdownBoxKind.CALLOUT -> {
+                    val palette = colors.markdownCallout(meta.calloutType)
+                    drawRect(
+                        color = palette.background,
+                        topLeft = Offset(left, topY),
+                        size = Size(boxWidth, boxHeight),
+                    )
+                    drawRect(
+                        color = palette.accent,
+                        topLeft = Offset(left, topY),
+                        size = Size(accentWidthPx.coerceAtMost(boxWidth), boxHeight),
+                    )
+                    val frameBorderColor = if (depth > 0) {
+                        palette.accent.copy(alpha = 0.28f)
+                    } else {
+                        palette.accent.copy(alpha = 0.16f)
+                    }
+                    drawLine(frameBorderColor, Offset(right, topY), Offset(right, bottomY), borderPx)
+                    if (drawTop) {
+                        drawLine(frameBorderColor, Offset(left, topY), Offset(right, topY), borderPx)
+                    }
+                    if (drawBottom) {
+                        drawLine(frameBorderColor, Offset(left, bottomY), Offset(right, bottomY), borderPx)
+                    }
+                }
+
+                MarkdownBoxKind.DETAILS -> {
+                    drawRect(
+                        color = colors.embedCardBackground,
+                        topLeft = Offset(left, topY),
+                        size = Size(boxWidth, boxHeight),
+                    )
+                    drawLine(colors.embedCardBorder, Offset(left, topY), Offset(left, bottomY), borderPx)
+                    drawLine(colors.embedCardBorder, Offset(right, topY), Offset(right, bottomY), borderPx)
+                    if (drawTop) {
+                        drawLine(colors.embedCardBorder, Offset(left, topY), Offset(right, topY), borderPx)
+                    }
+                    if (drawBottom) {
+                        drawLine(colors.embedCardBorder, Offset(left, bottomY), Offset(right, bottomY), borderPx)
+                    }
+                }
+
+                MarkdownBoxKind.CODE_BLOCK,
+                MarkdownBoxKind.PROPERTIES,
+                MarkdownBoxKind.EMBED_CARD,
+                -> Unit
+            }
         }
     }
 }
 
 @Composable
-private fun MarkdownSemanticFrameHeader(
+private fun MarkdownCalloutHeader(
     meta: MarkdownBoxMeta,
+    title: AnnotatedString,
     colors: ReaderColors,
-    horizontalPadding: Dp,
+    startPadding: Dp,
+    endPadding: Dp,
+    topOuterGap: Dp,
+    bottomOuterGap: Dp,
+    isCollapsed: Boolean,
+    onToggle: (() -> Unit)?,
+    footnotes: FootnoteHandler?,
+    searchHighlight: String?,
+    highlights: ReaderHighlights?,
+    itemIndex: Int,
+    charStart: Int,
+    invertImages: Boolean,
+    bookFonts: Map<String, FontFamily>,
+    publisherStyles: Boolean,
 ) {
-    when (meta.kind) {
-        MarkdownBoxKind.CALLOUT -> {
-            val titleText = meta.title?.text?.takeIf { it.isNotBlank() } ?: return
-            val palette = colors.markdownCallout(meta.calloutType)
-            Text(
-                text = titleText,
-                style = MaterialTheme.typography.titleSmall,
+    val palette = colors.markdownCallout(meta.calloutType)
+    val linkColor = readableReaderForeground(colors.accent, palette.background)
+    val decoratedTitle = remember(title, linkColor, footnotes, searchHighlight, colors.accent) {
+        title.withFootnoteLinks(linkColor, footnotes)
+            .withSearchHighlight(searchHighlight, colors.accent.copy(alpha = 0.3f))
+    }
+    val bidiTitle = remember(decoratedTitle) { BidiLayoutText.of(decoratedTitle) }
+    val fragment = rememberTextFragment(
+        highlights = highlights,
+        itemIndex = itemIndex,
+        charStart = charStart,
+        length = title.length,
+        bidi = bidiTitle,
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isCollapsed) -90f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "calloutChevronRotation",
+    )
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .padding(
+            start = startPadding,
+            end = endPadding,
+            top = topOuterGap,
+            bottom = bottomOuterGap,
+        )
+        .then(
+            if (meta.collapsible && onToggle != null) {
+                Modifier
+                    .semantics {
+                        stateDescription = if (isCollapsed) "Collapsed" else "Expanded"
+                    }
+                    .clickable(role = Role.Button, onClick = onToggle)
+            } else {
+                Modifier
+            },
+        )
+        .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = rowModifier,
+    ) {
+        Icon(
+            imageVector = markdownCalloutIcon(meta.calloutType),
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        ReaderText(
+            text = bidiTitle.display,
+            style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = palette.titleColor,
+            ),
+            onTextLayout = { fragment?.layout = it },
+            invertImages = invertImages,
+            bookFonts = bookFonts,
+            publisherStyles = publisherStyles,
+            modifier = Modifier
+                .weight(1f)
+                .readerHighlights(fragment, highlights),
+        )
+        if (meta.collapsible) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                tint = palette.titleColor,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = horizontalPadding + 12.dp, end = horizontalPadding + 10.dp, top = 8.dp),
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
             )
         }
+    }
+}
 
-        MarkdownBoxKind.CODE_BLOCK -> {
-            val lang = meta.codeLanguage?.trim()?.takeIf { it.isNotEmpty() } ?: return
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding)
-                    .background(colors.codeHeaderBackground)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = lang,
-                    style = MaterialTheme.typography.labelSmall,
+@Composable
+private fun MarkdownDetailsHeader(
+    meta: MarkdownBoxMeta,
+    title: AnnotatedString,
+    colors: ReaderColors,
+    startPadding: Dp,
+    endPadding: Dp,
+    topOuterGap: Dp,
+    bottomOuterGap: Dp,
+    isCollapsed: Boolean,
+    onToggle: (() -> Unit)?,
+    footnotes: FootnoteHandler?,
+    searchHighlight: String?,
+    highlights: ReaderHighlights?,
+    itemIndex: Int,
+    charStart: Int,
+    invertImages: Boolean,
+    bookFonts: Map<String, FontFamily>,
+    publisherStyles: Boolean,
+) {
+    val linkColor = readableReaderForeground(colors.accent, colors.embedCardBackground)
+    val decoratedTitle = remember(title, linkColor, footnotes, searchHighlight, colors.accent) {
+        title.withFootnoteLinks(linkColor, footnotes)
+            .withSearchHighlight(searchHighlight, colors.accent.copy(alpha = 0.3f))
+    }
+    val bidiTitle = remember(decoratedTitle) { BidiLayoutText.of(decoratedTitle) }
+    val fragment = rememberTextFragment(
+        highlights = highlights,
+        itemIndex = itemIndex,
+        charStart = charStart,
+        length = title.length,
+        bidi = bidiTitle,
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isCollapsed) 0f else 90f,
+        animationSpec = tween(durationMillis = 160),
+        label = "detailsDisclosureRotation",
+    )
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .padding(
+            start = startPadding,
+            end = endPadding,
+            top = topOuterGap,
+            bottom = bottomOuterGap,
+        )
+        .then(
+            if (meta.collapsible && onToggle != null) {
+                Modifier
+                    .semantics {
+                        stateDescription = if (isCollapsed) "Collapsed" else "Expanded"
+                    }
+                    .clickable(role = Role.Button, onClick = onToggle)
+            } else {
+                Modifier
+            },
+        )
+        .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = rowModifier,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = if (isCollapsed) "Expand" else "Collapse",
+            tint = colors.propertiesKeyText,
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer { rotationZ = chevronRotation },
+        )
+        Spacer(Modifier.width(6.dp))
+        ReaderText(
+            text = bidiTitle.display,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Medium,
+                color = colors.text,
+            ),
+            onTextLayout = { fragment?.layout = it },
+            invertImages = invertImages,
+            bookFonts = bookFonts,
+            publisherStyles = publisherStyles,
+            modifier = Modifier
+                .weight(1f)
+                .readerHighlights(fragment, highlights),
+        )
+    }
+}
+
+@Composable
+private fun MarkdownCodeBlock(
+    element: ContentElement,
+    textOverride: AnnotatedString?,
+    meta: MarkdownBoxMeta,
+    drawTop: Boolean,
+    drawBottom: Boolean,
+    settings: ReaderSettings,
+    fontSize: Float,
+    colors: ReaderColors,
+    bookFonts: Map<String, FontFamily>,
+    language: String?,
+    searchHighlight: String?,
+    highlights: ReaderHighlights?,
+    itemIndex: Int,
+    charStart: Int,
+    invertImages: Boolean,
+) {
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val langLabel = remember(meta.codeLanguage) { normalizeCodeBlockLanguageLabel(meta.codeLanguage) }
+    val rawParagraph = element as? ContentElement.Paragraph
+    val rawCodeText = textOverride ?: rawParagraph?.text ?: AnnotatedString(meta.rawCopyText.orEmpty())
+    val copyPayload = meta.rawCopyText?.takeIf { it.isNotEmpty() } ?: rawCodeText.text
+    var copiedNonce by remember { mutableIntStateOf(0) }
+    var recentlyCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(copiedNonce) {
+        if (copiedNonce > 0) {
+            recentlyCopied = true
+            delay(1800.milliseconds)
+            recentlyCopied = false
+        }
+    }
+
+    val shape = RoundedCornerShape(
+        topStart = if (drawTop) 8.dp else 0.dp,
+        topEnd = if (drawTop) 8.dp else 0.dp,
+        bottomEnd = if (drawBottom) 8.dp else 0.dp,
+        bottomStart = if (drawBottom) 8.dp else 0.dp,
+    )
+    Surface(
+        color = colors.codeBlockBackground,
+        contentColor = colors.text,
+        shape = shape,
+        border = BorderStroke(1.dp, colors.codeBlockBorder),
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (drawTop) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.codeHeaderBackground)
+                        .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                ) {
+                    Text(
+                        text = langLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.codeHeaderText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (copyPayload.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        val copyTint = if (recentlyCopied) colors.accent else colors.codeHeaderText
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button) {
+                                    clipboardScope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(android.content.ClipData.newPlainText(langLabel, copyPayload)),
+                                        )
+                                    }
+                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    copiedNonce++
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (recentlyCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = if (recentlyCopied) "Copied" else "Copy code",
+                                tint = copyTint,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (recentlyCopied) "Copied" else "Copy",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = copyTint,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = colors.codeBlockBorder, thickness = 1.dp)
+            }
+
+            val codeStyle = remember(rawParagraph, settings, fontSize, bookFonts, language, colors.text) {
+                val base = if (rawParagraph != null) {
+                    ReaderMetrics.textStyle(
+                        element = rawParagraph,
+                        settings = settings,
+                        fontSize = fontSize,
+                        isParagraphStart = false,
+                        bookFonts = bookFonts,
+                        language = language,
+                    )
+                } else {
+                    androidx.compose.ui.text.TextStyle(
+                        fontSize = (fontSize * 0.88f).sp,
+                        lineHeight = (fontSize * 0.88f * 1.45f).sp,
+                    )
+                }
+                base.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.codeHeaderText,
+                    color = colors.text,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                 )
             }
-        }
+            val decoratedCode = remember(rawCodeText, searchHighlight, colors.accent) {
+                rawCodeText.withSearchHighlight(searchHighlight, colors.accent.copy(alpha = 0.3f))
+            }
+            val bidiCode = remember(decoratedCode) { BidiLayoutText.of(decoratedCode) }
+            val fragment = rememberTextFragment(
+                highlights = highlights,
+                itemIndex = itemIndex,
+                charStart = charStart,
+                length = rawCodeText.length,
+                bidi = bidiCode,
+            )
+            val codeLayoutState = remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            val hasDiffTokens = remember(bidiCode.display) {
+                bidiCode.display.getStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, bidiCode.display.length)
+                    .any { it.item == "add" || it.item == "del" }
+            }
+            val codeMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val naturalWidthPx = remember(bidiCode.display, codeStyle, codeMeasurer, density) {
+                if (bidiCode.display.isEmpty()) 0 else {
+                    codeMeasurer.measure(
+                        text = bidiCode.display,
+                        style = codeStyle,
+                        softWrap = false,
+                        constraints = Constraints(),
+                    ).size.width
+                }
+            }
 
-        MarkdownBoxKind.DETAILS -> {
-            val summary = meta.title?.text?.takeIf { it.isNotBlank() } ?: return
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = colors.propertiesKeyText,
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = horizontalPadding + 12.dp, end = horizontalPadding + 12.dp, top = 8.dp),
-            )
-        }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                val availablePx = constraints.maxWidth.coerceAtLeast(1)
+                val needsHorizontalScroll = naturalWidthPx > availablePx
+                val diffBgModifier = if (hasDiffTokens) {
+                    Modifier.drawBehind {
+                        val layout = codeLayoutState.value ?: return@drawBehind
+                        val text = bidiCode.display
+                        val addedBg = colors.markdownSyntax.diffAddedBg
+                        val deletedBg = colors.markdownSyntax.diffDeletedBg
+                        for (ann in text.getStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, text.length)) {
+                            val bg = when (ann.item) {
+                                "add" -> addedBg
+                                "del" -> deletedBg
+                                else -> null
+                            } ?: continue
+                            if (ann.start >= text.length) continue
+                            val startLine = layout.getLineForOffset(ann.start.coerceIn(0, text.length - 1))
+                            val endOffset = (ann.end - 1).coerceIn(ann.start, text.length - 1)
+                            val endLine = layout.getLineForOffset(endOffset)
+                            val top = layout.getLineTop(startLine)
+                            val bottom = layout.getLineBottom(endLine)
+                            if (bottom > top) {
+                                drawRect(
+                                    color = bg,
+                                    topLeft = Offset(0f, top),
+                                    size = Size(size.width, bottom - top),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
 
-        MarkdownBoxKind.PROPERTIES,
-        MarkdownBoxKind.EMBED_CARD,
-        -> Unit
+                if (needsHorizontalScroll) {
+                    val scrollState = rememberScrollState()
+                    val fadeColor = colors.codeBlockBackground
+                    val trackColor = colors.track
+                    val thumbColor = colors.secondaryText
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .drawWithContent {
+                                drawContent()
+                                val fadePx = 16.dp.toPx().coerceAtMost(size.width * 0.2f)
+                                if (scrollState.canScrollForward && fadePx > 1f) {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color.Transparent, fadeColor),
+                                            startX = size.width - fadePx,
+                                            endX = size.width,
+                                        ),
+                                        topLeft = Offset(size.width - fadePx, 0f),
+                                        size = Size(fadePx, size.height),
+                                    )
+                                }
+                                if (scrollState.canScrollBackward && fadePx > 1f) {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(fadeColor, Color.Transparent),
+                                            startX = 0f,
+                                            endX = fadePx,
+                                        ),
+                                        topLeft = Offset(0f, 0f),
+                                        size = Size(fadePx, size.height),
+                                    )
+                                }
+                                val maxScroll = scrollState.maxValue
+                                if (maxScroll > 0 && maxScroll < Int.MAX_VALUE && size.height > 2.dp.toPx()) {
+                                    val barHeight = 2.dp.toPx()
+                                    val barTop = size.height - barHeight
+                                    val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+                                    drawRoundRect(
+                                        color = trackColor,
+                                        topLeft = Offset(0f, barTop),
+                                        size = Size(size.width, barHeight),
+                                        cornerRadius = corner,
+                                    )
+                                    val totalSpan = (size.width + maxScroll.toFloat()).coerceAtLeast(size.width)
+                                    val thumbWidth = (size.width * (size.width / totalSpan))
+                                        .coerceIn(24.dp.toPx().coerceAtMost(size.width), size.width)
+                                    val progress = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                                    drawRoundRect(
+                                        color = thumbColor,
+                                        topLeft = Offset((size.width - thumbWidth) * progress, barTop),
+                                        size = Size(thumbWidth, barHeight),
+                                        cornerRadius = corner,
+                                    )
+                                }
+                            },
+                    ) {
+                        ReaderText(
+                            text = bidiCode.display,
+                            style = codeStyle,
+                            softWrap = false,
+                            onTextLayout = { layout ->
+                                codeLayoutState.value = layout
+                                fragment?.layout = layout
+                            },
+                            invertImages = invertImages,
+                            bookFonts = bookFonts,
+                            publisherStyles = settings.bookStyles,
+                            maxWidthPx = null,
+                            modifier = Modifier
+                                .horizontalScroll(
+                                    state = scrollState,
+                                    enabled = scrollState.maxValue > 0,
+                                )
+                                .then(diffBgModifier)
+                                .readerHighlights(fragment, highlights),
+                        )
+                    }
+                } else {
+                    ReaderText(
+                        text = bidiCode.display,
+                        style = codeStyle,
+                        softWrap = true,
+                        onTextLayout = { layout ->
+                            codeLayoutState.value = layout
+                            fragment?.layout = layout
+                        },
+                        invertImages = invertImages,
+                        bookFonts = bookFonts,
+                        publisherStyles = settings.bookStyles,
+                        maxWidthPx = availablePx,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(diffBgModifier)
+                            .readerHighlights(fragment, highlights),
+                    )
+                }
+            }
+        }
     }
 }
 

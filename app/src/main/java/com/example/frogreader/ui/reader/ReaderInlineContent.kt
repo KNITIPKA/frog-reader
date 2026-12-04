@@ -120,9 +120,7 @@ internal fun hasAnyReaderInlineTag(text: AnnotatedString, publisherStyles: Boole
         text.hasStringAnnotations(INLINE_RUBY_TAG, 0, length) ||
         (publisherStyles && text.hasStringAnnotations(INLINE_TEXT_BOX_TAG, 0, length)) ||
         text.hasStringAnnotations(MARKDOWN_TASK_TAG, 0, length) ||
-        text.hasStringAnnotations(MARKDOWN_METER_TAG, 0, length) ||
-        text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length) ||
-        text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
+        text.hasStringAnnotations(MARKDOWN_METER_TAG, 0, length)
 }
 
 /** A single native contract for measurement, page fragments and drawable text. */
@@ -333,6 +331,7 @@ internal fun ReaderText(
     text: AnnotatedString,
     style: TextStyle,
     modifier: Modifier = Modifier,
+    softWrap: Boolean = true,
     overflow: TextOverflow = TextOverflow.Clip,
     onTextLayout: (TextLayoutResult) -> Unit = {},
     invertImages: Boolean = false,
@@ -357,6 +356,7 @@ internal fun ReaderText(
                 readerColors = readerColors,
                 fontSize = plan.style.fontSize,
             ),
+            softWrap = softWrap,
             overflow = overflow,
             onTextLayout = { layout ->
                 layoutState.value = layout
@@ -369,6 +369,7 @@ internal fun ReaderText(
             text = plan.text,
             style = plan.style,
             modifier = modifier,
+            softWrap = softWrap,
             overflow = overflow,
             onTextLayout = onTextLayout,
             inlineContent = plan.content,

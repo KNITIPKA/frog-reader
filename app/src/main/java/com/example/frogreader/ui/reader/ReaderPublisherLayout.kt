@@ -1,6 +1,7 @@
 package com.example.frogreader.ui.reader
 
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.MarkdownBoxKind
 import com.example.frogreader.data.model.MarkdownBoxMeta
 import com.example.frogreader.data.model.PublisherBoxSpan
 import com.example.frogreader.data.model.PublisherBoxStyle
@@ -285,3 +286,99 @@ private fun combineClear(first: PublisherClear, second: PublisherClear): Publish
 }
 
 private const val MAX_PUBLISHER_BOX_DEPTH = 64
+
+/**
+ * Resolves whether a collapsible Markdown box (`CALLOUT`, `DETAILS`, or
+ * `PROPERTIES`) is currently collapsed given [toggledCollapsibleIds].
+ */
+internal fun ReaderPublisherBox.isMarkdownCollapsed(
+    toggledCollapsibleIds: Set<String>,
+): Boolean {
+    val meta = boxMeta ?: return false
+    return meta.collapsible && (meta.defaultFolded xor (id in toggledCollapsibleIds))
+}
+
+/**
+ * True when an element carrying this box chain should be hidden because an
+ * enclosing collapsible Markdown box (`CALLOUT`, `DETAILS`, `PROPERTIES`) is
+ * currently collapsed, or because YAML frontmatter properties are disabled.
+ *
+ * Follows the shared element convention: `startsAtElement` is the dedicated
+ * header slot (which remains visible unless hidden by an outer collapsed box),
+ * while body elements have `startsAtElement == false`.
+ */
+internal fun List<ReaderPublisherBox>.isHiddenByMarkdownCollapsible(
+    toggledCollapsibleIds: Set<String>,
+    showMarkdownProperties: Boolean = true,
+): Boolean {
+    for (box in this) {
+        val meta = box.boxMeta ?: continue
+        when (meta.kind) {
+            MarkdownBoxKind.PROPERTIES -> {
+                if (!showMarkdownProperties) return true
+                if (!box.startsAtElement && box.isMarkdownCollapsed(toggledCollapsibleIds)) {
+                    return true
+                }
+            }
+
+            MarkdownBoxKind.CALLOUT,
+            MarkdownBoxKind.DETAILS,
+            -> {
+                if (!box.startsAtElement && box.isMarkdownCollapsed(toggledCollapsibleIds)) {
+                    return true
+                }
+            }
+
+            MarkdownBoxKind.CODE_BLOCK,
+            MarkdownBoxKind.EMBED_CARD,
+            -> Unit
+        }
+    }
+    return false
+}
+
+/** Enclosing Markdown `CALLOUT` and `DETAILS` frames in outer-to-inner order. */
+internal fun List<ReaderPublisherBox>.markdownSemanticFrameBoxes(): List<ReaderPublisherBox> =
+    filter { box ->
+        val kind = box.boxMeta?.kind
+        kind == MarkdownBoxKind.CALLOUT || kind == MarkdownBoxKind.DETAILS
+    }
+
+/** Innermost enclosing `CODE_BLOCK` semantic box, if any. */
+internal fun List<ReaderPublisherBox>.markdownCodeBlockBox(): ReaderPublisherBox? =
+    lastOrNull { it.boxMeta?.kind == MarkdownBoxKind.CODE_BLOCK }
+
+/**
+ * Returns the innermost `CALLOUT` or `DETAILS` box whose dedicated header
+ * element is this element (`startsAtElement && partStartsElement`), or `null`
+ * for ordinary body elements.
+ */
+internal fun List<ReaderPublisherBox>.startingMarkdownHeaderBox(
+    partStartsElement: Boolean,
+): ReaderPublisherBox? {
+    if (!partStartsElement) return null
+    return lastOrNull { box ->
+        val kind = box.boxMeta?.kind
+        (kind == MarkdownBoxKind.CALLOUT || kind == MarkdownBoxKind.DETAILS) &&
+            box.startsAtElement
+    }
+}
+
+/** Computes nesting depth of [box] within [boxes] by walking `parentId` links. */
+internal fun markdownBoxNestingDepth(
+    box: ReaderPublisherBox,
+    boxes: List<ReaderPublisherBox>,
+): Int {
+    if (boxes.size <= 1) return 0
+    val byId = boxes.associateBy(ReaderPublisherBox::id)
+    var depth = 0
+    var parentId = box.parentId
+    val seen = HashSet<String>()
+    while (parentId != null && seen.add(parentId)) {
+        val parent = byId[parentId] ?: break
+        depth++
+        parentId = parent.parentId
+        if (depth >= MAX_PUBLISHER_BOX_DEPTH) break
+    }
+    return depth
+}

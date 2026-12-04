@@ -1,12 +1,19 @@
 package com.example.frogreader.ui.reader
 
-import androidx.compose.material3.Text
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
@@ -213,8 +220,15 @@ fun measureTableLayout(
 
     class SpanIntrinsic(val col: Int, val span: Int, val minPx: Int, val maxPx: Int)
 
+    val minReadableFloorPx = TABLE_MIN_READABLE_COLUMN_DP.roundToPx()
+    val maxScrollableColumnPx = minOf(
+        TABLE_MAX_SCROLLABLE_COLUMN_DP.roundToPx(),
+        availablePx,
+    ).coerceAtLeast(minReadableFloorPx.coerceAtMost(availablePx))
+
     var chosenScale = 1f
     var widths = IntArray(columnCount)
+    var isHorizontallyScrollable = false
     for (scale in floatArrayOf(1f, 0.85f, 0.7f)) {
         chosenScale = scale
         val minW = IntArray(columnCount)
@@ -287,6 +301,20 @@ fun measureTableLayout(
             TableGrid.spreadSpan(maxW, span.col, span.span, span.maxPx)
         }
         for (i in 0 until columnCount) if (maxW[i] < minW[i]) maxW[i] = minW[i]
+        if (table.allowHorizontalScroll && scale == 1f) {
+            val scrollableWidths = computeScrollableTableColumnWidths(
+                minW = minW,
+                maxW = maxW,
+                availablePx = availablePx,
+                minReadableFloorPx = minReadableFloorPx,
+                maxColumnCapPx = maxScrollableColumnPx,
+            )
+            if (scrollableWidths != null) {
+                widths = scrollableWidths
+                isHorizontallyScrollable = true
+                break
+            }
+        }
         widths = TableGrid.distributeColumns(minW, maxW, availablePx)
         var sumMin = 0L
         for (w in minW) sumMin += w
@@ -347,8 +375,50 @@ fun measureTableLayout(
         if (spanCell.heightPx > sum) rowHeights[end - 1] += spanCell.heightPx - sum
     }
 
-    val columns = tableColumnGeometry(widths, availablePx, table.publisherRowLayout)
+    val columns = tableColumnGeometry(
+        widths,
+        if (isHorizontallyScrollable) widths.sum() else availablePx,
+        if (isHorizontallyScrollable) null else table.publisherRowLayout,
+    )
     TableLayout(grid, widths, rowHeights, chosenScale, columns.offsetsPx, columns.widthPx)
+}
+
+private val TABLE_MIN_READABLE_COLUMN_DP = 72.dp
+private val TABLE_MAX_SCROLLABLE_COLUMN_DP = 220.dp
+
+/**
+ * Computes bounded readable column widths for wide tables that opt into
+ * horizontal scrolling (`allowHorizontalScroll == true`).
+ *
+ * Returns `null` when the sum of each column's readable minimum fits inside
+ * [availablePx], preserving the existing full-width fit path with zero
+ * horizontal scroll or gesture capture for normal 2–3 column tables.
+ */
+internal fun computeScrollableTableColumnWidths(
+    minW: IntArray,
+    maxW: IntArray,
+    availablePx: Int,
+    minReadableFloorPx: Int,
+    maxColumnCapPx: Int,
+): IntArray? {
+    val count = minW.size
+    if (count == 0 || availablePx <= 0) return null
+    val safeFloor = minReadableFloorPx.coerceAtLeast(1)
+    val safeCap = maxColumnCapPx.coerceAtLeast(safeFloor)
+    val readableMin = IntArray(count)
+    var sumReadableMin = 0L
+    for (i in 0 until count) {
+        val naturalMax = maxW[i].coerceAtLeast(minW[i])
+        val floored = if (naturalMax <= 0) 0 else maxOf(minW[i], minOf(naturalMax, safeFloor))
+        val clampedMin = floored.coerceAtMost(safeCap)
+        readableMin[i] = clampedMin
+        sumReadableMin += clampedMin
+    }
+    if (sumReadableMin <= availablePx) return null
+    return IntArray(count) { i ->
+        val naturalMax = maxW[i].coerceAtLeast(minW[i])
+        naturalMax.coerceIn(readableMin[i], safeCap).coerceAtLeast(1)
+    }
 }
 
 internal fun authoredTableCellWidthPx(
@@ -464,6 +534,8 @@ fun TableBlock(
     publisherBackgroundAlreadyApplied: Boolean = false,
     highlights: ReaderHighlights? = null,
     itemIndex: Int = -1,
+    /** Available viewport width for bounded horizontal scrolling on wide tables. */
+    viewportWidthPx: Int = layout.tableWidthPx,
 ) {
     val density = LocalDensity.current
     val stacked = layout.stackedCellHeightsPx != null
@@ -564,8 +636,14 @@ fun TableBlock(
             )
         }
     }
+    val needsHorizontalScroll = table.allowHorizontalScroll &&
+        !stacked &&
+        viewportWidthPx > 0 &&
+        layout.tableWidthPx > viewportWidthPx
+
+    val tableGridContent: @Composable (Modifier) -> Unit = { gridModifier ->
     Layout(
-        modifier = modifier.drawBehind {
+        modifier = gridModifier.drawBehind {
             val stroke = Stroke(width = 1f)
             for ((index, p) in placements.withIndex()) {
                 val cell = placementCells[index]
@@ -772,6 +850,78 @@ fun TableBlock(
                 placeable.place(p.x + padding.left, p.y + padding.top + centeredInset)
             }
         }
+    }
+    }
+
+    if (needsHorizontalScroll) {
+        val scrollState = rememberScrollState()
+        val viewportWidthDp = with(density) { viewportWidthPx.toDp() }
+        val fadeWidthDp = 18.dp
+        val indicatorTrackColor = colors.track
+        val indicatorThumbColor = colors.secondaryText
+        Box(
+            modifier = modifier
+                .width(viewportWidthDp)
+                .clipToBounds()
+                .drawWithContent {
+                    drawContent()
+                    val fadePx = fadeWidthDp.toPx().coerceAtMost(size.width * 0.25f)
+                    if (scrollState.canScrollForward && fadePx > 1f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, surroundingBackground),
+                                startX = size.width - fadePx,
+                                endX = size.width,
+                            ),
+                            topLeft = Offset(size.width - fadePx, 0f),
+                            size = Size(fadePx, size.height),
+                        )
+                    }
+                    if (scrollState.canScrollBackward && fadePx > 1f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(surroundingBackground, Color.Transparent),
+                                startX = 0f,
+                                endX = fadePx,
+                            ),
+                            topLeft = Offset(0f, 0f),
+                            size = Size(fadePx, size.height),
+                        )
+                    }
+                    val maxScroll = scrollState.maxValue
+                    if (maxScroll > 0 && maxScroll < Int.MAX_VALUE && size.width > 0f && size.height > 2.dp.toPx()) {
+                        val barHeight = 2.dp.toPx()
+                        val barTop = size.height - barHeight
+                        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+                        drawRoundRect(
+                            color = indicatorTrackColor,
+                            topLeft = Offset(0f, barTop),
+                            size = Size(size.width, barHeight),
+                            cornerRadius = corner,
+                        )
+                        val totalSpan = (size.width + maxScroll.toFloat()).coerceAtLeast(size.width)
+                        val thumbWidth = (size.width * (size.width / totalSpan))
+                            .coerceIn(24.dp.toPx().coerceAtMost(size.width), size.width)
+                        val progress = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                        val thumbLeft = (size.width - thumbWidth) * progress
+                        drawRoundRect(
+                            color = indicatorThumbColor,
+                            topLeft = Offset(thumbLeft, barTop),
+                            size = Size(thumbWidth, barHeight),
+                            cornerRadius = corner,
+                        )
+                    }
+                },
+        ) {
+            tableGridContent(
+                Modifier.horizontalScroll(
+                    state = scrollState,
+                    enabled = scrollState.maxValue > 0,
+                ),
+            )
+        }
+    } else {
+        tableGridContent(modifier)
     }
 }
 
