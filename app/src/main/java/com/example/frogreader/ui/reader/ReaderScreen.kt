@@ -23,6 +23,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -35,6 +36,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,10 +82,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
@@ -95,6 +111,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -126,9 +144,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,6 +167,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -160,6 +181,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.input.ImeAction
@@ -198,11 +221,18 @@ import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.parser.EpubSourceDestination
 import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.model.Book
+import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.EXTERNAL_LINK_TAG
 import com.example.frogreader.data.model.FOOTNOTE_TAG
 import com.example.frogreader.data.model.LINK_TAG
 import com.example.frogreader.data.model.LinkedDocumentTarget
+import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
+import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
+import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
+import com.example.frogreader.data.model.MarkdownBoxKind
+import com.example.frogreader.data.model.MarkdownBoxMeta
+import com.example.frogreader.data.model.MarkdownPropertyEntry
 import com.example.frogreader.data.model.NoteDocument
 import com.example.frogreader.data.model.PageProgression
 import com.example.frogreader.data.model.ParagraphStyle
@@ -1014,22 +1044,54 @@ private fun ReaderContent(
             contextualReturn = previous != null,
         ))
     }
-    val footnotes = remember(ready) {
-        if (ready.auxiliaryContentReady && ready.notes.isEmpty() && ready.linkTargets.isEmpty() &&
-            ready.linkedDocumentTargets.isEmpty()
-        ) {
-            null
-        } else {
-            FootnoteHandler(
-                notes = ready.notes,
-                onNote = { key, note -> latestOnNote.value(key, note) },
-                linkTargets = ready.linkTargets,
-                onNavigate = { itemIndex -> latestOnNavigate.value(itemIndex) },
-                linkedDocumentTargets = ready.linkedDocumentTargets,
-                onNavigateLinked = { target -> latestOnNavigateLinked.value(target) },
-                onMissingNote = if (ready.auxiliaryContentReady) null else { key -> latestOnMissingNote.value(key) },
-            )
+    val latestOnMarkdownTag = rememberUpdatedState<(String) -> Unit> { rawTag ->
+        val trimmed = rawTag.trim()
+        if (trimmed.isNotEmpty()) {
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            val query = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+            selection.clear()
+            noteToShow = null
+            onShowChrome()
+            searchInput = TextFieldValue(query, selection = TextRange(query.length))
+            searchVisible = true
         }
+    }
+    val latestOnMarkdownAbbr = rememberUpdatedState<(String) -> Unit> { expansion ->
+        val trimmed = expansion.trim()
+        if (trimmed.isNotEmpty()) {
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            clipboardScope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(trimmed, duration = SnackbarDuration.Short)
+            }
+        }
+    }
+    val latestOnMarkdownUnresolvedLink = rememberUpdatedState<(String) -> Unit> { target ->
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        val trimmed = target.trim()
+        val message = if (trimmed.isNotEmpty()) {
+            "Linked note not included: $trimmed"
+        } else {
+            "Linked note is not included in this file"
+        }
+        clipboardScope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
+    val footnotes = remember(ready) {
+        FootnoteHandler(
+            notes = ready.notes,
+            onNote = { key, note -> latestOnNote.value(key, note) },
+            linkTargets = ready.linkTargets,
+            onNavigate = { itemIndex -> latestOnNavigate.value(itemIndex) },
+            linkedDocumentTargets = ready.linkedDocumentTargets,
+            onNavigateLinked = { target -> latestOnNavigateLinked.value(target) },
+            onMissingNote = if (ready.auxiliaryContentReady) null else { key -> latestOnMissingNote.value(key) },
+            onMarkdownTag = { tag -> latestOnMarkdownTag.value(tag) },
+            onMarkdownAbbr = { expansion -> latestOnMarkdownAbbr.value(expansion) },
+            onMarkdownUnresolvedLink = { target -> latestOnMarkdownUnresolvedLink.value(target) },
+        )
     }
 
     Box(
@@ -1949,12 +2011,24 @@ class FootnoteHandler(
     val linkedDocumentTargets: Map<String, LinkedDocumentTarget> = emptyMap(),
     val onNavigateLinked: (LinkedDocumentTarget) -> Unit = {},
     internal val onMissingNote: ((String) -> Unit)? = null,
+    val onMarkdownTag: ((String) -> Unit)? = null,
+    val onMarkdownAbbr: ((String) -> Unit)? = null,
+    val onMarkdownUnresolvedLink: ((String) -> Unit)? = null,
 ) {
     // One listener per book, shared by all links and recompositions. New
     // lambdas per reference make otherwise identical AnnotatedStrings unequal
     // and force Compose to rebuild link layout during scrolling.
     internal val linkInteractionListener = LinkInteractionListener { link ->
         (link as? LinkAnnotation.Clickable)?.let { open(it.tag) }
+    }
+    internal val markdownTagListener = LinkInteractionListener { link ->
+        (link as? LinkAnnotation.Clickable)?.let { onMarkdownTag?.invoke(it.tag) }
+    }
+    internal val markdownAbbrListener = LinkInteractionListener { link ->
+        (link as? LinkAnnotation.Clickable)?.let { onMarkdownAbbr?.invoke(it.tag) }
+    }
+    internal val markdownUnresolvedLinkListener = LinkInteractionListener { link ->
+        (link as? LinkAnnotation.Clickable)?.let { onMarkdownUnresolvedLink?.invoke(it.tag) }
     }
 
     /** True when tapping [key] does something. */
@@ -1993,7 +2067,24 @@ internal fun AnnotatedString.withFootnoteLinks(
         } + getStringAnnotations(LINK_TAG, 0, length).filter { handler.handles(it.item) }
     }
     val externalRefs = getStringAnnotations(EXTERNAL_LINK_TAG, 0, length)
-    if (internalRefs.isEmpty() && externalRefs.isEmpty()) return this
+    val tagRefs = if (handler?.onMarkdownTag != null) {
+        getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
+    } else {
+        emptyList()
+    }
+    val abbrRefs = if (handler?.onMarkdownAbbr != null) {
+        getStringAnnotations(MARKDOWN_ABBR_TAG, 0, length)
+    } else {
+        emptyList()
+    }
+    val unresolvedRefs = if (handler?.onMarkdownUnresolvedLink != null) {
+        getStringAnnotations(MARKDOWN_UNRESOLVED_LINK_TAG, 0, length)
+    } else {
+        emptyList()
+    }
+    if (internalRefs.isEmpty() && externalRefs.isEmpty() &&
+        tagRefs.isEmpty() && abbrRefs.isEmpty() && unresolvedRefs.isEmpty()
+    ) return this
 
     val builder = AnnotatedString.Builder(this)
     val styles = TextLinkStyles(
@@ -2024,6 +2115,52 @@ internal fun AnnotatedString.withFootnoteLinks(
             ref.start,
             ref.end,
         )
+    }
+    if (tagRefs.isNotEmpty() || abbrRefs.isNotEmpty() || unresolvedRefs.isNotEmpty()) {
+        val markdownTapStyles = TextLinkStyles(
+            style = null,
+            pressedStyle = SpanStyle(background = accent.copy(alpha = 0.14f)),
+        )
+        for (ref in tagRefs) {
+            if (ref.start in 0 until length && ref.end in (ref.start + 1)..length) {
+                builder.addLink(
+                    LinkAnnotation.Clickable(
+                        tag = ref.item,
+                        styles = markdownTapStyles,
+                        linkInteractionListener = handler?.markdownTagListener,
+                    ),
+                    ref.start,
+                    ref.end,
+                )
+            }
+        }
+        for (ref in abbrRefs) {
+            if (ref.start in 0 until length && ref.end in (ref.start + 1)..length) {
+                builder.addLink(
+                    LinkAnnotation.Clickable(
+                        tag = ref.item,
+                        styles = markdownTapStyles,
+                        linkInteractionListener = handler?.markdownAbbrListener,
+                    ),
+                    ref.start,
+                    ref.end,
+                )
+            }
+        }
+        for (ref in unresolvedRefs) {
+            if (ref.start in 0 until length && ref.end in (ref.start + 1)..length) {
+                val targetLabel = ref.item.ifBlank { text.substring(ref.start, ref.end) }
+                builder.addLink(
+                    LinkAnnotation.Clickable(
+                        tag = targetLabel,
+                        styles = markdownTapStyles,
+                        linkInteractionListener = handler?.markdownUnresolvedLinkListener,
+                    ),
+                    ref.start,
+                    ref.end,
+                )
+            }
+        }
     }
     return builder.toAnnotatedString()
 }
@@ -3842,8 +3979,55 @@ internal fun RenderPart(
     // when Android's UI locale is RTL. The direct child remains full-width,
     // so an ambient RTL LazyColumn cannot cross-axis-align a narrow paragraph
     // to the opposite edge; paragraph TextDirection still comes from the book.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Ltr,
+        LocalReaderColors provides colors,
+    ) {
+        val propertiesBox = publisherBoxes.firstOrNull { it.boxMeta?.kind == MarkdownBoxKind.PROPERTIES }
+        if (propertiesBox != null) {
+            if (!settings.showMarkdownProperties) return@CompositionLocalProvider
+            val meta = propertiesBox.boxMeta
+            if (meta != null && meta.properties.isNotEmpty()) {
+                if (propertiesBox.startsAtElement && publisherStartsElement) {
+                    MarkdownPropertiesCard(
+                        boxId = propertiesBox.id,
+                        meta = meta,
+                        colors = colors,
+                        horizontalPadding = basePadding,
+                        onTagClick = footnotes?.onMarkdownTag,
+                    )
+                }
+                return@CompositionLocalProvider
+            }
+        }
+
+        val embedBox = publisherBoxes.firstOrNull { it.boxMeta?.kind == MarkdownBoxKind.EMBED_CARD }
+        if (embedBox != null) {
+            val meta = embedBox.boxMeta
+            if (meta != null) {
+                if (embedBox.startsAtElement && publisherStartsElement) {
+                    val uriHandler = LocalUriHandler.current
+                    val fallbackLabel = (element as? ContentElement.Paragraph)?.text?.text?.takeIf { it.isNotBlank() }
+                    MarkdownEmbedCard(
+                        meta = meta,
+                        fallbackLabel = fallbackLabel,
+                        colors = colors,
+                        horizontalPadding = basePadding,
+                        onOpenWebUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                    )
+                }
+                return@CompositionLocalProvider
+            }
+        }
+
+        val markdownFrameBox = publisherBoxes.lastOrNull { box ->
+            val kind = box.boxMeta?.kind
+            kind == MarkdownBoxKind.CALLOUT ||
+                kind == MarkdownBoxKind.DETAILS ||
+                kind == MarkdownBoxKind.CODE_BLOCK
+        }
         val columnLeftPx = with(density) { basePadding.toPx() }
+        val renderElementBox: @Composable () -> Unit = {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4332,7 +4516,497 @@ internal fun RenderPart(
             }
         }
     }
+        }
+        if (markdownFrameBox != null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .drawMarkdownSemanticBox(
+                        box = markdownFrameBox,
+                        colors = colors,
+                        columnLeftPx = columnLeftPx,
+                        columnWidthPx = columnWidthPx.toFloat(),
+                        partStartsElement = publisherStartsElement,
+                        partEndsElement = publisherEndsElement,
+                    ),
+            ) {
+                if (markdownFrameBox.startsAtElement && publisherStartsElement) {
+                    markdownFrameBox.boxMeta?.let { frameMeta ->
+                        MarkdownSemanticFrameHeader(
+                            meta = frameMeta,
+                            colors = colors,
+                            horizontalPadding = basePadding,
+                        )
+                    }
+                }
+                renderElementBox()
+            }
+        } else {
+            renderElementBox()
+        }
 }
+}
+
+/** True when [target] is a safe HTTP/HTTPS URL that an embed card can open externally. */
+internal fun isWebEmbedUrl(target: String?): Boolean {
+    val trimmed = target?.trim() ?: return false
+    return trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true)
+}
+
+internal fun markdownEmbedKindLabel(kind: String?): String = when (kind?.trim()?.lowercase()) {
+    "note" -> "Note"
+    "pdf" -> "PDF"
+    "audio" -> "Audio"
+    "video" -> "Video"
+    "canvas" -> "Canvas"
+    "base" -> "Base"
+    "query" -> "Query"
+    "web" -> "Web"
+    else -> "Attachment"
+}
+
+private fun markdownEmbedKindIcon(kind: String?): ImageVector = when (kind?.trim()?.lowercase()) {
+    "note" -> Icons.Rounded.Description
+    "pdf" -> Icons.Rounded.PictureAsPdf
+    "audio" -> Icons.Rounded.AudioFile
+    "video" -> Icons.Rounded.VideoFile
+    "canvas" -> Icons.Rounded.Dashboard
+    "base" -> Icons.Rounded.TableChart
+    "query" -> Icons.AutoMirrored.Rounded.ManageSearch
+    "web" -> Icons.Rounded.Language
+    else -> Icons.Rounded.AttachFile
+}
+
+/** Restrained YAML frontmatter Properties card styled purely from [ReaderColors]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MarkdownPropertiesCard(
+    boxId: String,
+    meta: MarkdownBoxMeta,
+    colors: ReaderColors,
+    horizontalPadding: Dp,
+    onTagClick: ((String) -> Unit)?,
+) {
+    var expanded by remember(boxId, meta.defaultFolded) { mutableStateOf(!meta.defaultFolded) }
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        color = colors.propertiesBackground,
+        contentColor = colors.text,
+        shape = shape,
+        border = BorderStroke(1.dp, colors.propertiesBorder),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = 6.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (meta.collapsible) {
+                            Modifier.clickable(role = Role.Button) { expanded = !expanded }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = colors.propertiesKeyText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = meta.title?.text?.takeIf { it.isNotBlank() } ?: "Properties",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.propertiesKeyText,
+                    modifier = Modifier.weight(1f),
+                )
+                if (meta.collapsible) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = colors.propertiesKeyText,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (expanded) {
+                HorizontalDivider(color = colors.propertiesBorder, thickness = 1.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    meta.properties.forEach { entry ->
+                        MarkdownPropertyRow(
+                            entry = entry,
+                            colors = colors,
+                            onTagClick = onTagClick,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MarkdownPropertyRow(
+    entry: MarkdownPropertyEntry,
+    colors: ReaderColors,
+    onTagClick: ((String) -> Unit)?,
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = entry.key,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = colors.propertiesKeyText,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .width(104.dp)
+                .padding(end = 10.dp, top = 2.dp),
+        )
+        val kind = entry.valueType.trim().lowercase()
+        when (kind) {
+            "tags" -> {
+                val tokens = entry.value.split(',', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                if (tokens.isEmpty()) {
+                    Text(
+                        text = entry.value,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        tokens.forEach { rawTag ->
+                            val displayTag = if (rawTag.startsWith("#")) rawTag else "#$rawTag"
+                            Surface(
+                                color = colors.tagPillBackground,
+                                contentColor = colors.tagPillText,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, colors.tagPillBorder),
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.then(
+                                    if (onTagClick != null) {
+                                        Modifier.clickable(role = Role.Button) { onTagClick(rawTag) }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            ) {
+                                Text(
+                                    text = displayTag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.tagPillText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            "list" -> {
+                val items = entry.value.split(',', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                if (items.isEmpty()) {
+                    Text(
+                        text = entry.value,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        items.forEach { chip ->
+                            Surface(
+                                color = colors.control,
+                                contentColor = colors.text,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, colors.propertiesBorder),
+                                tonalElevation = 0.dp,
+                            ) {
+                                Text(
+                                    text = chip,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.text,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                Text(
+                    text = entry.value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (kind == "link") colors.unresolvedLinkText else colors.text,
+                    modifier = Modifier.weight(1f).padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Compact fallback card for deferred Obsidian attachments and external embeds. */
+@Composable
+private fun MarkdownEmbedCard(
+    meta: MarkdownBoxMeta,
+    fallbackLabel: String?,
+    colors: ReaderColors,
+    horizontalPadding: Dp,
+    onOpenWebUrl: (String) -> Unit,
+) {
+    val target = meta.embedTarget?.trim().orEmpty()
+    val isWeb = isWebEmbedUrl(target)
+    val kindLabel = markdownEmbedKindLabel(meta.embedKind)
+    val primaryLabel = target.ifEmpty {
+        meta.title?.text?.takeIf { it.isNotBlank() } ?: fallbackLabel ?: kindLabel
+    }
+    val secondaryLabel = fallbackLabel
+        ?.takeIf { it.isNotBlank() && !it.equals(primaryLabel, ignoreCase = true) }
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        color = colors.embedCardBackground,
+        contentColor = colors.text,
+        shape = shape,
+        border = BorderStroke(1.dp, colors.embedCardBorder),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = 6.dp)
+            .clip(shape)
+            .then(
+                if (isWeb) {
+                    Modifier.clickable(role = Role.Button) { onOpenWebUrl(target) }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Surface(
+                color = colors.control,
+                contentColor = if (isWeb) colors.accent else colors.secondaryText,
+                shape = RoundedCornerShape(8.dp),
+                tonalElevation = 0.dp,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = markdownEmbedKindIcon(meta.embedKind),
+                        contentDescription = kindLabel,
+                        tint = if (isWeb) colors.accent else colors.secondaryText,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = kindLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.propertiesKeyText,
+                )
+                Text(
+                    text = primaryLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (secondaryLabel != null) {
+                    Text(
+                        text = secondaryLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (isWeb) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open link",
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Clean Stage 1 framing for `CALLOUT`, `DETAILS`, and `CODE_BLOCK` boxes so
+ * they render with theme-consistent surfaces before Stage 2's full folding and
+ * syntax chrome lands.
+ */
+private fun Modifier.drawMarkdownSemanticBox(
+    box: ReaderPublisherBox,
+    colors: ReaderColors,
+    columnLeftPx: Float,
+    columnWidthPx: Float,
+    partStartsElement: Boolean,
+    partEndsElement: Boolean,
+): Modifier {
+    val meta = box.boxMeta ?: return this
+    val drawTop = partStartsElement && box.startsAtElement
+    val drawBottom = partEndsElement && box.endsAtElement
+    return drawBehind {
+        val left = columnLeftPx.coerceIn(0f, size.width)
+        val right = (columnLeftPx + columnWidthPx).coerceIn(left, size.width)
+        val boxWidth = right - left
+        if (boxWidth <= 1f || size.height <= 0f) return@drawBehind
+        val borderPx = 1.dp.toPx()
+        when (meta.kind) {
+            MarkdownBoxKind.CALLOUT -> {
+                val palette = colors.markdownCallout(meta.calloutType)
+                val accentWidth = 3.dp.toPx()
+                drawRect(
+                    color = palette.background,
+                    topLeft = Offset(left, 0f),
+                    size = Size(boxWidth, size.height),
+                )
+                drawRect(
+                    color = palette.accent,
+                    topLeft = Offset(left, 0f),
+                    size = Size(accentWidth, size.height),
+                )
+            }
+
+            MarkdownBoxKind.CODE_BLOCK -> {
+                drawRect(
+                    color = colors.codeBlockBackground,
+                    topLeft = Offset(left, 0f),
+                    size = Size(boxWidth, size.height),
+                )
+                drawLine(colors.codeBlockBorder, Offset(left, 0f), Offset(left, size.height), borderPx)
+                drawLine(colors.codeBlockBorder, Offset(right, 0f), Offset(right, size.height), borderPx)
+                if (drawTop) {
+                    drawLine(colors.codeBlockBorder, Offset(left, 0f), Offset(right, 0f), borderPx)
+                }
+                if (drawBottom) {
+                    drawLine(colors.codeBlockBorder, Offset(left, size.height), Offset(right, size.height), borderPx)
+                }
+            }
+
+            MarkdownBoxKind.DETAILS -> {
+                drawRect(
+                    color = colors.propertiesBackground,
+                    topLeft = Offset(left, 0f),
+                    size = Size(boxWidth, size.height),
+                )
+                drawLine(colors.propertiesBorder, Offset(left, 0f), Offset(left, size.height), borderPx)
+                drawLine(colors.propertiesBorder, Offset(right, 0f), Offset(right, size.height), borderPx)
+                if (drawTop) {
+                    drawLine(colors.propertiesBorder, Offset(left, 0f), Offset(right, 0f), borderPx)
+                }
+                if (drawBottom) {
+                    drawLine(colors.propertiesBorder, Offset(left, size.height), Offset(right, size.height), borderPx)
+                }
+            }
+
+            MarkdownBoxKind.PROPERTIES,
+            MarkdownBoxKind.EMBED_CARD,
+            -> Unit
+        }
+    }
+}
+
+@Composable
+private fun MarkdownSemanticFrameHeader(
+    meta: MarkdownBoxMeta,
+    colors: ReaderColors,
+    horizontalPadding: Dp,
+) {
+    when (meta.kind) {
+        MarkdownBoxKind.CALLOUT -> {
+            val titleText = meta.title?.text?.takeIf { it.isNotBlank() } ?: return
+            val palette = colors.markdownCallout(meta.calloutType)
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.titleColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = horizontalPadding + 12.dp, end = horizontalPadding + 10.dp, top = 8.dp),
+            )
+        }
+
+        MarkdownBoxKind.CODE_BLOCK -> {
+            val lang = meta.codeLanguage?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
+                    .background(colors.codeHeaderBackground)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = lang,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.codeHeaderText,
+                )
+            }
+        }
+
+        MarkdownBoxKind.DETAILS -> {
+            val summary = meta.title?.text?.takeIf { it.isNotBlank() } ?: return
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = colors.propertiesKeyText,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = horizontalPadding + 12.dp, end = horizontalPadding + 12.dp, top = 8.dp),
+            )
+        }
+
+        MarkdownBoxKind.PROPERTIES,
+        MarkdownBoxKind.EMBED_CARD,
+        -> Unit
+    }
 }
 
 /** Hides/shows system bars with the chrome and keeps icon contrast correct. */
@@ -5132,6 +5806,52 @@ private fun ReaderBottomBar(
                                                         }
                                                     },
                                                 )
+                                                if (ready.book.format == BookFormat.MD) {
+                                                    Surface(
+                                                        color = colors.control,
+                                                        contentColor = colors.onChrome,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        tonalElevation = 0.dp,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(
+                                                                start = settingsStartGutter.coerceAtLeast(0.dp) + 16.dp,
+                                                                end = settingsEndGutter.coerceAtLeast(0.dp) + 16.dp,
+                                                                top = 4.dp,
+                                                                bottom = 10.dp,
+                                                            )
+                                                            .clickable(role = Role.Switch) {
+                                                                onUpdate { it.copy(showMarkdownProperties = !it.showMarkdownProperties) }
+                                                            },
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = "Properties",
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = colors.onChrome,
+                                                                modifier = Modifier.weight(1f),
+                                                            )
+                                                            Switch(
+                                                                checked = settings.showMarkdownProperties,
+                                                                onCheckedChange = { checked ->
+                                                                    onUpdate { it.copy(showMarkdownProperties = checked) }
+                                                                },
+                                                                colors = SwitchDefaults.colors(
+                                                                    checkedThumbColor = colors.onAccent,
+                                                                    checkedTrackColor = colors.accent,
+                                                                    uncheckedThumbColor = colors.onChromeVariant,
+                                                                    uncheckedTrackColor = colors.controlStrong,
+                                                                    uncheckedBorderColor = colors.controlStrong,
+                                                                ),
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
 
                                             BarPanel.CONTENTS -> ReaderPanelsContent(

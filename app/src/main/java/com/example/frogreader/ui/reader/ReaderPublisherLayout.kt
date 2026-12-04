@@ -1,6 +1,7 @@
 package com.example.frogreader.ui.reader
 
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.MarkdownBoxMeta
 import com.example.frogreader.data.model.PublisherBoxSpan
 import com.example.frogreader.data.model.PublisherBoxStyle
 import com.example.frogreader.data.model.PublisherClear
@@ -23,6 +24,8 @@ data class ReaderPublisherBox(
     val endsAtElement: Boolean,
     /** Shared source content for measuring an auto-width inline-block. */
     val inlineContent: PublisherInlineContent? = null,
+    /** Optional semantic Markdown metadata (Properties, EmbedCard, Callout, Details, CodeBlock). */
+    val boxMeta: MarkdownBoxMeta? = null,
 )
 
 /** A semantic item rendered inside a figure-like CSS float. */
@@ -124,6 +127,7 @@ internal fun planPublisherChapter(
                     startsAtElement = span.drawStart && span.startElement == elementIndex,
                     endsAtElement = span.drawEnd &&
                         span.endElementExclusive == elementIndex + 1,
+                    boxMeta = span.boxMeta,
                 )
             }.toMutableList()
     }

@@ -1,15 +1,23 @@
 package com.example.frogreader.ui.reader
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnitType
 import com.example.frogreader.data.model.FontTypography
 import com.example.frogreader.data.model.INLINE_FONT_TYPOGRAPHY_TAG
+import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
+import com.example.frogreader.data.model.MARKDOWN_HIGHLIGHT_TAG
+import com.example.frogreader.data.model.MARKDOWN_KBD_TAG
+import com.example.frogreader.data.model.MARKDOWN_SYNTAX_TAG
+import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
+import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
 import com.example.frogreader.data.model.decodeFontTypography
 import com.example.frogreader.ui.theme.fileFontTextRuns
 import com.example.frogreader.ui.theme.resolveFontTypography
@@ -28,6 +36,112 @@ private fun typographyOf(value: String): FontTypography? = synchronized(decodedT
     else decodeFontTypography(value).also { decodedTypography[value] = it }
 }
 
+/**
+ * Theme-dynamic Markdown inline styling pass applied at render time from
+ * [readerColors], so Light / Beige / Midnight theme switches take effect
+ * instantaneously without re-parsing `.frb`.
+ */
+internal fun applyMarkdownInlineStyles(
+    text: AnnotatedString,
+    readerColors: ReaderColors,
+): AnnotatedString {
+    val length = text.length
+    if (length == 0) return text
+    val hasHighlight = text.hasStringAnnotations(MARKDOWN_HIGHLIGHT_TAG, 0, length)
+    val hasSyntax = text.hasStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, length)
+    val hasTagPill = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
+    val hasKbd = text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
+    val hasAbbr = text.hasStringAnnotations(MARKDOWN_ABBR_TAG, 0, length)
+    val hasUnresolvedLink = text.hasStringAnnotations(MARKDOWN_UNRESOLVED_LINK_TAG, 0, length)
+    if (!hasHighlight && !hasSyntax && !hasTagPill && !hasKbd && !hasAbbr && !hasUnresolvedLink) {
+        return text
+    }
+    return AnnotatedString.Builder(text).apply {
+        if (hasHighlight) {
+            for (ann in text.getStringAnnotations(MARKDOWN_HIGHLIGHT_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(SpanStyle(background = readerColors.markdownHighlight(ann.item)), ann.start, ann.end)
+                }
+            }
+        }
+        if (hasSyntax) {
+            for (ann in text.getStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    val color = readerColors.markdownSyntaxColor(ann.item) ?: Color.Unspecified
+                    if (color != Color.Unspecified) {
+                        addStyle(SpanStyle(color = color), ann.start, ann.end)
+                    }
+                }
+            }
+        }
+        if (hasTagPill) {
+            val pillStyle = SpanStyle(color = readerColors.tagPillText, fontWeight = FontWeight.Medium)
+            for (ann in text.getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(pillStyle, ann.start, ann.end)
+                }
+            }
+        }
+        if (hasKbd) {
+            val kbdStyle = SpanStyle(color = readerColors.kbdText, fontFamily = FontFamily.Monospace)
+            for (ann in text.getStringAnnotations(MARKDOWN_KBD_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(kbdStyle, ann.start, ann.end)
+                }
+            }
+        }
+        if (hasAbbr) {
+            val abbrStyle = SpanStyle(textDecoration = TextDecoration.Underline)
+            for (ann in text.getStringAnnotations(MARKDOWN_ABBR_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(abbrStyle, ann.start, ann.end)
+                }
+            }
+        }
+        if (hasUnresolvedLink) {
+            val unresolvedStyle = SpanStyle(
+                color = readerColors.unresolvedLinkText,
+                textDecoration = TextDecoration.Underline,
+            )
+            for (ann in text.getStringAnnotations(MARKDOWN_UNRESOLVED_LINK_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(unresolvedStyle, ann.start, ann.end)
+                }
+            }
+        }
+    }.toAnnotatedString()
+}
+
+/**
+ * Metric-affecting subset of Markdown inline styles applied identically during
+ * pagination measurement and rendering so line breaks stay pixel-accurate.
+ */
+private fun applyMarkdownMetricStyles(text: AnnotatedString): AnnotatedString {
+    val length = text.length
+    if (length == 0) return text
+    val hasTagPill = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
+    val hasKbd = text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
+    if (!hasTagPill && !hasKbd) return text
+    return AnnotatedString.Builder(text).apply {
+        if (hasTagPill) {
+            val pillMetric = SpanStyle(fontWeight = FontWeight.Medium)
+            for (ann in text.getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(pillMetric, ann.start, ann.end)
+                }
+            }
+        }
+        if (hasKbd) {
+            val kbdMetric = SpanStyle(fontFamily = FontFamily.Monospace)
+            for (ann in text.getStringAnnotations(MARKDOWN_KBD_TAG, 0, length)) {
+                if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
+                    addStyle(kbdMetric, ann.start, ann.end)
+                }
+            }
+        }
+    }.toAnnotatedString()
+}
+
 /** Same family/size/axis resolution for native measurement and the displayed text. */
 internal fun readerTypographyPlan(
     sourceText: AnnotatedString,
@@ -39,7 +153,7 @@ internal fun readerTypographyPlan(
     // Ready/PagePart keep the parser's settings-independent annotations. An
     // old Ready can therefore be measured with a new preference immediately,
     // without carrying the previous publisher face into the new page cache.
-    val text = sourceText.withBookFonts(bookFonts, enabled = publisherStyles)
+    val text = applyMarkdownMetricStyles(sourceText.withBookFonts(bookFonts, enabled = publisherStyles))
     val baseSize = style.fontSize.takeIf { it.type == TextUnitType.Sp }?.value ?: 14f
     val baseFamily = style.fontFamily
     val baseSource = baseFamily?.let(::sourceFontTypography)
