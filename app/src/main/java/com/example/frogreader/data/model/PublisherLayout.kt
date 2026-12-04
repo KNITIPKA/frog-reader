@@ -1,5 +1,8 @@
+@file:kotlinx.serialization.UseSerializers(ParsedAnnotatedStringSerializer::class)
+
 package com.example.frogreader.data.model
 
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.Serializable
 
 /** Border patterns the native publisher-layout renderer can reproduce. */
@@ -94,6 +97,44 @@ enum class PublisherFloatSide { LEFT, RIGHT }
 @Serializable
 enum class PublisherClear { NONE, LEFT, RIGHT, BOTH }
 
+/** Semantic box variants carried by [PublisherBoxSpan.boxMeta] for Markdown content. */
+@Serializable
+enum class MarkdownBoxKind {
+    PROPERTIES,
+    CALLOUT,
+    DETAILS,
+    CODE_BLOCK,
+    EMBED_CARD,
+}
+
+/** One YAML frontmatter key/value entry inside a [MarkdownBoxKind.PROPERTIES] card. */
+@Serializable
+data class MarkdownPropertyEntry(
+    val key: String,
+    val value: String,
+    val valueType: String = "text",
+)
+
+/**
+ * Semantic metadata for Markdown boxes (callouts, collapsible `<details>`,
+ * YAML frontmatter properties, fenced code blocks, and deferred embed cards)
+ * layered onto [PublisherBoxSpan] without introducing new [ContentElement]
+ * coordinates.
+ */
+@Serializable
+data class MarkdownBoxMeta(
+    val kind: MarkdownBoxKind,
+    val calloutType: String? = null,
+    val title: AnnotatedString? = null,
+    val collapsible: Boolean = false,
+    val defaultFolded: Boolean = false,
+    val codeLanguage: String? = null,
+    val rawCopyText: String? = null,
+    val embedTarget: String? = null,
+    val embedKind: String? = null,
+    val properties: List<MarkdownPropertyEntry> = emptyList(),
+)
+
 /**
  * One publisher box over a half-open range of semantic leaf elements.
  *
@@ -115,6 +156,7 @@ data class PublisherBoxSpan(
     val clear: PublisherClear = PublisherClear.NONE,
     val drawStart: Boolean = true,
     val drawEnd: Boolean = true,
+    val boxMeta: MarkdownBoxMeta? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Publisher box id must not be blank" }
@@ -127,8 +169,8 @@ data class PublisherBoxSpan(
             require(clear != PublisherClear.NONE) {
                 "Only a clear marker may have an empty leaf range"
             }
-            require(style.isDefault && floatSide == null) {
-                "An empty clear marker cannot carry decoration or float"
+            require(style.isDefault && floatSide == null && boxMeta == null) {
+                "An empty clear marker cannot carry decoration, float or metadata"
             }
         }
     }

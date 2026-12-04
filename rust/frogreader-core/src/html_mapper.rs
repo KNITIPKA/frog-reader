@@ -1292,6 +1292,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             clear: open.clear,
             draw_start: true,
             draw_end: true,
+            box_meta: None,
         });
     }
 
@@ -2125,6 +2126,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 center_cells_vertically: computed.align_items.as_deref() == Some("center"),
                 stack_cells_below_css_px: None,
                 publisher_box: None,
+                allow_horizontal_scroll: false,
             })));
         Ok(true)
     }
@@ -2336,6 +2338,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     center_cells_vertically: false,
                     stack_cells_below_css_px: responsive.map(|r| r.width_css_px),
                     publisher_box: None,
+                    allow_horizontal_scroll: false,
                 })));
         }
         Ok(())
@@ -2797,6 +2800,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 alt_text,
                 space_before_specified: computed.as_ref().is_some_and(|c| c.margin_top_specified),
                 space_after_specified: computed.as_ref().is_some_and(|c| c.margin_bottom_specified),
+                mermaid_source: None,
             })));
     }
 
@@ -3003,6 +3007,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 alt_text: alt,
                 space_before_specified: computed.as_ref().is_some_and(|c| c.margin_top_specified),
                 space_after_specified: computed.as_ref().is_some_and(|c| c.margin_bottom_specified),
+                mermaid_source: None,
             })));
     }
 
@@ -3343,6 +3348,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 clear: FrbPublisherClear::None,
                 draw_start: true,
                 draw_end: true,
+                box_meta: None,
             });
         }
     }

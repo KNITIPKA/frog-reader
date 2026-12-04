@@ -285,6 +285,8 @@ sealed interface ContentElement {
         val darkModeInvert: Boolean = false,
         val darkModeBackgroundArgb: Int? = null,
         val darkModeBackgroundCurrentColor: Boolean = false,
+        /** Raw Mermaid diagram source for deferred offscreen SVG rendering (Markdown). */
+        val mermaidSource: String? = null,
     ) : ContentElement
 
     @Serializable
@@ -306,6 +308,8 @@ sealed interface ContentElement {
         val stackCellsBelowCssPx: Float? = null,
         /** Own frame for formats without retained publisher box ranges (FB2). */
         val publisherBox: PublisherBoxStyle? = null,
+        /** Allows wide Markdown/GFM tables to scroll horizontally instead of collapsing columns. */
+        val allowHorizontalScroll: Boolean = false,
     ) : ContentElement {
         /** The table's text flattened row by row (search, previews). */
         fun flatText(): String = rows.joinToString("\n") { row ->
@@ -424,6 +428,27 @@ const val HIDDEN_TEXT_TAG = "frogreader:hidden"
 
 /** Named embedded family resolved after font files are loaded for a reader session. */
 const val INLINE_FONT_FAMILY_TAG = "frogreader:font-family"
+
+/** Semantic `AnnotatedString` annotation tags shared between Rust and Kotlin Markdown pipelines. */
+object MarkdownAnnotationTags {
+    const val HIGHLIGHT = "frogreader:hl"
+    const val SYNTAX = "frogreader:syntax"
+    const val TAG_PILL = "frogreader:tag"
+    const val TASK = "frogreader:task"
+    const val KBD = "frogreader:kbd"
+    const val ABBR = "frogreader:abbr"
+    const val METER = "frogreader:meter"
+    const val UNRESOLVED_LINK = "frogreader:unresolvedLink"
+}
+
+const val MARKDOWN_HIGHLIGHT_TAG = MarkdownAnnotationTags.HIGHLIGHT
+const val MARKDOWN_SYNTAX_TAG = MarkdownAnnotationTags.SYNTAX
+const val MARKDOWN_TAG_PILL_TAG = MarkdownAnnotationTags.TAG_PILL
+const val MARKDOWN_TASK_TAG = MarkdownAnnotationTags.TASK
+const val MARKDOWN_KBD_TAG = MarkdownAnnotationTags.KBD
+const val MARKDOWN_ABBR_TAG = MarkdownAnnotationTags.ABBR
+const val MARKDOWN_METER_TAG = MarkdownAnnotationTags.METER
+const val MARKDOWN_UNRESOLVED_LINK_TAG = MarkdownAnnotationTags.UNRESOLVED_LINK
 
 /**
  * Block presentation computed by a parser — from EPUB CSS or FB2 semantics.

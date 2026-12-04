@@ -664,4 +664,259 @@ class ThemePaletteTest {
             )
         }
     }
+
+    @Test
+    fun `markdown highlights keep body text readable across all themes and Material You`() {
+        val palettes = listOf(
+            "WHITE" to readerColors(AppTheme.WHITE),
+            "SEPIA" to readerColors(AppTheme.SEPIA),
+            "OLED" to readerColors(AppTheme.OLED),
+            "dynamic light" to readerColors(AppTheme.WHITE, systemBlueScheme),
+            "dynamic dark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
+        )
+        val expectedKeys = setOf("default", "red", "orange", "yellow", "green", "blue", "purple")
+
+        palettes.forEach { (name, colors) ->
+            assertEquals("$name highlight keys", expectedKeys, colors.markdownHighlights.keys)
+            assertEquals(colors.markdownHighlights.getValue("default"), colors.markdownHighlight(null))
+            assertEquals(colors.markdownHighlights.getValue("default"), colors.markdownHighlight("unknown"))
+
+            colors.markdownHighlights.forEach { (key, rawFill) ->
+                val composited = rawFill.compositeOver(colors.background)
+                assertContrast("$name markdown highlight '$key' text", colors.text, composited)
+                if (name == "OLED" || name == "dynamic dark") {
+                    assertContrast(
+                        "$name markdown highlight '$key' visibility on black",
+                        composited,
+                        colors.background,
+                        minimum = 3f,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `markdown callouts preserve text, title, and accent contrast for all 13 canonical types`() {
+        val palettes = listOf(
+            "WHITE" to readerColors(AppTheme.WHITE),
+            "SEPIA" to readerColors(AppTheme.SEPIA),
+            "OLED" to readerColors(AppTheme.OLED),
+            "dynamic light" to readerColors(AppTheme.WHITE, systemBlueScheme),
+            "dynamic dark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
+        )
+        val expectedTypes = setOf(
+            "note", "abstract", "info", "todo", "tip", "success", "question",
+            "warning", "failure", "danger", "bug", "example", "quote",
+        )
+
+        palettes.forEach { (name, colors) ->
+            assertEquals("$name callout keys", expectedTypes, colors.markdownCallouts.keys)
+            colors.markdownCallouts.forEach { (type, callout) ->
+                assertEquals("$name callout '$type' background opaque", 1f, callout.background.alpha)
+                assertEquals("$name callout '$type' title opaque", 1f, callout.titleColor.alpha)
+                assertEquals("$name callout '$type' accent opaque", 1f, callout.accent.alpha)
+
+                assertContrast("$name callout '$type' title on background", callout.titleColor, callout.background)
+                assertContrast("$name callout '$type' body text on background", colors.text, callout.background)
+                assertContrast("$name callout '$type' secondary text on background", colors.secondaryText, callout.background)
+                assertContrast("$name callout '$type' accent on background", callout.accent, callout.background, minimum = 3f)
+                assertContrast("$name callout '$type' accent on page", callout.accent, colors.background, minimum = 3f)
+            }
+        }
+
+        // Verify Obsidian alias normalization resolves all 14 aliases cleanly.
+        val light = readerColors(AppTheme.WHITE)
+        mapOf(
+            "summary" to "abstract",
+            "tldr" to "abstract",
+            "hint" to "tip",
+            "important" to "tip",
+            "check" to "success",
+            "done" to "success",
+            "help" to "question",
+            "faq" to "question",
+            "caution" to "warning",
+            "attention" to "warning",
+            "fail" to "failure",
+            "missing" to "failure",
+            "error" to "danger",
+            "cite" to "quote",
+            "UNKNOWN_CALLOUT" to "note",
+        ).forEach { (alias, canonical) ->
+            assertEquals("alias '$alias' -> '$canonical'", light.markdownCallouts.getValue(canonical), light.markdownCallout(alias))
+        }
+    }
+
+    @Test
+    fun `markdown syntax tokens and diff lines achieve WCAG contrast across all themes and Material You`() {
+        val palettes = listOf(
+            "WHITE" to readerColors(AppTheme.WHITE),
+            "SEPIA" to readerColors(AppTheme.SEPIA),
+            "OLED" to readerColors(AppTheme.OLED),
+            "dynamic light" to readerColors(AppTheme.WHITE, systemBlueScheme),
+            "dynamic dark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
+        )
+
+        palettes.forEach { (name, colors) ->
+            val syntax = colors.markdownSyntax
+            val codeBg = colors.codeBlockBackground.compositeOver(colors.background)
+            assertEquals("$name codeBlockBackground opaque", 1f, colors.codeBlockBackground.alpha)
+            assertContrast("$name body text on codeBlockBackground", colors.text, codeBg)
+
+            val foregroundTokens = listOf(
+                "keyword" to syntax.keyword,
+                "string" to syntax.string,
+                "number" to syntax.number,
+                "comment" to syntax.comment,
+                "type" to syntax.type,
+                "function" to syntax.function,
+                "operator" to syntax.operator,
+                "attribute" to syntax.attribute,
+                "diffAdded" to syntax.diffAdded,
+                "diffDeleted" to syntax.diffDeleted,
+            )
+            foregroundTokens.forEach { (role, color) ->
+                assertEquals("$name syntax '$role' opaque", 1f, color.alpha)
+                assertContrast("$name syntax '$role' on codeBlockBackground", color, codeBg)
+            }
+            assertEquals(
+                "$name core syntax roles should be visually distinct",
+                8,
+                foregroundTokens.take(8).map { it.second }.toSet().size,
+            )
+
+            val diffAddBg = syntax.diffAddedBg.compositeOver(codeBg)
+            val diffDelBg = syntax.diffDeletedBg.compositeOver(codeBg)
+            assertContrast("$name diffAdded on diffAddedBg", syntax.diffAdded, diffAddBg)
+            assertContrast("$name text on diffAddedBg", colors.text, diffAddBg)
+            assertContrast("$name diffDeleted on diffDeletedBg", syntax.diffDeleted, diffDelBg)
+            assertContrast("$name text on diffDeletedBg", colors.text, diffDelBg)
+        }
+    }
+
+    @Test
+    fun `markdown code chrome, pills, kbd, properties, links, and embed cards pass contrast and opacity rules`() {
+        val palettes = listOf(
+            "WHITE" to readerColors(AppTheme.WHITE),
+            "SEPIA" to readerColors(AppTheme.SEPIA),
+            "OLED" to readerColors(AppTheme.OLED),
+            "dynamic light" to readerColors(AppTheme.WHITE, systemBlueScheme),
+            "dynamic dark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
+            "dynamic dark bright primary" to readerColors(AppTheme.OLED, systemDarkBlueScheme.copy(primary = Color.White)),
+        )
+
+        palettes.forEach { (name, colors) ->
+            // Enabled metadata text colors must never be alpha-faded.
+            listOf(
+                "codeHeaderText" to colors.codeHeaderText,
+                "tagPillText" to colors.tagPillText,
+                "kbdText" to colors.kbdText,
+                "propertiesKeyText" to colors.propertiesKeyText,
+                "unresolvedLinkText" to colors.unresolvedLinkText,
+            ).forEach { (label, ink) ->
+                assertEquals("$name $label must be opaque (alpha == 1f)", 1f, ink.alpha)
+            }
+
+            // Surfaces and borders must remain opaque.
+            listOf(
+                "codeBlockBackground" to colors.codeBlockBackground,
+                "codeBlockBorder" to colors.codeBlockBorder,
+                "codeHeaderBackground" to colors.codeHeaderBackground,
+                "tagPillBackground" to colors.tagPillBackground,
+                "tagPillBorder" to colors.tagPillBorder,
+                "kbdBackground" to colors.kbdBackground,
+                "kbdBorder" to colors.kbdBorder,
+                "propertiesBackground" to colors.propertiesBackground,
+                "propertiesBorder" to colors.propertiesBorder,
+                "embedCardBackground" to colors.embedCardBackground,
+                "embedCardBorder" to colors.embedCardBorder,
+            ).forEach { (label, color) ->
+                assertEquals("$name $label must be opaque", 1f, color.alpha)
+            }
+
+            // Text foregrounds >= 4.5:1 on their respective surfaces.
+            assertContrast("$name codeHeaderText on codeHeaderBackground", colors.codeHeaderText, colors.codeHeaderBackground)
+            assertContrast("$name tagPillText on tagPillBackground", colors.tagPillText, colors.tagPillBackground)
+            assertContrast("$name kbdText on kbdBackground", colors.kbdText, colors.kbdBackground)
+            assertContrast("$name propertiesKeyText on propertiesBackground", colors.propertiesKeyText, colors.propertiesBackground)
+            assertContrast("$name text on propertiesBackground", colors.text, colors.propertiesBackground)
+            assertContrast("$name secondaryText on propertiesBackground", colors.secondaryText, colors.propertiesBackground)
+            assertContrast("$name unresolvedLinkText on page", colors.unresolvedLinkText, colors.background)
+            assertContrast("$name text on embedCardBackground", colors.text, colors.embedCardBackground)
+            assertContrast("$name secondaryText on embedCardBackground", colors.secondaryText, colors.embedCardBackground)
+
+            // Key borders / controls >= 3.0:1 against both container and page background.
+            assertContrast("$name codeBlockBorder on codeBlockBackground", colors.codeBlockBorder, colors.codeBlockBackground, minimum = 3f)
+            assertContrast("$name codeBlockBorder on codeHeaderBackground", colors.codeBlockBorder, colors.codeHeaderBackground, minimum = 3f)
+            assertContrast("$name codeBlockBorder on page", colors.codeBlockBorder, colors.background, minimum = 3f)
+            assertContrast("$name tagPillBorder on tagPillBackground", colors.tagPillBorder, colors.tagPillBackground, minimum = 3f)
+            assertContrast("$name tagPillBorder on page", colors.tagPillBorder, colors.background, minimum = 3f)
+            assertContrast("$name kbdBorder on kbdBackground", colors.kbdBorder, colors.kbdBackground, minimum = 3f)
+            assertContrast("$name kbdBorder on page", colors.kbdBorder, colors.background, minimum = 3f)
+            assertContrast("$name propertiesBorder on propertiesBackground", colors.propertiesBorder, colors.propertiesBackground, minimum = 3f)
+            assertContrast("$name propertiesBorder on page", colors.propertiesBorder, colors.background, minimum = 3f)
+            assertContrast("$name embedCardBorder on embedCardBackground", colors.embedCardBorder, colors.embedCardBackground, minimum = 3f)
+            assertContrast("$name embedCardBorder on page", colors.embedCardBorder, colors.background, minimum = 3f)
+        }
+    }
+
+    @Test
+    fun `markdown neutral surfaces respect Light cool neutrality, Beige fixed warmth, and Material You`() {
+        // Light neutral Markdown containers and borders must carry zero yellow/olive cast.
+        val light = readerColors(AppTheme.WHITE)
+        listOf(
+            "codeBlockBackground" to light.codeBlockBackground,
+            "codeBlockBorder" to light.codeBlockBorder,
+            "codeHeaderBackground" to light.codeHeaderBackground,
+            "kbdBackground" to light.kbdBackground,
+            "kbdBorder" to light.kbdBorder,
+            "propertiesBackground" to light.propertiesBackground,
+            "propertiesBorder" to light.propertiesBorder,
+            "embedCardBackground" to light.embedCardBackground,
+            "embedCardBorder" to light.embedCardBorder,
+            "quoteCalloutBackground" to light.markdownCallouts.getValue("quote").background,
+        ).forEach { (label, color) ->
+            assertTrue("Light $label has yellow cast: $color", color.blue >= color.red)
+            assertTrue("Light $label has olive cast: $color", color.blue >= color.green)
+            assertTrue(
+                "Light $label is too saturated: $color",
+                maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue) < 0.04f,
+            )
+        }
+
+        // Beige neutral Markdown surfaces keep restrained linen/taupe warmth and ignore Material You.
+        val beige = readerColors(AppTheme.SEPIA)
+        val beigeWithDynamic = readerColors(AppTheme.SEPIA, chromeScheme = systemBlueScheme)
+        assertEquals(beige.markdownHighlights, beigeWithDynamic.markdownHighlights)
+        assertEquals(beige.markdownCallouts, beigeWithDynamic.markdownCallouts)
+        assertEquals(beige.markdownSyntax, beigeWithDynamic.markdownSyntax)
+        assertEquals(beige.codeBlockBackground, beigeWithDynamic.codeBlockBackground)
+        assertEquals(beige.tagPillBackground, beigeWithDynamic.tagPillBackground)
+        assertEquals(beige.propertiesBackground, beigeWithDynamic.propertiesBackground)
+        listOf(
+            "codeBlockBackground" to beige.codeBlockBackground,
+            "codeHeaderBackground" to beige.codeHeaderBackground,
+            "kbdBackground" to beige.kbdBackground,
+            "propertiesBackground" to beige.propertiesBackground,
+            "embedCardBackground" to beige.embedCardBackground,
+            "quoteCalloutBackground" to beige.markdownCallouts.getValue("quote").background,
+        ).forEach { (label, color) ->
+            assertTrue("Beige $label must stay warm: $color", color.red > color.green && color.green > color.blue)
+            assertTrue("Beige $label must not become ochre: $color", color.red - color.blue < 0.15f)
+        }
+
+        // Material You Light & Midnight adopt dynamic scheme containers and tag pills without fixed forest leaks.
+        val dynamicLight = readerColors(AppTheme.WHITE, systemBlueScheme)
+        assertEquals(systemBlueScheme.primaryContainer, dynamicLight.tagPillBackground)
+        assertEquals(systemBlueScheme.onPrimaryContainer, dynamicLight.tagPillText)
+        assertEquals(systemBlueScheme.surfaceContainerLow, dynamicLight.codeBlockBackground)
+        assertEquals(systemBlueScheme.surfaceContainerHigh, dynamicLight.codeHeaderBackground)
+
+        val dynamicDark = readerColors(AppTheme.OLED, systemDarkBlueScheme)
+        assertEquals(systemDarkBlueScheme.primaryContainer, dynamicDark.tagPillBackground)
+        assertEquals(systemDarkBlueScheme.onPrimaryContainer, dynamicDark.tagPillText)
+        assertEquals(systemDarkBlueScheme.surfaceContainerLow, dynamicDark.codeBlockBackground)
+        assertEquals(systemDarkBlueScheme.surfaceContainerHigh, dynamicDark.codeHeaderBackground)
+    }
 }

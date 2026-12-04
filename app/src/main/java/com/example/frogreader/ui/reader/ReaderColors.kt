@@ -8,9 +8,13 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.theme.MarkdownCalloutColors
+import com.example.frogreader.ui.theme.MarkdownSyntaxColors
+import com.example.frogreader.ui.theme.canonicalMarkdownCalloutType
 import com.example.frogreader.ui.theme.colorSchemeFor
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.isDark
+import com.example.frogreader.ui.theme.markdownReaderPaletteFor
 import com.example.frogreader.ui.theme.readingPageBackground
 import com.example.frogreader.ui.theme.quoteInk
 
@@ -48,6 +52,34 @@ data class ReaderColors(
     val quoteInks: Map<QuoteColor, Color> = emptyMap(),
     /** Page fills preserve text contrast independently of the swatch brightness. */
     val quoteHighlights: Map<QuoteColor, Color> = emptyMap(),
+    /** Semantic Obsidian Markdown highlight fills (default, red, orange, yellow, green, blue, purple). */
+    val markdownHighlights: Map<String, Color>,
+    /** Semantic Obsidian callout palettes for all 13 canonical callout types. */
+    val markdownCallouts: Map<String, MarkdownCalloutColors>,
+    /** Semantic syntax-highlighting and diff roles for fenced code blocks. */
+    val markdownSyntax: MarkdownSyntaxColors,
+    /** Code block container and header chrome. */
+    val codeBlockBackground: Color,
+    val codeBlockBorder: Color,
+    val codeHeaderBackground: Color,
+    val codeHeaderText: Color,
+    /** Inline `#tag` pill styling. */
+    val tagPillBackground: Color,
+    val tagPillText: Color,
+    val tagPillBorder: Color,
+    /** Inline `<kbd>` keycap styling. */
+    val kbdBackground: Color,
+    val kbdBorder: Color,
+    val kbdText: Color,
+    /** YAML frontmatter Properties card styling. */
+    val propertiesBackground: Color,
+    val propertiesBorder: Color,
+    val propertiesKeyText: Color,
+    /** Muted non-destructive ink for unresolved wikilinks. */
+    val unresolvedLinkText: Color,
+    /** Deferred embed fallback card styling. */
+    val embedCardBackground: Color,
+    val embedCardBorder: Color,
 ) {
     /** Quiet, opaque ink for the counter printed on the reading page. */
     val pageCounterText: Color get() = lerp(secondaryText, background, 0.12f)
@@ -56,6 +88,26 @@ data class ReaderColors(
 
     fun quoteHighlight(color: QuoteColor): Color =
         quoteHighlights[color] ?: quoteInk(color).copy(alpha = quoteHighlight.alpha)
+
+    fun markdownHighlight(colorKey: String?): Color =
+        markdownHighlights[colorKey?.trim()?.lowercase()] ?: markdownHighlights.getValue("default")
+
+    fun markdownCallout(type: String?): MarkdownCalloutColors =
+        markdownCallouts[canonicalMarkdownCalloutType(type)] ?: markdownCallouts.getValue("note")
+
+    fun markdownSyntaxColor(token: String?): Color? = when (token?.trim()?.lowercase()) {
+        "kw", "keyword" -> markdownSyntax.keyword
+        "str", "string" -> markdownSyntax.string
+        "num", "number" -> markdownSyntax.number
+        "cmt", "comment" -> markdownSyntax.comment
+        "type" -> markdownSyntax.type
+        "fn", "function" -> markdownSyntax.function
+        "op", "operator" -> markdownSyntax.operator
+        "attr", "attribute" -> markdownSyntax.attribute
+        "add", "diffadded" -> markdownSyntax.diffAdded
+        "del", "diffdeleted" -> markdownSyntax.diffDeleted
+        else -> null
+    }
 }
 
 /** Material You accents can be much brighter than our fixed inks. */
@@ -102,6 +154,7 @@ fun readerColors(
         readableHighlight(ink, if (theme.isDark()) 0.50f else 0.22f,
             theme.readingPageBackground, pageScheme.onSurface)
     }
+    val markdown = markdownReaderPaletteFor(theme, chromeScheme)
     return ReaderColors(
         // Paper remains independent of app surfaces and Material You.
         // Light is pure white so white-backed book illustrations blend in.
@@ -140,5 +193,24 @@ fun readerColors(
             theme.readingPageBackground, pageScheme.onSurface).compositeOver(theme.readingPageBackground),
         quoteInks = quoteInks,
         quoteHighlights = quoteHighlights,
+        markdownHighlights = markdown.markdownHighlights,
+        markdownCallouts = markdown.markdownCallouts,
+        markdownSyntax = markdown.markdownSyntax,
+        codeBlockBackground = markdown.codeBlockBackground,
+        codeBlockBorder = markdown.codeBlockBorder,
+        codeHeaderBackground = markdown.codeHeaderBackground,
+        codeHeaderText = markdown.codeHeaderText,
+        tagPillBackground = markdown.tagPillBackground,
+        tagPillText = markdown.tagPillText,
+        tagPillBorder = markdown.tagPillBorder,
+        kbdBackground = markdown.kbdBackground,
+        kbdBorder = markdown.kbdBorder,
+        kbdText = markdown.kbdText,
+        propertiesBackground = markdown.propertiesBackground,
+        propertiesBorder = markdown.propertiesBorder,
+        propertiesKeyText = markdown.propertiesKeyText,
+        unresolvedLinkText = markdown.unresolvedLinkText,
+        embedCardBackground = markdown.embedCardBackground,
+        embedCardBorder = markdown.embedCardBorder,
     )
 }

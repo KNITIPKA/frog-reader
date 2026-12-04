@@ -139,6 +139,10 @@ data class ReaderSettings(
     /** The book's PDF reader palette; null follows the app until a theme is chosen. */
     @kotlinx.serialization.SerialName("pdfBackground")
     val pdfTheme: AppTheme? = null,
+    /** Show YAML frontmatter as a Properties card at the top of Markdown documents. */
+    val showMarkdownProperties: Boolean = true,
+    /** Use CommonMark strict line breaks instead of Obsidian-style single-newline breaks. */
+    val markdownStrictLineBreaks: Boolean = false,
 ) {
     /** Retire hidden manual controls without changing selected fonts or publisher CSS. */
     fun withAutomaticTypography(): ReaderSettings =
@@ -474,6 +478,8 @@ class SettingsRepository(
         val pageTurnAnimation = stringPreferencesKey("page_turn_animation")
         val pdfSinglePage = booleanPreferencesKey("pdf_single_page")
         val pdfTheme = stringPreferencesKey("pdf_background")
+        val showMarkdownProperties = booleanPreferencesKey("show_markdown_properties")
+        val markdownStrictLineBreaks = booleanPreferencesKey("markdown_strict_line_breaks")
 
         // v2: beige became the default; the key bump applies it to installs
         // that still carry the old default in the v1 key.
@@ -586,6 +592,14 @@ class SettingsRepository(
         updateApp { it.copy(showReaderLoadHud = enabled) }
     }
 
+    suspend fun setShowMarkdownProperties(enabled: Boolean) {
+        update { it.copy(showMarkdownProperties = enabled) }
+    }
+
+    suspend fun setMarkdownStrictLineBreaks(enabled: Boolean) {
+        update { it.copy(markdownStrictLineBreaks = enabled) }
+    }
+
     suspend fun setProfileSearchCategories(
         order: List<ProfileSearchCategory>,
         hidden: Set<ProfileSearchCategory>,
@@ -651,6 +665,8 @@ class SettingsRepository(
         prefs[Keys.pdfSinglePage] = updated.pdfSinglePage
         updated.pdfTheme?.let { prefs[Keys.pdfTheme] = it.name }
             ?: prefs.remove(Keys.pdfTheme)
+        prefs[Keys.showMarkdownProperties] = updated.showMarkdownProperties
+        prefs[Keys.markdownStrictLineBreaks] = updated.markdownStrictLineBreaks
     }
 
     private fun writeAppSettings(prefs: MutablePreferences, updated: AppSettings) {
@@ -738,6 +754,8 @@ class SettingsRepository(
             ),
             pdfSinglePage = this[Keys.pdfSinglePage] ?: defaults.pdfSinglePage,
             pdfTheme = this[Keys.pdfTheme]?.let { value -> AppTheme.entries.firstOrNull { it.name == value } },
+            showMarkdownProperties = this[Keys.showMarkdownProperties] ?: defaults.showMarkdownProperties,
+            markdownStrictLineBreaks = this[Keys.markdownStrictLineBreaks] ?: defaults.markdownStrictLineBreaks,
         )
     }
 

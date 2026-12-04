@@ -24,8 +24,12 @@ internal fun isInternedFrbStyle(descriptor: SerialDescriptor): Boolean {
     return false
 }
 
-/** Model payload inside a checked FRB block. Serializer field order is part of the model version. */
+/**
+ * Model payload inside a checked FRB block (schema revision 9).
+ * Serializer field order is part of [ChunkedContentCache.MODEL_VERSION].
+ */
 internal object FrbModelCodec {
+    internal const val SCHEMA_REVISION = 9
     fun <T> encode(output: OutputStream, serializer: SerializationStrategy<T>, value: T) {
         val sink = FrbByteSink(limit = Long.MAX_VALUE)
         FrbModelEncoder(sink).encodeSerializableValue(serializer, value)

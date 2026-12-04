@@ -562,7 +562,7 @@ pub fn search_packed_chapter_texts(
     })
 }
 
-// --------------------------------------------------------------------------- FRB Revision-5 Chapter Search
+// --------------------------------------------------------------------------- FRB Revision-9 Chapter Search
 
 #[derive(Clone, Copy)]
 enum StyleTable {
@@ -917,8 +917,29 @@ impl<'a> FrbChapterDecoder<'a> {
         })
     }
 
+    fn skip_markdown_property_entry(&mut self) -> Result<(), String> {
+        self.read_record(3, |r, tag| match tag {
+            1..=3 => r.read_string().map(|_| ()),
+            _ => unreachable!(),
+        })
+    }
+
+    fn skip_markdown_box_meta(&mut self) -> Result<(), String> {
+        self.read_record(10, |r, tag| match tag {
+            1 => r.skip_enum(5),
+            2 | 6 | 7 | 8 | 9 => r.read_nullable(|r| r.read_string().map(|_| ())),
+            3 => r.read_nullable(|r| {
+                let mut discard = String::new();
+                r.read_parsed_text(false, &mut discard)
+            }),
+            4 | 5 => r.read_bool().map(|_| ()),
+            10 => r.read_list(1, |r, _| r.skip_markdown_property_entry()),
+            _ => unreachable!(),
+        })
+    }
+
     fn skip_publisher_box_span(&mut self) -> Result<(), String> {
-        self.read_record(9, |r, tag| match tag {
+        self.read_record(10, |r, tag| match tag {
             1 => r.read_string().map(|_| ()),
             2 => r.read_nullable(|r| r.read_string().map(|_| ())),
             3 | 4 => r.read_i32().map(|_| ()),
@@ -926,6 +947,7 @@ impl<'a> FrbChapterDecoder<'a> {
             6 => r.read_nullable(|r| r.skip_enum(2)),
             7 => r.skip_enum(4),
             8 | 9 => r.read_bool().map(|_| ()),
+            10 => r.read_nullable(|r| r.skip_markdown_box_meta()),
             _ => unreachable!(),
         })
     }
@@ -1012,7 +1034,7 @@ impl<'a> FrbChapterDecoder<'a> {
         cell_buf: &mut String,
     ) -> Result<(), String> {
         table_buf.clear();
-        self.read_record(6, |r, tag| match tag {
+        self.read_record(7, |r, tag| match tag {
             1 => r.read_list(1, |r, row_idx| {
                 if row_idx > 0 {
                     table_buf.push('\n');
@@ -1046,15 +1068,16 @@ impl<'a> FrbChapterDecoder<'a> {
             4 => r.read_bool().map(|_| ()),
             5 => r.read_nullable(|r| r.skip_fixed(4)),
             6 => r.read_nullable(|r| r.skip_publisher_box_style()),
+            7 => r.read_bool().map(|_| ()),
             _ => unreachable!(),
         })
     }
 
     fn skip_image(&mut self) -> Result<(), String> {
-        self.read_record(14, |r, tag| match tag {
+        self.read_record(15, |r, tag| match tag {
             1 => r.read_string().map(|_| ()),
             2..=4 | 8..=11 => r.read_nullable(|r| r.skip_fixed(4)),
-            5 => r.read_nullable(|r| r.read_string().map(|_| ())),
+            5 | 15 => r.read_nullable(|r| r.read_string().map(|_| ())),
             6 | 7 | 12 | 14 => r.read_bool().map(|_| ()),
             13 => r.read_nullable(|r| r.read_i32().map(|_| ())),
             _ => unreachable!(),
@@ -1082,7 +1105,7 @@ fn strip_utf16_ranges(raw: &str, ranges: &mut [(usize, usize)], out: &mut String
     }
 }
 
-/// Decodes and searches a single FRB revision-5 `Chapter` binary block.
+/// Decodes and searches a single FRB revision-9 `Chapter` binary block.
 pub fn search_frb_chapter_payload(
     block_bytes: &[u8],
     chapter_index: i32,

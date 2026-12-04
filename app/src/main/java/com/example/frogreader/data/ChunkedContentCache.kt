@@ -772,7 +772,7 @@ internal class ChunkedContentCache(
         const val MAX_OPENING_BYTES = 8L * 1024 * 1024
         const val MAX_INDEX_BYTES = 8L * 1024 * 1024
         // Bump when parser/model changes make previously decoded content stale.
-        internal const val MODEL_VERSION = 9
+        internal const val MODEL_VERSION = 10
         private const val INDEX_FIELDS = 5
         private const val PARALLEL_CHAPTER_THRESHOLD = 16
         private val chapterEncodeWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)

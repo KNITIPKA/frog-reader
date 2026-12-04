@@ -1,7 +1,7 @@
 //! Universal native Rust FRB v2 binary model encoder.
 //!
 //! Produces payloads byte-for-byte compatible with Kotlin's `FrbModelCodec` /
-//! `FrbModelEncoder` (schema revision 8), including short-string interning,
+//! `FrbModelEncoder` (schema revision 9), including short-string interning,
 //! `@InternedFrbStyle` per-descriptor style dictionaries, `shouldEncodeElementDefault = false`
 //! default omission, zigzag integer encoding, little-endian IEEE 754 floats,
 //! and polymorphic sealed-interface framing.
@@ -16,6 +16,7 @@ use std::path::Path;
 
 // --------------------------------------------------------------------------- Constants
 
+pub(crate) const FRB_MODEL_SCHEMA_REVISION: u32 = 9;
 pub(crate) const FRB_MODEL_MAX_DEPTH: usize = 256;
 pub(crate) const FRB_MODEL_DICTIONARY_LIMIT: usize = 4096;
 pub(crate) const FRB_MODEL_SHORT_STRING_BYTES: usize = 128;
@@ -45,6 +46,16 @@ pub(crate) const BIDI_TAG: &str = "frogreader:bidi";
 pub(crate) const HIDDEN_TEXT_TAG: &str = "frogreader:hidden";
 pub(crate) const INLINE_FONT_FAMILY_TAG: &str = "frogreader:font-family";
 pub(crate) const INLINE_FONT_TYPOGRAPHY_TAG: &str = "frogreader:font-typography";
+
+/// Semantic Markdown `AnnotatedString` annotation tags matching `BookContent.kt` (`MarkdownAnnotationTags`).
+pub(crate) const MARKDOWN_HIGHLIGHT_TAG: &str = "frogreader:hl";
+pub(crate) const MARKDOWN_SYNTAX_TAG: &str = "frogreader:syntax";
+pub(crate) const MARKDOWN_TAG_PILL_TAG: &str = "frogreader:tag";
+pub(crate) const MARKDOWN_TASK_TAG: &str = "frogreader:task";
+pub(crate) const MARKDOWN_KBD_TAG: &str = "frogreader:kbd";
+pub(crate) const MARKDOWN_ABBR_TAG: &str = "frogreader:abbr";
+pub(crate) const MARKDOWN_METER_TAG: &str = "frogreader:meter";
+pub(crate) const MARKDOWN_UNRESOLVED_LINK_TAG: &str = "frogreader:unresolvedLink";
 
 /// Kotlin `ParsedParagraph.align` integer codes.
 pub(crate) const COMPOSE_TEXT_ALIGN_UNSPECIFIED: i32 = 0;
@@ -499,6 +510,16 @@ pub(crate) enum FrbPublisherClear {
     Both = 3,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u64)]
+pub(crate) enum FrbMarkdownBoxKind {
+    Properties = 0,
+    Callout = 1,
+    Details = 2,
+    CodeBlock = 3,
+    EmbedCard = 4,
+}
+
 // --------------------------------------------------------------------------- Block & Typography Styles
 
 #[derive(Clone, Debug, Default)]
@@ -936,6 +957,54 @@ impl Hash for FrbPublisherBoxStyle {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrbMarkdownPropertyEntry {
+    pub key: String,
+    pub value: String,
+    pub value_type: String,
+}
+
+impl FrbMarkdownPropertyEntry {
+    pub(crate) fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            value: value.into(),
+            value_type: "text".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrbMarkdownBoxMeta {
+    pub kind: FrbMarkdownBoxKind,
+    pub callout_type: Option<String>,
+    pub title: Option<FrbAnnotatedString>,
+    pub collapsible: bool,
+    pub default_folded: bool,
+    pub code_language: Option<String>,
+    pub raw_copy_text: Option<String>,
+    pub embed_target: Option<String>,
+    pub embed_kind: Option<String>,
+    pub properties: Vec<FrbMarkdownPropertyEntry>,
+}
+
+impl FrbMarkdownBoxMeta {
+    pub(crate) fn new(kind: FrbMarkdownBoxKind) -> Self {
+        Self {
+            kind,
+            callout_type: None,
+            title: None,
+            collapsible: false,
+            default_folded: false,
+            code_language: None,
+            raw_copy_text: None,
+            embed_target: None,
+            embed_kind: None,
+            properties: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FrbPublisherBoxSpan {
     pub id: String,
     pub parent_id: Option<String>,
@@ -946,6 +1015,7 @@ pub(crate) struct FrbPublisherBoxSpan {
     pub clear: FrbPublisherClear,
     pub draw_start: bool,
     pub draw_end: bool,
+    pub box_meta: Option<FrbMarkdownBoxMeta>,
 }
 
 impl FrbPublisherBoxSpan {
@@ -964,6 +1034,7 @@ impl FrbPublisherBoxSpan {
             clear: FrbPublisherClear::None,
             draw_start: true,
             draw_end: true,
+            box_meta: None,
         }
     }
 }
@@ -1032,6 +1103,7 @@ pub(crate) struct FrbImageElement {
     pub dark_mode_invert: bool,
     pub dark_mode_background_argb: Option<i32>,
     pub dark_mode_background_current_color: bool,
+    pub mermaid_source: Option<String>,
 }
 
 impl FrbImageElement {
@@ -1051,6 +1123,7 @@ impl FrbImageElement {
             dark_mode_invert: false,
             dark_mode_background_argb: None,
             dark_mode_background_current_color: false,
+            mermaid_source: None,
         }
     }
 }
@@ -1074,6 +1147,7 @@ impl PartialEq for FrbImageElement {
             && self.dark_mode_invert == other.dark_mode_invert
             && self.dark_mode_background_argb == other.dark_mode_background_argb
             && self.dark_mode_background_current_color == other.dark_mode_background_current_color
+            && self.mermaid_source == other.mermaid_source
     }
 }
 
@@ -1087,6 +1161,7 @@ pub(crate) struct FrbTableElement {
     pub center_cells_vertically: bool,
     pub stack_cells_below_css_px: Option<f32>,
     pub publisher_box: Option<Box<FrbPublisherBoxStyle>>,
+    pub allow_horizontal_scroll: bool,
 }
 
 impl FrbTableElement {
@@ -1098,6 +1173,7 @@ impl FrbTableElement {
             center_cells_vertically: false,
             stack_cells_below_css_px: None,
             publisher_box: None,
+            allow_horizontal_scroll: false,
         }
     }
 }
@@ -1113,6 +1189,7 @@ impl PartialEq for FrbTableElement {
                 other.stack_cells_below_css_px,
             )
             && self.publisher_box == other.publisher_box
+            && self.allow_horizontal_scroll == other.allow_horizontal_scroll
     }
 }
 
@@ -2212,6 +2289,43 @@ impl<'a> FrbEncoder<'a> {
         }
     }
 
+    fn write_markdown_property_entry(&mut self, entry: &'a FrbMarkdownPropertyEntry) {
+        self.write_tag(1);
+        self.write_string(&entry.key);
+        self.write_tag(2);
+        self.write_string(&entry.value);
+        if entry.value_type != "text" {
+            self.write_tag(3);
+            self.write_string(&entry.value_type);
+        }
+        self.write_end();
+    }
+
+    fn write_markdown_box_meta(&mut self, meta: &'a FrbMarkdownBoxMeta) {
+        self.write_tag(1);
+        self.write_unsigned(meta.kind as u64);
+        self.write_opt_string(2, meta.callout_type.as_deref());
+        if let Some(title) = &meta.title {
+            self.write_tag(3);
+            self.write_u8(1);
+            self.write_annotated_string(title);
+        }
+        self.write_default_bool(4, meta.collapsible, false);
+        self.write_default_bool(5, meta.default_folded, false);
+        self.write_opt_string(6, meta.code_language.as_deref());
+        self.write_opt_string(7, meta.raw_copy_text.as_deref());
+        self.write_opt_string(8, meta.embed_target.as_deref());
+        self.write_opt_string(9, meta.embed_kind.as_deref());
+        if !meta.properties.is_empty() {
+            self.write_tag(10);
+            self.write_unsigned(meta.properties.len() as u64);
+            for entry in &meta.properties {
+                self.write_markdown_property_entry(entry);
+            }
+        }
+        self.write_end();
+    }
+
     fn write_publisher_box_span(&mut self, span: &'a FrbPublisherBoxSpan) {
         self.write_tag(1);
         self.write_string(&span.id);
@@ -2235,6 +2349,11 @@ impl<'a> FrbEncoder<'a> {
         }
         self.write_default_bool(8, span.draw_start, true);
         self.write_default_bool(9, span.draw_end, true);
+        if let Some(meta) = &span.box_meta {
+            self.write_tag(10);
+            self.write_u8(1);
+            self.write_markdown_box_meta(meta);
+        }
         self.write_end();
     }
 
@@ -2368,6 +2487,7 @@ impl<'a> FrbEncoder<'a> {
                 self.write_default_bool(12, img.dark_mode_invert, false);
                 self.write_opt_i32(13, img.dark_mode_background_argb);
                 self.write_default_bool(14, img.dark_mode_background_current_color, false);
+                self.write_opt_string(15, img.mermaid_source.as_deref());
                 self.write_end(); // end Image
                 self.write_end(); // end polymorphic ContentElement
             }
@@ -2412,6 +2532,7 @@ impl<'a> FrbEncoder<'a> {
                     self.write_u8(1);
                     self.write_interned_publisher_box_style(pbox);
                 }
+                self.write_default_bool(7, tbl.allow_horizontal_scroll, false);
                 self.write_end(); // end Table
                 self.write_end(); // end polymorphic ContentElement
             }
@@ -3728,6 +3849,7 @@ mod tests {
                     dark_mode_invert: true,
                     dark_mode_background_argb: Some(0xFFFF_FFFFu32 as i32),
                     dark_mode_background_current_color: true,
+                    mermaid_source: None,
                 })),
                 FrbContentElement::Divider,
                 FrbContentElement::Spacer { height_em: 1.0 },
@@ -3765,6 +3887,7 @@ mod tests {
                     center_cells_vertically: true,
                     stack_cells_below_css_px: Some(480.0),
                     publisher_box: Some(Box::new(box_style.clone())),
+                    allow_horizontal_scroll: false,
                 })),
             ],
             publisher_boxes: vec![FrbPublisherBoxSpan {
@@ -3777,6 +3900,7 @@ mod tests {
                 clear: FrbPublisherClear::Both,
                 draw_start: false,
                 draw_end: false,
+                box_meta: None,
             }],
         };
 
@@ -4213,6 +4337,7 @@ mod tests {
                     dark_mode_invert: true,
                     dark_mode_background_argb: Some(0xFFFF_FFFFu32 as i32),
                     dark_mode_background_current_color: true,
+                    mermaid_source: None,
                 })),
                 FrbContentElement::Divider,
                 FrbContentElement::Spacer { height_em: 1.0 },
@@ -4250,6 +4375,7 @@ mod tests {
                     center_cells_vertically: true,
                     stack_cells_below_css_px: Some(480.0),
                     publisher_box: Some(Box::new(box_style.clone())),
+                    allow_horizontal_scroll: false,
                 })),
             ],
             publisher_boxes: vec![
@@ -4263,6 +4389,7 @@ mod tests {
                     clear: FrbPublisherClear::Both,
                     draw_start: false,
                     draw_end: false,
+                    box_meta: None,
                 },
                 FrbPublisherBoxSpan {
                     id: "box-child".into(),
@@ -4274,6 +4401,7 @@ mod tests {
                     clear: FrbPublisherClear::None,
                     draw_start: true,
                     draw_end: true,
+                    box_meta: None,
                 },
             ],
         };
@@ -4372,5 +4500,240 @@ mod tests {
         assert_eq!(crc32fast::hash(&globals_bytes), 0x86ae_2c17);
         assert_eq!(full_bytes.len(), 1950);
         assert_eq!(crc32fast::hash(&full_bytes), 0x8bcb_b83e);
+    }
+
+    #[test]
+    fn markdown_rev9_wire_default_omission_and_parity() {
+        // Default-omission micro-checks for MarkdownBoxMeta & MarkdownPropertyEntry.
+        let min_meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Properties);
+        let mut enc_min = FrbEncoder::with_capacity(8);
+        enc_min.write_markdown_box_meta(&min_meta);
+        assert_eq!(enc_min.out, vec![1, 0, 0]);
+
+        let default_prop = FrbMarkdownPropertyEntry::new("k", "v");
+        let mut enc_prop = FrbEncoder::with_capacity(16);
+        enc_prop.write_markdown_property_entry(&default_prop);
+        assert_eq!(enc_prop.out, vec![1, 2, b'k', 2, 2, b'v', 0]);
+
+        // Full rev 9 Markdown chapter fixture mirrored verbatim in
+        // `MarkdownFrbSchemaRoundTripTest.kt`.
+        let bold_span = FrbSpanStyle {
+            weight: Some(700),
+            ..Default::default()
+        };
+        let mono_span = FrbSpanStyle {
+            family: Some("mono".into()),
+            ..Default::default()
+        };
+
+        let callout_title = FrbAnnotatedString {
+            text: "Warning with code".into(),
+            ranges: vec![
+                FrbTextRange::span(0, 7, bold_span.clone()),
+                FrbTextRange::span(13, 17, mono_span.clone()),
+                FrbTextRange::string(0, 7, MARKDOWN_HIGHLIGHT_TAG, "yellow"),
+            ],
+        };
+
+        let all_tags_text = FrbAnnotatedString {
+            text: "hl kw #tag [x] Cmd HTML 75% Missing".into(),
+            ranges: vec![
+                FrbTextRange::string(0, 2, MARKDOWN_HIGHLIGHT_TAG, "green"),
+                FrbTextRange::string(3, 5, MARKDOWN_SYNTAX_TAG, "kw"),
+                FrbTextRange::string(6, 10, MARKDOWN_TAG_PILL_TAG, "tag"),
+                FrbTextRange::string(11, 14, MARKDOWN_TASK_TAG, "x"),
+                FrbTextRange::string(15, 18, MARKDOWN_KBD_TAG, "Cmd"),
+                FrbTextRange::string(19, 23, MARKDOWN_ABBR_TAG, "HyperText Markup Language"),
+                FrbTextRange::string(24, 27, MARKDOWN_METER_TAG, "75/100"),
+                FrbTextRange::string(28, 35, MARKDOWN_UNRESOLVED_LINK_TAG, "Missing Note"),
+                FrbTextRange::span(0, 2, bold_span.clone()),
+            ],
+        };
+
+        let mut wide_table = FrbTableElement::new(vec![
+            FrbTableRow {
+                is_header: true,
+                cells: vec![
+                    FrbTableCell {
+                        header: true,
+                        ..FrbTableCell::new(FrbAnnotatedString::plain("Col A"))
+                    },
+                    FrbTableCell {
+                        header: true,
+                        ..FrbTableCell::new(FrbAnnotatedString::plain("Col B"))
+                    },
+                ],
+            },
+            FrbTableRow {
+                is_header: false,
+                cells: vec![
+                    FrbTableCell::new(FrbAnnotatedString::plain("WideTableNeedle")),
+                    FrbTableCell::new(FrbAnnotatedString::plain("Value")),
+                ],
+            },
+        ]);
+        wide_table.allow_horizontal_scroll = true;
+
+        let mut mermaid_img = FrbImageElement::new("mermaid://deadbeef");
+        mermaid_img.alt_text = Some("Mermaid flowchart".into());
+        mermaid_img.mermaid_source = Some("flowchart TD\n  A[Start] --> B[End]".into());
+
+        let chapter = FrbChapter {
+            title: Some("Obsidian Parity".into()),
+            depth: 0,
+            elements: vec![
+                FrbContentElement::Paragraph {
+                    text: FrbAnnotatedString::plain("Properties"),
+                    style: FrbParagraphStyle::Normal,
+                    block: None,
+                },
+                FrbContentElement::Paragraph {
+                    text: FrbAnnotatedString {
+                        text: "Callout body".into(),
+                        ranges: vec![FrbTextRange::span(0, 7, bold_span)],
+                    },
+                    style: FrbParagraphStyle::Quote,
+                    block: None,
+                },
+                FrbContentElement::Paragraph {
+                    text: all_tags_text,
+                    style: FrbParagraphStyle::Normal,
+                    block: None,
+                },
+                FrbContentElement::Paragraph {
+                    text: FrbAnnotatedString {
+                        text: "fn main() { println!(\"hi\"); }".into(),
+                        ranges: vec![FrbTextRange::span(0, 2, mono_span)],
+                    },
+                    style: FrbParagraphStyle::Normal,
+                    block: None,
+                },
+                FrbContentElement::Paragraph {
+                    text: FrbAnnotatedString::plain("Quarterly Report"),
+                    style: FrbParagraphStyle::Normal,
+                    block: None,
+                },
+                FrbContentElement::Table(Box::new(wide_table)),
+                FrbContentElement::Image(Box::new(mermaid_img)),
+                FrbContentElement::Paragraph {
+                    text: FrbAnnotatedString::plain("Searchable tail after boxes"),
+                    style: FrbParagraphStyle::Normal,
+                    block: None,
+                },
+            ],
+            publisher_boxes: vec![
+                FrbPublisherBoxSpan {
+                    box_meta: Some(FrbMarkdownBoxMeta {
+                        kind: FrbMarkdownBoxKind::Properties,
+                        title: Some(FrbAnnotatedString::plain("Properties")),
+                        collapsible: true,
+                        default_folded: false,
+                        properties: vec![
+                            FrbMarkdownPropertyEntry::new("title", "Obsidian Parity"),
+                            FrbMarkdownPropertyEntry {
+                                key: "tags".into(),
+                                value: "kotlin, rust".into(),
+                                value_type: "tags".into(),
+                            },
+                            FrbMarkdownPropertyEntry {
+                                key: "published".into(),
+                                value: "2026-12-04".into(),
+                                value_type: "date".into(),
+                            },
+                            FrbMarkdownPropertyEntry {
+                                key: "draft".into(),
+                                value: "false".into(),
+                                value_type: "boolean".into(),
+                            },
+                        ],
+                        ..FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Properties)
+                    }),
+                    ..FrbPublisherBoxSpan::new("md-props", 0, 1)
+                },
+                FrbPublisherBoxSpan {
+                    box_meta: Some(FrbMarkdownBoxMeta {
+                        kind: FrbMarkdownBoxKind::Callout,
+                        callout_type: Some("warning".into()),
+                        title: Some(callout_title),
+                        collapsible: true,
+                        default_folded: true,
+                        ..FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Callout)
+                    }),
+                    ..FrbPublisherBoxSpan::new("md-callout-outer", 1, 3)
+                },
+                FrbPublisherBoxSpan {
+                    parent_id: Some("md-callout-outer".into()),
+                    box_meta: Some(FrbMarkdownBoxMeta {
+                        kind: FrbMarkdownBoxKind::Details,
+                        title: Some(FrbAnnotatedString::plain("More details")),
+                        collapsible: true,
+                        default_folded: false,
+                        ..FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Details)
+                    }),
+                    ..FrbPublisherBoxSpan::new("md-details-inner", 2, 3)
+                },
+                FrbPublisherBoxSpan {
+                    box_meta: Some(FrbMarkdownBoxMeta {
+                        kind: FrbMarkdownBoxKind::CodeBlock,
+                        code_language: Some("rust".into()),
+                        raw_copy_text: Some("fn main() {\n    println!(\"hi\");\n}".into()),
+                        ..FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::CodeBlock)
+                    }),
+                    ..FrbPublisherBoxSpan::new("md-code", 3, 4)
+                },
+                FrbPublisherBoxSpan {
+                    box_meta: Some(FrbMarkdownBoxMeta {
+                        kind: FrbMarkdownBoxKind::EmbedCard,
+                        title: Some(FrbAnnotatedString::plain("Quarterly Report")),
+                        embed_target: Some("reports/q4.pdf#page=2".into()),
+                        embed_kind: Some("pdf".into()),
+                        ..FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::EmbedCard)
+                    }),
+                    ..FrbPublisherBoxSpan::new("md-embed", 4, 5)
+                },
+                FrbPublisherBoxSpan {
+                    box_meta: Some(FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Callout)),
+                    ..FrbPublisherBoxSpan::new("md-minimal", 7, 8)
+                },
+            ],
+        };
+
+        let ch_bytes = encode_chapter(&chapter);
+        // Exact byte length and CRC-32 checksum verified verbatim against Kotlin
+        // `FrbModelCodec.encodeToBytes` in `MarkdownFrbSchemaRoundTripTest.kt`.
+        assert_eq!(ch_bytes.len(), 1279);
+        assert_eq!(crc32fast::hash(&ch_bytes), 0x3248_7999);
+
+        // Verify book_search strictly decodes every rev 9 field without error and finds hits.
+        let table_hit = search_frb_chapter_payload(
+            &ch_bytes,
+            0,
+            0,
+            Some(8),
+            "WideTableNeedle",
+            false,
+            10,
+        )
+        .expect("book_search must decode rev 9 chapter with box_meta, table scroll, mermaid");
+        assert_eq!(table_hit.total_count, 1);
+        assert_eq!(table_hit.matches[0].item_index, 5);
+
+        let tail_hit = search_frb_chapter_payload(
+            &ch_bytes,
+            0,
+            0,
+            Some(8),
+            "Searchable tail after boxes",
+            false,
+            10,
+        )
+        .expect("book_search must decode elements after mermaid & box_meta");
+        assert_eq!(tail_hit.total_count, 1);
+        assert_eq!(tail_hit.matches[0].item_index, 7);
+
+        let code_hit =
+            search_frb_chapter_payload(&ch_bytes, 0, 0, Some(8), "fn main", false, 10).unwrap();
+        assert_eq!(code_hit.total_count, 1);
+        assert_eq!(code_hit.matches[0].item_index, 3);
     }
 }
