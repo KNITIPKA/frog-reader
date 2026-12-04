@@ -42,8 +42,8 @@ use crate::frb_model::{
     COMPOSE_COLOR_UNSPECIFIED, EXTERNAL_LINK_TAG, FOOTNOTE_TAG, HIDDEN_TEXT_TAG,
     INLINE_FONT_FAMILY_TAG, INLINE_FONT_TYPOGRAPHY_TAG, INLINE_IMAGE_ALT_TAG, INLINE_IMAGE_CHAR,
     INLINE_IMAGE_TAG, LINK_TAG, MARKDOWN_ABBR_TAG, MARKDOWN_HIGHLIGHT_TAG, MARKDOWN_KBD_TAG,
-    MARKDOWN_METER_TAG, MARKDOWN_TAG_PILL_TAG, MARKDOWN_TASK_TAG, MARKDOWN_UNRESOLVED_LINK_TAG,
-    TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
+    MARKDOWN_METER_TAG, MARKDOWN_SYNTAX_TAG, MARKDOWN_TAG_PILL_TAG, MARKDOWN_TASK_TAG,
+    MARKDOWN_UNRESOLVED_LINK_TAG, TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -503,6 +503,7 @@ struct HtmlMapper<'doc, 'css, 'cb, 'opt> {
 
     generated_chars_used: usize,
     was_aggregate_limited: bool,
+    markdown_table_depth: usize,
 }
 
 impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
@@ -534,6 +535,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             note_documents: BTreeMap::new(),
             generated_chars_used: 0,
             was_aggregate_limited: false,
+            markdown_table_depth: 0,
         }
     }
 
@@ -812,10 +814,21 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
     // -------------------------------------------------------------- Walk
 
     fn walk(&mut self, container: usize, quote: bool, depth: usize) -> Result<(), MapError> {
+        self.walk_excluding(container, None, quote, depth)
+    }
+
+    fn walk_excluding(
+        &mut self,
+        container: usize,
+        skip_child: Option<usize>,
+        quote: bool,
+        depth: usize,
+    ) -> Result<(), MapError> {
         if depth >= self.options.max_structure_depth {
             let mut child = self.doc.nodes[container].first_child;
             while let Some(c) = child {
-                if matches!(self.doc.nodes[c].kind, Kind::Text(_) | Kind::Cdata(_))
+                if Some(c) != skip_child
+                    && matches!(self.doc.nodes[c].kind, Kind::Text(_) | Kind::Cdata(_))
                     && !self.is_text_blank(c)
                 {
                     self.queue_pending(c, Some(container));
@@ -828,6 +841,10 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         let mut child = self.doc.nodes[container].first_child;
         while let Some(node_id) = child {
             let next = self.doc.nodes[node_id].next_sibling;
+            if Some(node_id) == skip_child {
+                child = next;
+                continue;
+            }
             match &self.doc.nodes[node_id].kind {
                 Kind::Text(_) | Kind::Cdata(_) => {
                     if !self.is_text_blank(node_id) || !self.pending_inline.is_empty() {
@@ -1091,8 +1108,33 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             | "level5" | "level6" | "sidebar" | "note" | "prodnote" | "annotation"
             | "linegroup" | "imggroup" => {
                 self.flush_pending(quote)?;
+                if tag_cow.as_ref() == "details" {
+                    self.emit_markdown_details_box(node_id, quote, depth)?;
+                    return Ok(());
+                }
                 if self.doc.attr_or_empty(node_id, "data-frog-properties") == "1" {
                     self.emit_markdown_properties_box(node_id);
+                    return Ok(());
+                }
+                let callout_attr = self.doc.attr_or_empty(node_id, "data-frog-callout");
+                if !callout_attr.is_empty() {
+                    let raw_type = callout_attr.to_owned();
+                    self.emit_markdown_callout_box(node_id, &raw_type, depth)?;
+                    return Ok(());
+                }
+                if self.doc.attr_or_empty(node_id, "data-frog-code-block") == "1" {
+                    self.emit_markdown_code_block_box(node_id, quote)?;
+                    return Ok(());
+                }
+                if self.doc.attr_or_empty(node_id, "data-frog-md-table") == "1" {
+                    self.markdown_table_depth += 1;
+                    let res = (|| -> Result<(), MapError> {
+                        self.walk(node_id, quote, depth)?;
+                        self.flush_pending(quote)?;
+                        Ok(())
+                    })();
+                    self.markdown_table_depth -= 1;
+                    res?;
                     return Ok(());
                 }
                 let embed_kind = self.doc.attr_or_empty(node_id, "data-frog-embed-kind");
@@ -1417,6 +1459,316 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         });
     }
 
+    fn emit_markdown_callout_box(
+        &mut self,
+        node_id: usize,
+        raw_type: &str,
+        depth: usize,
+    ) -> Result<(), MapError> {
+        let anchor_id = self.anchor_id_of(node_id);
+        self.register_anchor(anchor_id);
+
+        let canonical = crate::markdown::ofm_ast::canonical_callout_type(raw_type).to_owned();
+        let fold_attr = self.doc.attr_or_empty(node_id, "data-frog-fold");
+        let (collapsible, default_folded) = match fold_attr {
+            "folded" => (true, true),
+            "expanded" => (true, false),
+            _ => (false, false),
+        };
+
+        let mut title_node: Option<usize> = None;
+        let mut child = self.doc.first_element_child(node_id);
+        while let Some(c) = child {
+            if self.doc.attr_or_empty(c, "data-frog-callout-title") == "1" {
+                title_node = Some(c);
+                break;
+            }
+            child = self.doc.next_element_sibling(c);
+        }
+
+        let title = if let Some(tn) = title_node {
+            self.register_all_ids(tn);
+            let mut builder = HtmlInlineBuilder::new();
+            self.append_children_inline(tn, &mut builder, false, 0, None, None)?;
+            if builder.is_blank() {
+                FrbAnnotatedString::plain(capitalize_ascii_label(&canonical))
+            } else {
+                trimmed_annotated(builder.build())
+            }
+        } else {
+            FrbAnnotatedString::plain(capitalize_ascii_label(&canonical))
+        };
+
+        let start_element = self.out.len() as i32;
+        self.out.push(FrbContentElement::Paragraph {
+            text: title.clone(),
+            style: FrbParagraphStyle::Normal,
+            block: Some(Box::new(FrbBlockStyle {
+                bold: Some(true),
+                first_line_indent: Some(false),
+                ..FrbBlockStyle::default()
+            })),
+        });
+
+        let id = self.next_publisher_box_id();
+        let parent_id = self.publisher_box_stack.last().cloned();
+        self.publisher_box_stack.push(id.clone());
+        let saved_lists = std::mem::take(&mut self.list_stack);
+        let walk_res = (|| -> Result<(), MapError> {
+            self.walk_excluding(node_id, title_node, false, depth)?;
+            self.flush_pending(false)?;
+            Ok(())
+        })();
+        self.list_stack = saved_lists;
+        let popped = self.publisher_box_stack.pop();
+        debug_assert_eq!(popped.as_deref(), Some(id.as_str()));
+        walk_res?;
+
+        let end_element_exclusive = self.out.len() as i32;
+        let mut meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Callout);
+        meta.callout_type = Some(canonical);
+        meta.title = Some(title);
+        meta.collapsible = collapsible;
+        meta.default_folded = default_folded;
+
+        self.publisher_boxes.push(FrbPublisherBoxSpan {
+            id,
+            parent_id,
+            start_element,
+            end_element_exclusive,
+            style: FrbPublisherBoxStyle::default(),
+            float_side: None,
+            clear: FrbPublisherClear::None,
+            draw_start: true,
+            draw_end: true,
+            box_meta: Some(meta),
+        });
+        Ok(())
+    }
+
+    fn emit_markdown_details_box(
+        &mut self,
+        node_id: usize,
+        quote: bool,
+        depth: usize,
+    ) -> Result<(), MapError> {
+        let anchor_id = self.anchor_id_of(node_id);
+        self.register_anchor(anchor_id);
+
+        let has_open_attr = self.doc.attr(node_id, "open").is_some();
+
+        let mut summary_node: Option<usize> = None;
+        let mut child = self.doc.first_element_child(node_id);
+        while let Some(c) = child {
+            if self.doc.normal_name(c) == "summary" {
+                summary_node = Some(c);
+                break;
+            }
+            child = self.doc.next_element_sibling(c);
+        }
+
+        let (summary_title, header_block) = if let Some(sn) = summary_node {
+            self.register_all_ids(sn);
+            let mut builder = HtmlInlineBuilder::new();
+            self.append_children_inline(sn, &mut builder, false, 0, None, None)?;
+            let parsed = if builder.is_blank() {
+                FrbAnnotatedString::plain("Details")
+            } else {
+                trimmed_annotated(builder.build())
+            };
+            let mut base = self.block_style_for(sn, false).unwrap_or_default();
+            if base.bold.is_none() {
+                base.bold = Some(true);
+            }
+            base.first_line_indent = Some(false);
+            (parsed, base)
+        } else {
+            (
+                FrbAnnotatedString::plain("Details"),
+                FrbBlockStyle {
+                    bold: Some(true),
+                    first_line_indent: Some(false),
+                    ..FrbBlockStyle::default()
+                },
+            )
+        };
+
+        let start_element = self.out.len() as i32;
+        self.out.push(FrbContentElement::Paragraph {
+            text: summary_title.clone(),
+            style: if quote {
+                FrbParagraphStyle::Quote
+            } else {
+                FrbParagraphStyle::Normal
+            },
+            block: Some(Box::new(header_block)),
+        });
+
+        let id = self.next_publisher_box_id();
+        let parent_id = self.publisher_box_stack.last().cloned();
+        self.publisher_box_stack.push(id.clone());
+        let saved_lists = std::mem::take(&mut self.list_stack);
+        let walk_res = (|| -> Result<(), MapError> {
+            self.walk_excluding(node_id, summary_node, quote, depth)?;
+            self.flush_pending(quote)?;
+            Ok(())
+        })();
+        self.list_stack = saved_lists;
+        let popped = self.publisher_box_stack.pop();
+        debug_assert_eq!(popped.as_deref(), Some(id.as_str()));
+        walk_res?;
+
+        let end_element_exclusive = self.out.len() as i32;
+        let mut meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Details);
+        meta.title = Some(summary_title);
+        meta.collapsible = true;
+        meta.default_folded = !has_open_attr;
+
+        self.publisher_boxes.push(FrbPublisherBoxSpan {
+            id,
+            parent_id,
+            start_element,
+            end_element_exclusive,
+            style: FrbPublisherBoxStyle::default(),
+            float_side: None,
+            clear: FrbPublisherClear::None,
+            draw_start: true,
+            draw_end: true,
+            box_meta: Some(meta),
+        });
+        Ok(())
+    }
+
+    fn emit_markdown_code_block_box(
+        &mut self,
+        node_id: usize,
+        quote: bool,
+    ) -> Result<(), MapError> {
+        self.register_all_ids(node_id);
+
+        let mut pre_node = node_id;
+        let mut child = self.doc.first_element_child(node_id);
+        while let Some(c) = child {
+            if self.doc.normal_name(c) == "pre" {
+                pre_node = c;
+                break;
+            }
+            child = self.doc.next_element_sibling(c);
+        }
+
+        let mut code_node: Option<usize> = None;
+        let mut pre_child = self.doc.first_element_child(pre_node);
+        while let Some(c) = pre_child {
+            if self.doc.normal_name(c) == "code" {
+                code_node = Some(c);
+                break;
+            }
+            pre_child = self.doc.next_element_sibling(c);
+        }
+
+        let mut lang = kotlin_trim(self.doc.attr_or_empty(node_id, "data-frog-code-lang"));
+        if lang.is_empty() && pre_node != node_id {
+            lang = kotlin_trim(self.doc.attr_or_empty(pre_node, "data-frog-code-lang"));
+        }
+        if lang.is_empty() {
+            if let Some(cn) = code_node {
+                let class_attr = self.doc.attr_or_empty(cn, "class");
+                if let Some(found) = class_attr
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("language-"))
+                    .map(kotlin_trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    lang = found;
+                }
+            }
+        }
+        let code_language = (!lang.is_empty()).then(|| lang.to_owned());
+
+        let mut builder = HtmlInlineBuilder::new();
+        builder.push_style(FrbSpanStyle {
+            family: Some("mono".to_owned()),
+            ..FrbSpanStyle::default()
+        });
+        let mut c = self.doc.nodes[pre_node].first_child;
+        while let Some(curr) = c {
+            let next = self.doc.nodes[curr].next_sibling;
+            self.append_inline(curr, &mut builder, true, 0, None, None)?;
+            c = next;
+        }
+        builder.pop();
+
+        let mut annotated = builder.build();
+        strip_single_trailing_newline(&mut annotated);
+        if annotated.text.is_empty() {
+            return Ok(());
+        }
+
+        let raw_copy_text = annotated.text.clone();
+        let already_highlighted = annotated
+            .ranges
+            .iter()
+            .any(|r| r.tag == MARKDOWN_SYNTAX_TAG);
+        if !already_highlighted {
+            if let Some(ref lang_str) = code_language {
+                append_syntax_highlight_ranges(&mut annotated, lang_str);
+            }
+        }
+
+        let mut block = self.block_style_for(pre_node, false).unwrap_or_default();
+        block.font_family = Some("monospace".to_owned());
+        block.first_line_indent = Some(false);
+
+        let text = self.flow_annotations(annotated, Some(pre_node));
+        let start_element = self.out.len() as i32;
+        self.out.push(FrbContentElement::Paragraph {
+            text,
+            style: if quote {
+                FrbParagraphStyle::Quote
+            } else {
+                FrbParagraphStyle::Normal
+            },
+            block: Some(Box::new(block)),
+        });
+        let end_element_exclusive = self.out.len() as i32;
+
+        let id = self.next_publisher_box_id();
+        let parent_id = self.publisher_box_stack.last().cloned();
+        let mut meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::CodeBlock);
+        meta.code_language = code_language;
+        meta.raw_copy_text = Some(raw_copy_text);
+
+        self.publisher_boxes.push(FrbPublisherBoxSpan {
+            id,
+            parent_id,
+            start_element,
+            end_element_exclusive,
+            style: FrbPublisherBoxStyle::default(),
+            float_side: None,
+            clear: FrbPublisherClear::None,
+            draw_start: true,
+            draw_end: true,
+            box_meta: Some(meta),
+        });
+        Ok(())
+    }
+
+    fn is_markdown_li_nested_block(&self, node_id: usize) -> bool {
+        if !self.doc.is_element(node_id) {
+            return false;
+        }
+        if self.doc.normal_name(node_id) == "details" {
+            return true;
+        }
+        !self.doc.attr_or_empty(node_id, "data-frog-callout").is_empty()
+            || self.doc.attr_or_empty(node_id, "data-frog-code-block") == "1"
+            || !self
+                .doc
+                .attr_or_empty(node_id, "data-frog-embed-kind")
+                .is_empty()
+            || self.doc.attr_or_empty(node_id, "data-frog-md-table") == "1"
+    }
+
     // -------------------------------------------------------------- Block Emitters
 
     fn flush_pending(&mut self, quote: bool) -> Result<(), MapError> {
@@ -1677,7 +2029,31 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             });
         }
         let mut is_list_item = false;
+        let mut has_md_nested_block = false;
+        let mut has_li_inline_children = true;
         if tag == "li" {
+            let mut probe = self.doc.nodes[element].first_child;
+            let mut any_non_nested = false;
+            while let Some(c) = probe {
+                if self.doc.is_element(c)
+                    && (self.has_tag(c, TAG_NESTED_LIST) || self.is_markdown_li_nested_block(c))
+                {
+                    if self.is_markdown_li_nested_block(c) {
+                        has_md_nested_block = true;
+                    }
+                } else if self.doc.is_element(c)
+                    || (matches!(self.doc.nodes[c].kind, Kind::Text(_) | Kind::Cdata(_))
+                        && !self.is_text_blank(c))
+                {
+                    any_non_nested = true;
+                }
+                probe = self.doc.nodes[c].next_sibling;
+            }
+            if has_md_nested_block && !any_non_nested {
+                has_li_inline_children = false;
+            }
+        }
+        if tag == "li" && has_li_inline_children {
             let suppress_bullet =
                 self.doc.attr_or_empty(element, "data-frog-task-item") == "1";
             if let Some(ctx) = self.list_stack.last_mut() {
@@ -1712,7 +2088,10 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         let mut child = self.doc.nodes[element].first_child;
         while let Some(c) = child {
             let next = self.doc.nodes[c].next_sibling;
-            if !(self.doc.is_element(c) && self.has_tag(c, TAG_NESTED_LIST)) {
+            let skip_nested = self.doc.is_element(c)
+                && (self.has_tag(c, TAG_NESTED_LIST)
+                    || (tag == "li" && self.is_markdown_li_nested_block(c)));
+            if !skip_nested {
                 self.append_inline(c, &mut builder, preformatted, 0, suppressed_node, None)?;
             }
             child = next;
@@ -1849,11 +2228,14 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             }
         }
 
-        if self.has_subtree(element, SUBTREE_HAS_NESTED_LIST) {
+        if self.has_subtree(element, SUBTREE_HAS_NESTED_LIST) || has_md_nested_block {
             let mut nested = self.doc.first_element_child(element);
             while let Some(n) = nested {
                 let next = self.doc.next_element_sibling(n);
-                if self.has_tag(n, TAG_NESTED_LIST) && depth < self.options.max_structure_depth {
+                if (self.has_tag(n, TAG_NESTED_LIST)
+                    || (tag == "li" && self.is_markdown_li_nested_block(n)))
+                    && depth < self.options.max_structure_depth
+                {
                     self.walk_element(n, quote, depth + 1)?;
                 }
                 nested = next;
@@ -2453,7 +2835,10 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         if rows.is_empty() || column_count == 0 {
             return Ok(());
         }
-        if (column_count == 1 && !authored_geometry) || column_count > 12 {
+        let allow_horizontal_scroll = self.markdown_table_depth > 0
+            || self.doc.attr_or_empty(table, "data-frog-md-table") == "1";
+        let max_columns = if allow_horizontal_scroll { 64 } else { 12 };
+        if (column_count == 1 && !authored_geometry) || column_count > max_columns {
             self.register_all_ids(table);
             for row in rows {
                 for cell in row.cells {
@@ -2478,7 +2863,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     center_cells_vertically: false,
                     stack_cells_below_css_px: responsive.map(|r| r.width_css_px),
                     publisher_box: None,
-                    allow_horizontal_scroll: false,
+                    allow_horizontal_scroll,
                 })));
         }
         Ok(())
@@ -4008,6 +4393,11 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     if pushed_tag {
                         out.push_annotation(MARKDOWN_TAG_PILL_TAG, tag_pill.to_owned());
                     }
+                    let syntax_role = self.doc.attr_or_empty(node_id, "data-frog-syntax");
+                    let pushed_syntax = !syntax_role.is_empty();
+                    if pushed_syntax {
+                        out.push_annotation(MARKDOWN_SYNTAX_TAG, syntax_role.to_owned());
+                    }
                     let gen_before = self.generated(node_id, false);
                     self.append_generated_run(out, gen_before.as_ref());
                     let r = self.append_children_inline(
@@ -4021,6 +4411,9 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     if r.is_ok() {
                         let gen_after = self.generated(node_id, true);
                         self.append_generated_run(out, gen_after.as_ref());
+                    }
+                    if pushed_syntax {
+                        out.pop();
                     }
                     if pushed_tag {
                         out.pop();
@@ -5270,6 +5663,69 @@ fn utf16_len(s: &str) -> usize {
         s.len()
     } else {
         s.chars().map(char::len_utf16).sum()
+    }
+}
+
+fn capitalize_ascii_label(label: &str) -> String {
+    let mut chars = label.chars();
+    match chars.next() {
+        Some(first) => {
+            let mut out = String::with_capacity(label.len());
+            for up in first.to_uppercase() {
+                out.push(up);
+            }
+            out.push_str(chars.as_str());
+            out
+        }
+        None => "Note".to_owned(),
+    }
+}
+
+fn strip_single_trailing_newline(annotated: &mut FrbAnnotatedString) {
+    if annotated.text.ends_with('\n') {
+        annotated.text.pop();
+        let new_u16_len = utf16_len(&annotated.text) as i32;
+        annotated.ranges.retain_mut(|r| {
+            if r.start >= new_u16_len {
+                return false;
+            }
+            if r.end > new_u16_len {
+                r.end = new_u16_len;
+            }
+            r.end > r.start
+        });
+    }
+}
+
+fn append_syntax_highlight_ranges(annotated: &mut FrbAnnotatedString, lang: &str) {
+    let spans = crate::code_highlight::tokenize(lang, &annotated.text);
+    if spans.is_empty() {
+        return;
+    }
+    let text = annotated.text.as_str();
+    let mut byte_cursor = 0usize;
+    let mut u16_cursor = 0i32;
+
+    let advance_to = |target: usize, byte_cursor: &mut usize, u16_cursor: &mut i32| {
+        if target > *byte_cursor {
+            *u16_cursor += utf16_len(&text[*byte_cursor..target]) as i32;
+            *byte_cursor = target;
+        }
+    };
+
+    for span in spans {
+        if span.start < byte_cursor || span.end <= span.start || span.end > text.len() {
+            continue;
+        }
+        advance_to(span.start, &mut byte_cursor, &mut u16_cursor);
+        let u16_start = u16_cursor;
+        advance_to(span.end, &mut byte_cursor, &mut u16_cursor);
+        let u16_end = u16_cursor;
+        if u16_end > u16_start {
+            annotated
+                .ranges
+                .push(FrbTextRange::string(u16_start, u16_end, MARKDOWN_SYNTAX_TAG, span.role));
+        }
     }
 }
 
@@ -7662,5 +8118,72 @@ mod tests {
         };
         assert_eq!(p0.text, "12345A");
         assert_eq!(p1.text, "B");
+    }
+
+    #[test]
+    fn maps_prehighlighted_syntax_spans_details_open_and_epub_vs_markdown_tables() {
+        let html = r#"
+            <details><summary>Closed <em>summary</em></summary><p>Closed body</p></details>
+            <details open><summary>Open summary</summary><p>Open body</p></details>
+            <div data-frog-code-block="1" data-frog-code-lang="kotlin"><pre><code class="language-kotlin"><span data-frog-syntax="kw">val</span> x = <span data-frog-syntax="num">1</span>
+</code></pre></div>
+            <table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>
+            <div data-frog-md-table="1"><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></div>
+        "#;
+        let mapped = map_html(html, true).unwrap();
+
+        let details: Vec<_> = mapped
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Details)
+            })
+            .collect();
+        assert_eq!(details.len(), 2);
+        assert!(details[0].box_meta.as_ref().unwrap().default_folded);
+        assert!(!details[1].box_meta.as_ref().unwrap().default_folded);
+
+        let code = mapped
+            .publisher_boxes
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::CodeBlock)
+            })
+            .expect("expected CodeBlock box");
+        assert_eq!(
+            code.box_meta.as_ref().unwrap().raw_copy_text.as_deref(),
+            Some("val x = 1")
+        );
+        let FrbContentElement::Paragraph { text: code_text, .. } =
+            &mapped.elements[code.start_element as usize]
+        else {
+            panic!("expected code paragraph");
+        };
+        let syntax_roles: Vec<&str> = code_text
+            .ranges
+            .iter()
+            .filter(|r| r.tag == MARKDOWN_SYNTAX_TAG)
+            .filter_map(|r| match &r.annotation {
+                FrbTextAnnotation::String(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(syntax_roles, vec!["kw", "num"]);
+
+        let tables: Vec<_> = mapped
+            .elements
+            .iter()
+            .filter_map(|el| match el {
+                FrbContentElement::Table(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tables.len(), 2);
+        assert!(!tables[0].allow_horizontal_scroll, "EPUB table must default to false");
+        assert!(tables[1].allow_horizontal_scroll, "Markdown table must enable horizontal scroll");
     }
 }

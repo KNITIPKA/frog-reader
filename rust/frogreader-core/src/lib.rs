@@ -9,6 +9,7 @@ mod book_search_jni;
 mod chapter_charset;
 mod chapter_markup;
 mod chapter_markup_jni;
+mod code_highlight;
 mod css_calc;
 mod css_color;
 mod css_computed;

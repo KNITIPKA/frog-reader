@@ -619,16 +619,178 @@ impl<'a> OfmRenderer<'a> {
         self.out.push_str("\"></span>");
     }
 
-    /// Stage 2 hook for Obsidian Callouts (`> [!type]`).
-    /// Returns `true` if handled as a callout; in Stage 1 returns `false` so
-    /// blockquotes render cleanly without losing any content.
+    /// Stage 2 Obsidian Callouts (`> [!type][+-]? optional title`).
+    ///
+    /// Canonicalizes all 13 Obsidian types + 14 aliases case-insensitively
+    /// (unknown types fall back to `"note"`), preserves inline formatting in
+    /// the title, handles title-only callouts and fold markers (`-`/`+`), and
+    /// recursively renders nested callouts, lists, tables, and code blocks.
     fn try_render_callout(
         &mut self,
-        _node: Node<'a>,
-        _block_id: Option<&str>,
-        _emit_ids: bool,
+        node: Node<'a>,
+        block_id: Option<&str>,
+        emit_ids: bool,
     ) -> bool {
-        false
+        let Some(first_block) = node.first_child() else {
+            return false;
+        };
+        if !matches!(first_block.data().value, NodeValue::Paragraph) {
+            return false;
+        }
+        let Some(first_inline) = first_block.first_child() else {
+            return false;
+        };
+        let NodeValue::Text(ref first_text) = first_inline.data().value else {
+            return false;
+        };
+        let Some((raw_type, fold_attr, title_prefix)) =
+            parse_callout_marker(first_text, first_inline.next_sibling())
+        else {
+            return false;
+        };
+
+        let canonical_type = canonical_callout_type(&raw_type);
+        let first_para_bid = self.block_id_attr(first_block, emit_ids);
+
+        // Partition `first_block` inline children into title inlines (before the
+        // first SoftBreak / LineBreak) and body inlines (after that break).
+        let mut title_nodes: Vec<Node<'a>> = Vec::new();
+        let mut body_nodes: Vec<Node<'a>> = Vec::new();
+        let mut seen_break = false;
+        let mut sib = first_inline.next_sibling();
+        while let Some(curr) = sib {
+            let next = curr.next_sibling();
+            if !seen_break {
+                if matches!(
+                    curr.data().value,
+                    NodeValue::SoftBreak | NodeValue::LineBreak
+                ) {
+                    seen_break = true;
+                } else {
+                    title_nodes.push(curr);
+                }
+            } else {
+                body_nodes.push(curr);
+            }
+            sib = next;
+        }
+
+        let has_explicit_title = !title_prefix.trim().is_empty()
+            || title_nodes.iter().any(|n| {
+                !matches!(
+                    n.data().value,
+                    NodeValue::BlockId(_) | NodeValue::CommentInline(_)
+                )
+            });
+
+        // If title-only and the first paragraph carried a trailing ^block-id, attach it to the callout.
+        let container_bid = block_id.or_else(|| {
+            if body_nodes.is_empty() {
+                first_para_bid.as_deref()
+            } else {
+                None
+            }
+        });
+
+        self.push_newline_if_needed();
+        self.out.push_str("<div data-frog-callout=\"");
+        self.out.push_str(canonical_type);
+        self.out.push_str("\" data-frog-fold=\"");
+        self.out.push_str(fold_attr);
+        self.out.push('"');
+        self.write_block_id_attr(container_bid);
+        self.out.push_str(">\n<div data-frog-callout-title=\"1\">");
+
+        if has_explicit_title {
+            self.last_inline_char = None;
+            let has_trailing_id_in_title = body_nodes.is_empty() && first_para_bid.is_some();
+            if title_nodes.is_empty() {
+                let mut slice = title_prefix;
+                if has_trailing_id_in_title {
+                    if let Some((_, prefix)) = extract_trailing_caret_id(slice) {
+                        slice = prefix;
+                    }
+                }
+                escape_html_text(&mut self.out, slice.trim_end());
+            } else {
+                let first_is_block_id =
+                    matches!(title_nodes[0].data().value, NodeValue::BlockId(_));
+                let prefix_slice = if first_is_block_id {
+                    title_prefix.trim_end_matches([' ', '\t'])
+                } else {
+                    title_prefix
+                };
+                if !prefix_slice.is_empty() {
+                    escape_html_text(&mut self.out, prefix_slice);
+                    self.last_inline_char = prefix_slice.chars().next_back();
+                }
+                self.render_inline_slice(&title_nodes, true, false, has_trailing_id_in_title);
+            }
+        } else {
+            let default_title = default_callout_title(&raw_type);
+            escape_html_text(&mut self.out, &default_title);
+        }
+        self.out.push_str("</div>\n");
+
+        if !body_nodes.is_empty() {
+            let body_has_content = body_nodes.iter().any(|n| {
+                !matches!(
+                    n.data().value,
+                    NodeValue::BlockId(_) | NodeValue::CommentInline(_)
+                )
+            });
+            if body_has_content {
+                self.out.push_str("<p");
+                self.write_block_id_attr(first_para_bid.as_deref());
+                self.out.push('>');
+                self.last_inline_char = None;
+                self.render_inline_slice(
+                    &body_nodes,
+                    false,
+                    false,
+                    first_para_bid.is_some(),
+                );
+                self.out.push_str("</p>\n");
+            }
+        }
+
+        let mut next_block = first_block.next_sibling();
+        while let Some(child) = next_block {
+            self.render_block(child, false, None, emit_ids);
+            next_block = child.next_sibling();
+        }
+
+        self.out.push_str("</div>\n");
+        true
+    }
+
+    fn render_inline_slice(
+        &mut self,
+        nodes: &[Node<'a>],
+        in_heading: bool,
+        in_link: bool,
+        has_trailing_block_id: bool,
+    ) {
+        for (idx, &node) in nodes.iter().enumerate() {
+            let next = nodes.get(idx + 1).copied();
+            let is_last = idx + 1 == nodes.len();
+            if matches!(node.data().value, NodeValue::BlockId(_)) {
+                continue;
+            }
+            if let NodeValue::Text(ref t) = node.data().value {
+                let mut slice: &str = t;
+                if next.is_some_and(|n| matches!(n.data().value, NodeValue::BlockId(_))) {
+                    slice = slice.trim_end_matches([' ', '\t']);
+                } else if is_last && has_trailing_block_id {
+                    if let Some((_, prefix)) = extract_trailing_caret_id(slice) {
+                        slice = prefix;
+                    }
+                }
+                self.render_text_with_tags(slice, !in_heading && !in_link);
+                continue;
+            }
+            self.render_inline(node, in_heading, in_link);
+        }
     }
 
     /// Stage 4 hook for Mermaid code fences.
@@ -683,7 +845,13 @@ impl<'a> OfmRenderer<'a> {
         }
 
         self.push_newline_if_needed();
-        self.out.push_str("<pre");
+        self.out.push_str("<div data-frog-code-block=\"1\"");
+        if ncb.fenced && !lang.is_empty() {
+            self.out.push_str(" data-frog-code-lang=\"");
+            escape_html_attr(&mut self.out, lang);
+            self.out.push('"');
+        }
+        self.out.push_str(">\n<pre");
         self.write_block_id_attr(block_id);
         self.out.push_str("><code");
         if ncb.fenced && !lang.is_empty() {
@@ -693,7 +861,7 @@ impl<'a> OfmRenderer<'a> {
         }
         self.out.push('>');
         self.write_code_block_body(lang, &ncb.literal);
-        self.out.push_str("</code></pre>\n");
+        self.out.push_str("</code></pre>\n</div>\n");
     }
 
     fn render_html_block(&mut self, raw: &str) {
@@ -704,9 +872,16 @@ impl<'a> OfmRenderer<'a> {
         let clean = sanitize_html_fragment(raw);
         if !clean.trim().is_empty() {
             self.push_newline_if_needed();
+            let wrap_md_table = clean.contains("<table");
+            if wrap_md_table {
+                self.out.push_str("<div data-frog-md-table=\"1\">\n");
+            }
             self.out.push_str(&clean);
             if !clean.ends_with('\n') {
                 self.out.push('\n');
+            }
+            if wrap_md_table {
+                self.out.push_str("</div>\n");
             }
         }
     }
@@ -718,7 +893,7 @@ impl<'a> OfmRenderer<'a> {
         block_id: Option<&str>,
     ) {
         self.push_newline_if_needed();
-        self.out.push_str("<table");
+        self.out.push_str("<div data-frog-md-table=\"1\">\n<table");
         self.write_block_id_attr(block_id);
         self.out.push_str(">\n");
 
@@ -756,7 +931,7 @@ impl<'a> OfmRenderer<'a> {
         if in_tbody {
             self.out.push_str("</tbody>\n");
         }
-        self.out.push_str("</table>\n");
+        self.out.push_str("</table>\n</div>\n");
     }
 
     fn write_table_align(&mut self, align: Option<TableAlignment>) {
@@ -1513,4 +1688,636 @@ fn extract_base_summary(literal: &str) -> String {
     first_non_empty_line(literal)
         .unwrap_or("Database view")
         .to_owned()
+}
+
+/// Maps all 13 canonical Obsidian callout types + 14 aliases (case-insensitive)
+/// to their canonical type string matching `Theme.kt::canonicalMarkdownCalloutType`.
+pub(crate) fn canonical_callout_type(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "abstract" | "summary" | "tldr" => "abstract",
+        "info" => "info",
+        "todo" => "todo",
+        "tip" | "hint" | "important" => "tip",
+        "success" | "check" | "done" => "success",
+        "question" | "help" | "faq" => "question",
+        "warning" | "caution" | "attention" => "warning",
+        "failure" | "fail" | "missing" => "failure",
+        "danger" | "error" => "danger",
+        "bug" => "bug",
+        "example" => "example",
+        "quote" | "cite" => "quote",
+        _ => "note",
+    }
+}
+
+/// Formats the default title for a callout whose explicit title was omitted
+/// (e.g., `"note"` -> `"Note"`, `"TIP"` -> `"Tip"`, `"frog-unknown"` -> `"Frog-unknown"`).
+fn default_callout_title(raw_type: &str) -> String {
+    let lower = raw_type.trim().to_ascii_lowercase();
+    let mut chars = lower.chars();
+    match chars.next() {
+        Some(first) => {
+            let mut out = String::with_capacity(lower.len());
+            for up in first.to_uppercase() {
+                out.push(up);
+            }
+            out.push_str(chars.as_str());
+            out
+        }
+        None => "Note".to_owned(),
+    }
+}
+
+/// Parses an Obsidian callout header prefix `[!type][+-]?[ \t]*` from the first
+/// text node of a blockquote's leading paragraph.
+fn parse_callout_marker<'a>(
+    first_text: &'a str,
+    next_sibling: Option<Node<'_>>,
+) -> Option<(String, &'static str, &'a str)> {
+    let after_open = first_text.strip_prefix("[!")?;
+    let close_pos = after_open.find(']')?;
+    let raw_type = &after_open[..close_pos];
+    if raw_type.is_empty()
+        || !raw_type
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return None;
+    }
+
+    let after_close = &after_open[close_pos + 1..];
+    let (fold_attr, rest) = if let Some(r) = after_close.strip_prefix('-') {
+        ("folded", r)
+    } else if let Some(r) = after_close.strip_prefix('+') {
+        ("expanded", r)
+    } else {
+        ("none", after_close)
+    };
+
+    if rest.is_empty() {
+        let valid_eol = next_sibling.is_none_or(|n| {
+            matches!(
+                n.data().value,
+                NodeValue::SoftBreak
+                    | NodeValue::LineBreak
+                    | NodeValue::BlockId(_)
+                    | NodeValue::CommentInline(_)
+            )
+        });
+        if !valid_eol {
+            return None;
+        }
+        return Some((raw_type.to_owned(), fold_attr, ""));
+    }
+
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+
+    let title_prefix = rest.trim_start_matches([' ', '\t']);
+    Some((raw_type.to_owned(), fold_attr, title_prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use crate::frb_model::{
+        FrbContentElement, FrbMarkdownBoxKind, FrbTextAnnotation, MARKDOWN_SYNTAX_TAG,
+    };
+    use crate::text_book::{parse_markdown_book_content, MarkdownParseOutcome};
+
+    fn parse_book(md: &str) -> crate::frb_model::FrbBookContent {
+        match parse_markdown_book_content(md.as_bytes()) {
+            MarkdownParseOutcome::Ok(book) => *book,
+            MarkdownParseOutcome::Fallback => panic!("unexpected Fallback"),
+            MarkdownParseOutcome::Err(e) => panic!("unexpected Err: {e}"),
+        }
+    }
+
+    fn utf16_slice(s: &str, start: i32, end: i32) -> String {
+        let units: Vec<u16> = s
+            .encode_utf16()
+            .skip(start as usize)
+            .take((end - start) as usize)
+            .collect();
+        String::from_utf16_lossy(&units)
+    }
+
+    #[test]
+    fn callouts_all_13_canonical_14_aliases_case_unknown_and_defaults() {
+        let cases: &[(&str, &str)] = &[
+            ("note", "note"),
+            ("abstract", "abstract"),
+            ("summary", "abstract"),
+            ("tldr", "abstract"),
+            ("info", "info"),
+            ("todo", "todo"),
+            ("tip", "tip"),
+            ("hint", "tip"),
+            ("important", "tip"),
+            ("success", "success"),
+            ("check", "success"),
+            ("done", "success"),
+            ("question", "question"),
+            ("help", "question"),
+            ("faq", "question"),
+            ("warning", "warning"),
+            ("caution", "warning"),
+            ("attention", "warning"),
+            ("failure", "failure"),
+            ("fail", "failure"),
+            ("missing", "failure"),
+            ("danger", "danger"),
+            ("error", "danger"),
+            ("bug", "bug"),
+            ("example", "example"),
+            ("quote", "quote"),
+            ("cite", "quote"),
+            ("TIP", "tip"),
+            ("WaRnInG", "warning"),
+            ("TLDR", "abstract"),
+            ("frog-unknown", "note"),
+        ];
+
+        let mut md = String::new();
+        for (raw, _) in cases {
+            md.push_str(&format!("> [!{raw}] Title for {raw}\n> Body for {raw}.\n\n"));
+        }
+        // Omitted title defaults + unknown omitted title
+        md.push_str("> [!note]\n> Default note title.\n\n");
+        md.push_str("> [!frog-unknown]\n> Default unknown title.\n\n");
+
+        let book = parse_book(&md);
+        let ch = &book.chapters[0];
+        let callouts: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Callout)
+            })
+            .collect();
+        assert_eq!(callouts.len(), cases.len() + 2);
+
+        for (idx, (raw, expected_canonical)) in cases.iter().enumerate() {
+            let span = callouts[idx];
+            let meta = span.box_meta.as_ref().unwrap();
+            assert_eq!(
+                meta.callout_type.as_deref(),
+                Some(*expected_canonical),
+                "raw={raw}"
+            );
+            assert!(!meta.collapsible);
+            assert!(!meta.default_folded);
+            assert_eq!(
+                meta.title.as_ref().map(|t| t.text.as_str()),
+                Some(format!("Title for {raw}").as_str())
+            );
+            // Shared header convention: elements[start_element] is header, start+1..end is body.
+            assert_eq!(span.end_element_exclusive, span.start_element + 2);
+            let FrbContentElement::Paragraph { text: hdr, .. } =
+                &ch.elements[span.start_element as usize]
+            else {
+                panic!("expected header paragraph at start_element");
+            };
+            assert_eq!(hdr.text, format!("Title for {raw}"));
+        }
+
+        let default_note = callouts[cases.len()].box_meta.as_ref().unwrap();
+        assert_eq!(default_note.callout_type.as_deref(), Some("note"));
+        assert_eq!(default_note.title.as_ref().unwrap().text, "Note");
+
+        let default_unknown = callouts[cases.len() + 1].box_meta.as_ref().unwrap();
+        assert_eq!(default_unknown.callout_type.as_deref(), Some("note"));
+        assert_eq!(default_unknown.title.as_ref().unwrap().text, "Frog-unknown");
+    }
+
+    #[test]
+    fn callouts_folding_title_only_formatted_title_3_levels_nested_and_inside_list() {
+        let md = concat!(
+            "> [!tip] Только заголовок, без тела\n\n",
+            "> [!question]- Folded by default\n",
+            "> Скрытый ответ.\n\n",
+            "> [!success]+ Expanded by default\n",
+            "> Открытый текст.\n\n",
+            "> [!info] **Форматированный** заголовок с `кодом`\n",
+            "> Абзац с ==выделением==.\n",
+            ">\n",
+            "> > [!tip]- Вложенный сворачиваемый callout\n",
+            "> > Второй уровень.\n",
+            "> >\n",
+            "> > > [!example] Третий уровень\n",
+            "> > > Глубокая вложенность.\n\n",
+            "- **Список с callout**\n",
+            "  > [!tip]\n",
+            "  > Callout внутри списка.\n",
+            "  >\n",
+            "  > - [ ] Вложенный чекбокс.\n",
+        );
+
+        let book = parse_book(md);
+        let ch = &book.chapters[0];
+        let callouts: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Callout)
+            })
+            .collect();
+
+        // 1. Title-only callout: end_element_exclusive == start_element + 1, no crash.
+        let title_only = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Только заголовок, без тела")
+            })
+            .expect("missing title-only callout");
+        assert_eq!(title_only.end_element_exclusive, title_only.start_element + 1);
+
+        // 2. Folded `-` vs expanded `+`
+        let folded = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Folded by default")
+            })
+            .expect("missing folded callout");
+        let fmeta = folded.box_meta.as_ref().unwrap();
+        assert!(fmeta.collapsible);
+        assert!(fmeta.default_folded);
+
+        let expanded = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Expanded by default")
+            })
+            .expect("missing expanded callout");
+        let emeta = expanded.box_meta.as_ref().unwrap();
+        assert!(emeta.collapsible);
+        assert!(!emeta.default_folded);
+
+        // 3. Formatted title + 3-level nesting parent_id chain
+        let outer = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Форматированный заголовок с кодом")
+            })
+            .expect("missing outer formatted callout");
+        let outer_title = outer.box_meta.as_ref().unwrap().title.as_ref().unwrap();
+        assert!(
+            outer_title.ranges.iter().any(|r| matches!(
+                r.annotation,
+                FrbTextAnnotation::Span(ref s) if s.weight == Some(700)
+            )),
+            "expected bold span in formatted callout title: {:?}",
+            outer_title.ranges
+        );
+        assert!(
+            outer_title.ranges.iter().any(|r| matches!(
+                r.annotation,
+                FrbTextAnnotation::Span(ref s) if s.family.as_deref() == Some("mono")
+            )),
+            "expected mono span in formatted callout title: {:?}",
+            outer_title.ranges
+        );
+
+        let mid = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Вложенный сворачиваемый callout")
+            })
+            .expect("missing level-2 callout");
+        let inner = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Третий уровень")
+            })
+            .expect("missing level-3 callout");
+        assert_eq!(mid.parent_id.as_deref(), Some(outer.id.as_str()));
+        assert_eq!(inner.parent_id.as_deref(), Some(mid.id.as_str()));
+        assert!(mid.box_meta.as_ref().unwrap().default_folded);
+        assert!(outer.start_element < mid.start_element);
+        assert!(mid.start_element < inner.start_element);
+        assert!(inner.end_element_exclusive <= mid.end_element_exclusive);
+        assert!(mid.end_element_exclusive <= outer.end_element_exclusive);
+
+        // 4. Callout inside list item
+        let in_list = callouts
+            .iter()
+            .find(|b| {
+                b.box_meta
+                    .as_ref()
+                    .and_then(|m| m.title.as_ref())
+                    .is_some_and(|t| t.text == "Tip")
+            })
+            .expect("missing callout inside list item");
+        assert!(in_list.end_element_exclusive >= in_list.start_element + 3);
+    }
+
+    #[test]
+    fn details_code_blocks_syntax_highlighting_and_wide_tables() {
+        let md = concat!(
+            "<details><summary>Click <strong>bold</strong></summary><p>Hidden body.</p></details>\n\n",
+            "<details open><summary>Open summary</summary><p>Visible body.</p></details>\n\n",
+            "```kotlin\n",
+            "fun greet(name: String): String = \"Hello, $name!\"\n",
+            "```\n\n",
+            "```diff\n",
+            "@@ -1,2 +1,2 @@\n",
+            "- old line\n",
+            "+ new line\n",
+            " unchanged\n",
+            "```\n\n",
+            "```unknown-language-frog\n",
+            "    indented unknown <tag & value>\n",
+            "```\n\n",
+            "| C1 | C2 | C3 | C4 | C5 | C6 |\n",
+            "| --- | --- | --- | --- | --- | --- |\n",
+            "| a | b | c | d | e | f |\n",
+        );
+
+        let book = parse_book(md);
+        let ch = &book.chapters[0];
+
+        // Details boxes
+        let details: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Details)
+            })
+            .collect();
+        assert_eq!(details.len(), 2);
+        let d_closed = details[0];
+        let dm0 = d_closed.box_meta.as_ref().unwrap();
+        assert!(dm0.collapsible);
+        assert!(dm0.default_folded);
+        assert_eq!(dm0.title.as_ref().unwrap().text, "Click bold");
+        assert!(dm0.title.as_ref().unwrap().ranges.iter().any(|r| matches!(
+            r.annotation,
+            FrbTextAnnotation::Span(ref s) if s.weight == Some(700)
+        )));
+        // Header at start_element, body at start_element + 1 (summary NOT duplicated!)
+        assert_eq!(d_closed.end_element_exclusive, d_closed.start_element + 2);
+        let FrbContentElement::Paragraph { text: d_body, .. } =
+            &ch.elements[(d_closed.start_element + 1) as usize]
+        else {
+            panic!("expected details body paragraph");
+        };
+        assert_eq!(d_body.text, "Hidden body.");
+
+        let dm1 = details[1].box_meta.as_ref().unwrap();
+        assert!(dm1.collapsible);
+        assert!(!dm1.default_folded);
+        assert_eq!(dm1.title.as_ref().unwrap().text, "Open summary");
+
+        // Code blocks
+        let code_boxes: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::CodeBlock)
+            })
+            .collect();
+        assert_eq!(code_boxes.len(), 3);
+
+        let kt_meta = code_boxes[0].box_meta.as_ref().unwrap();
+        assert_eq!(kt_meta.code_language.as_deref(), Some("kotlin"));
+        assert_eq!(
+            kt_meta.raw_copy_text.as_deref(),
+            Some("fun greet(name: String): String = \"Hello, $name!\"")
+        );
+        let FrbContentElement::Paragraph { text: kt_text, block: kt_block, .. } =
+            &ch.elements[code_boxes[0].start_element as usize]
+        else {
+            panic!("expected code paragraph");
+        };
+        assert_eq!(
+            kt_block.as_ref().and_then(|b| b.font_family.as_deref()),
+            Some("monospace")
+        );
+        let kt_tokens: Vec<(&str, String)> = kt_text
+            .ranges
+            .iter()
+            .filter(|r| r.tag == MARKDOWN_SYNTAX_TAG)
+            .filter_map(|r| match &r.annotation {
+                FrbTextAnnotation::String(role) => {
+                    Some((role.as_str(), utf16_slice(&kt_text.text, r.start, r.end)))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(kt_tokens.contains(&("kw", "fun".to_owned())), "kt_tokens={kt_tokens:?}");
+        assert!(kt_tokens.contains(&("fn", "greet".to_owned())));
+        assert!(kt_tokens.contains(&("type", "String".to_owned())));
+        assert!(kt_tokens.contains(&("str", "\"Hello, $name!\"".to_owned())));
+
+        let FrbContentElement::Paragraph { text: diff_text, .. } =
+            &ch.elements[code_boxes[1].start_element as usize]
+        else {
+            panic!("expected diff paragraph");
+        };
+        let diff_tokens: Vec<(&str, String)> = diff_text
+            .ranges
+            .iter()
+            .filter(|r| r.tag == MARKDOWN_SYNTAX_TAG)
+            .filter_map(|r| match &r.annotation {
+                FrbTextAnnotation::String(role) => {
+                    Some((role.as_str(), utf16_slice(&diff_text.text, r.start, r.end)))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(diff_tokens.contains(&("attr", "@@ -1,2 +1,2 @@".to_owned())));
+        assert!(diff_tokens.contains(&("del", "- old line".to_owned())));
+        assert!(diff_tokens.contains(&("add", "+ new line".to_owned())));
+
+        let unk_meta = code_boxes[2].box_meta.as_ref().unwrap();
+        assert_eq!(unk_meta.code_language.as_deref(), Some("unknown-language-frog"));
+        assert_eq!(
+            unk_meta.raw_copy_text.as_deref(),
+            Some("    indented unknown <tag & value>")
+        );
+
+        // Wide table has allow_horizontal_scroll = true
+        let tbl = ch
+            .elements
+            .iter()
+            .find_map(|el| match el {
+                FrbContentElement::Table(t) => Some(t),
+                _ => None,
+            })
+            .expect("expected wide table");
+        assert!(tbl.allow_horizontal_scroll);
+    }
+
+    #[test]
+    fn full_obsidian_parity_test_md_stage2_end_to_end() {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../app/src/test/resources/markdown/Obsidian-Parity-Test.md");
+        let bytes = std::fs::read(&fixture)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", fixture.display()));
+        let MarkdownParseOutcome::Ok(book) = parse_markdown_book_content(&bytes) else {
+            panic!("Obsidian-Parity-Test.md failed to parse");
+        };
+        let ch = &book.chapters[0];
+
+        // 1. All 13 canonical callout types represented
+        let callout_spans: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Callout)
+            })
+            .collect();
+        let canonical_seen: HashSet<&str> = callout_spans
+            .iter()
+            .filter_map(|b| b.box_meta.as_ref()?.callout_type.as_deref())
+            .collect();
+        for expected in [
+            "note", "abstract", "info", "todo", "tip", "success", "question", "warning",
+            "failure", "danger", "bug", "example", "quote",
+        ] {
+            assert!(
+                canonical_seen.contains(expected),
+                "missing canonical callout type {expected} in {canonical_seen:?}"
+            );
+        }
+        assert!(callout_spans.iter().any(|b| {
+            let m = b.box_meta.as_ref().unwrap();
+            m.collapsible && m.default_folded
+        }));
+        assert!(callout_spans.iter().any(|b| {
+            let m = b.box_meta.as_ref().unwrap();
+            m.collapsible && !m.default_folded
+        }));
+        assert!(callout_spans
+            .iter()
+            .any(|b| b.end_element_exclusive == b.start_element + 1));
+
+        // 3-level nested callout chain exists
+        let by_id: HashMap<&str, &crate::frb_model::FrbPublisherBoxSpan> = ch
+            .publisher_boxes
+            .iter()
+            .map(|b| (b.id.as_str(), b))
+            .collect();
+        let has_depth_3 = callout_spans.iter().any(|b| {
+            let Some(p1) = b.parent_id.as_deref().and_then(|id| by_id.get(id)) else {
+                return false;
+            };
+            p1.parent_id.as_deref().and_then(|id| by_id.get(id)).is_some()
+        });
+        assert!(has_depth_3, "expected 3-level nested callout chain in §07");
+
+        // 2. Both <details> (folded) and <details open> (expanded) present
+        let details_spans: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::Details)
+            })
+            .collect();
+        assert!(details_spans
+            .iter()
+            .any(|b| b.box_meta.as_ref().unwrap().default_folded));
+        assert!(details_spans
+            .iter()
+            .any(|b| !b.box_meta.as_ref().unwrap().default_folded));
+
+        // 3. CodeBlock boxes cover §09 languages + unknown + syntax annotations + raw_copy_text
+        let code_spans: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter(|b| {
+                b.box_meta
+                    .as_ref()
+                    .is_some_and(|m| m.kind == FrbMarkdownBoxKind::CodeBlock)
+            })
+            .collect();
+        let langs: HashSet<&str> = code_spans
+            .iter()
+            .filter_map(|b| b.box_meta.as_ref()?.code_language.as_deref())
+            .collect();
+        for expected in [
+            "kotlin",
+            "python",
+            "javascript",
+            "json",
+            "yaml",
+            "html",
+            "diff",
+            "bash",
+            "sql",
+            "markdown",
+            "unknown-language-frog",
+        ] {
+            assert!(langs.contains(expected), "missing code lang {expected} in {langs:?}");
+        }
+        assert!(code_spans.iter().all(|b| {
+            b.box_meta
+                .as_ref()
+                .and_then(|m| m.raw_copy_text.as_deref())
+                .is_some_and(|s| !s.is_empty())
+        }));
+        let highlighted_code_count = code_spans
+            .iter()
+            .filter(|b| match &ch.elements[b.start_element as usize] {
+                FrbContentElement::Paragraph { text, .. } => {
+                    text.ranges.iter().any(|r| r.tag == MARKDOWN_SYNTAX_TAG)
+                }
+                _ => false,
+            })
+            .count();
+        assert!(
+            highlighted_code_count >= 10,
+            "expected >=10 syntax-highlighted code blocks, got {highlighted_code_count}"
+        );
+
+        // 4. All Markdown tables have allow_horizontal_scroll == true
+        let tables: Vec<_> = ch
+            .elements
+            .iter()
+            .filter_map(|el| match el {
+                FrbContentElement::Table(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert!(tables.len() >= 3);
+        assert!(tables
+            .iter()
+            .any(|t| t.allow_horizontal_scroll && t.rows[0].cells.len() == 6));
+
+        // 5. FRB rev 9 encoding succeeds cleanly
+        let encoded = crate::frb_model::encode_book_content(&book);
+        assert!(!encoded.is_empty());
+    }
 }
