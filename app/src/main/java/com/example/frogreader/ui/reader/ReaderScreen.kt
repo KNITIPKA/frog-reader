@@ -1118,25 +1118,8 @@ private fun ReaderContent(
         )
     }
 
-    // Local fallback collapsible fold state until Stage 2 integration wires
-    // ReaderViewModel.toggledCollapsibleIds and viewModel.toggleMarkdownCollapsible.
-    var localToggledCollapsibleIds by rememberSaveable(
-        ready.book.id,
-        stateSaver = listSaver(
-            save = { it.toList() },
-            restore = { it.toSet() },
-        ),
-    ) {
-        mutableStateOf(emptySet<String>())
-    }
-    val toggledCollapsibleIds: Set<String> = localToggledCollapsibleIds
-    val onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { boxId, _ ->
-        localToggledCollapsibleIds = if (boxId in localToggledCollapsibleIds) {
-            localToggledCollapsibleIds - boxId
-        } else {
-            localToggledCollapsibleIds + boxId
-        }
-    }
+    val toggledCollapsibleIds by viewModel.toggledCollapsibleIds.collectAsStateWithLifecycle()
+    val onToggleCollapsible: (String, Int) -> Unit = viewModel::toggleMarkdownCollapsible
 
     Box(
         modifier = Modifier
@@ -2810,12 +2793,15 @@ private fun PagedReader(
             density.fontScale,
             settings,
             ready,
+            toggledCollapsibleIds,
         ) {
             PaginationSpec(
                 contentWidthPx, contentHeightPx, density, settings, settings.fontSizeSp,
                 bookFonts = ready.bookFonts,
                 embeddedFontSignature = ready.embeddedFontSignature,
                 language = ready.language,
+                toggledCollapsibleIds = toggledCollapsibleIds,
+                showMarkdownProperties = settings.showMarkdownProperties,
             )
         }
         val indexedRange = ready.windowRange
@@ -3801,6 +3787,7 @@ private fun PageView(
                 publisherEndsElement = part.publisherEndsElement,
                 toggledCollapsibleIds = toggledCollapsibleIds,
                 onToggleCollapsible = onToggleCollapsible,
+                collapsedBoxId = part.collapsedBoxId,
             )
         }
     }

@@ -9,6 +9,7 @@ import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
 import com.example.frogreader.data.model.MARKDOWN_HIGHLIGHT_TAG
 import com.example.frogreader.data.model.MARKDOWN_KBD_TAG
 import com.example.frogreader.data.model.MARKDOWN_METER_TAG
+import com.example.frogreader.data.model.MARKDOWN_SYNTAX_TAG
 import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
 import com.example.frogreader.data.model.MARKDOWN_TASK_TAG
 import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
@@ -208,5 +209,87 @@ class ObsidianMarkdownParityTest {
         assertTrue("§21 :frog: should remain literal", allText.contains(":frog:"))
         assertTrue("§23 THIS MUST STILL RENDER missing", allText.contains("THIS MUST STILL RENDER"))
         assertTrue("§23 END OF TEST missing", allText.contains("END OF TEST"))
+
+        // 11. Stage 2 Callouts: all 13 canonical types, folded/expanded, formatted title, 3-level nesting
+        val calloutBoxes = boxes.filter { it.boxMeta?.kind == MarkdownBoxKind.CALLOUT }
+        val calloutTypes = calloutBoxes.mapNotNull { it.boxMeta?.calloutType }.toSet()
+        val canonicalCallouts = listOf(
+            "note", "abstract", "info", "todo", "tip", "success",
+            "question", "warning", "failure", "danger", "bug", "example", "quote",
+        )
+        assertTrue(
+            "Expected all 13 canonical callout types in $calloutTypes",
+            calloutTypes.containsAll(canonicalCallouts),
+        )
+        val foldedQuestion = calloutBoxes.firstOrNull {
+            val meta = it.boxMeta ?: return@firstOrNull false
+            meta.calloutType == "question" &&
+                meta.collapsible &&
+                meta.defaultFolded
+        }
+        assertNotNull("Expected [!question]- folded callout", foldedQuestion)
+        val expandedSuccess = calloutBoxes.firstOrNull {
+            val meta = it.boxMeta ?: return@firstOrNull false
+            meta.calloutType == "success" &&
+                meta.collapsible &&
+                !meta.defaultFolded
+        }
+        assertNotNull("Expected [!success]+ expanded callout", expandedSuccess)
+        val formattedTitleCallout = calloutBoxes.firstOrNull {
+            val title = it.boxMeta?.title ?: return@firstOrNull false
+            title.text.contains("Форматированный") && title.spanStyles.isNotEmpty()
+        }
+        assertNotNull("Expected callout with formatted AnnotatedString title", formattedTitleCallout)
+        val boxesById = boxes.associateBy { it.id }
+        val hasThreeLevelCalloutChain = calloutBoxes.any { leaf ->
+            val parent = leaf.parentId?.let(boxesById::get) ?: return@any false
+            val grandparent = parent.parentId?.let(boxesById::get) ?: return@any false
+            parent.boxMeta?.kind == MarkdownBoxKind.CALLOUT &&
+                grandparent.boxMeta?.kind == MarkdownBoxKind.CALLOUT
+        }
+        assertTrue("Expected 3-level nested callouts with parentId chain", hasThreeLevelCalloutChain)
+
+        // 12. Stage 2 <details> and <details open>
+        val detailsBoxes = boxes.filter { it.boxMeta?.kind == MarkdownBoxKind.DETAILS }
+        assertTrue(
+            "Expected folded <details> box",
+            detailsBoxes.any { val meta = it.boxMeta; meta != null && meta.collapsible && meta.defaultFolded },
+        )
+        assertTrue(
+            "Expected expanded <details open> box",
+            detailsBoxes.any { val meta = it.boxMeta; meta != null && meta.collapsible && !meta.defaultFolded },
+        )
+
+        // 13. Stage 2 CODE_BLOCK boxes: 9 highlighted languages, rawCopyText, MARKDOWN_SYNTAX_TAG, unknown lossless
+        val codeBoxes = boxes.filter { it.boxMeta?.kind == MarkdownBoxKind.CODE_BLOCK }
+        val expectedLanguages = listOf("kotlin", "python", "javascript", "json", "yaml", "html", "diff", "bash", "sql")
+        val foundLanguages = codeBoxes.mapNotNull { it.boxMeta?.codeLanguage }.toSet()
+        assertTrue(
+            "Expected code blocks for $expectedLanguages, got $foundLanguages",
+            foundLanguages.containsAll(expectedLanguages),
+        )
+        for (lang in expectedLanguages) {
+            val box = codeBoxes.first { it.boxMeta?.codeLanguage == lang }
+            assertFalse("Expected non-blank rawCopyText for $lang", box.boxMeta?.rawCopyText.isNullOrBlank())
+            val slice = chapter.elements.subList(box.startElement, box.endElementExclusive)
+                .filterIsInstance<ContentElement.Paragraph>()
+            val hasSyntaxTag = slice.any { p ->
+                p.text.getStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, p.text.length).isNotEmpty()
+            }
+            assertTrue("Expected MARKDOWN_SYNTAX_TAG annotations in $lang code block", hasSyntaxTag)
+        }
+        val unknownLangBox = codeBoxes.firstOrNull { it.boxMeta?.codeLanguage == "unknown-language-frog" }
+        assertNotNull("Expected lossless unknown-language-frog CODE_BLOCK", unknownLangBox)
+        assertFalse(
+            "Expected non-blank rawCopyText for unknown-language-frog",
+            unknownLangBox!!.boxMeta?.rawCopyText.isNullOrBlank(),
+        )
+
+        // 14. Stage 2 Wide tables with allowHorizontalScroll == true
+        val tables = chapter.elements.filterIsInstance<ContentElement.Table>()
+        assertTrue(
+            "Expected at least one wide table with allowHorizontalScroll == true",
+            tables.any { it.allowHorizontalScroll },
+        )
     }
 }

@@ -314,20 +314,45 @@ class RustFb2TxtTest {
             val actualContent = TextBookParser.parseContent(mdFile, BookFormat.MD)
             val expectedContent = referenceParseMarkdownContent(markdownText)
             assertEquals("Language parity for $name", expectedContent.language, actualContent.language)
-            for ((targetKey, targetLoc) in expectedContent.linkTargets) {
-                assertEquals("LinkTarget parity for $name ($targetKey)", targetLoc, actualContent.linkTargets[targetKey])
+            if (name == "fixture-md") {
+                // Stage 2 splits multi-line code blocks into per-line elements for syntax highlighting,
+                // shifting element indices after fenced blocks relative to the flat <pre><code> reference.
+                val actualElements = actualContent.chapters.single().elements
+                for (targetKey in expectedContent.linkTargets.keys) {
+                    val loc = actualContent.linkTargets[targetKey]
+                    assertNotNull("Missing LinkTarget for $name ($targetKey)", loc)
+                    assertTrue(
+                        "LinkTarget $targetKey should point to a Heading in $name",
+                        actualElements.getOrNull(loc!!.second) is ContentElement.Heading,
+                    )
+                }
+                assertEquals(
+                    "Navigation title/depth parity for $name",
+                    expectedContent.navigation.map { it.title to it.depth },
+                    actualContent.navigation.map { it.title to it.depth },
+                )
+                actualContent.navigation.forEach { entry ->
+                    val ro = entry.target as? BookNavigationTarget.ReadingOrder
+                    assertNotNull("Expected ReadingOrder target for ${entry.title}", ro)
+                    val heading = actualElements.getOrNull(ro!!.elementIndex) as? ContentElement.Heading
+                    assertEquals("Heading text at nav target for ${entry.title}", entry.title, heading?.text)
+                }
+            } else {
+                for ((targetKey, targetLoc) in expectedContent.linkTargets) {
+                    assertEquals("LinkTarget parity for $name ($targetKey)", targetLoc, actualContent.linkTargets[targetKey])
+                }
+                assertEquals(
+                    "Navigation parity for $name",
+                    expectedContent.navigation.map { entry ->
+                        val ro = entry.target as? BookNavigationTarget.ReadingOrder
+                        Triple(entry.title, entry.depth, ro?.let { it.chapterIndex to it.elementIndex })
+                    },
+                    actualContent.navigation.map { entry ->
+                        val ro = entry.target as? BookNavigationTarget.ReadingOrder
+                        Triple(entry.title, entry.depth, ro?.let { it.chapterIndex to it.elementIndex })
+                    },
+                )
             }
-            assertEquals(
-                "Navigation parity for $name",
-                expectedContent.navigation.map { entry ->
-                    val ro = entry.target as? BookNavigationTarget.ReadingOrder
-                    Triple(entry.title, entry.depth, ro?.let { it.chapterIndex to it.elementIndex })
-                },
-                actualContent.navigation.map { entry ->
-                    val ro = entry.target as? BookNavigationTarget.ReadingOrder
-                    Triple(entry.title, entry.depth, ro?.let { it.chapterIndex to it.elementIndex })
-                },
-            )
             assertTrue("Expected non-empty elements for $name", actualContent.chapters.single().elements.isNotEmpty())
         }
 
