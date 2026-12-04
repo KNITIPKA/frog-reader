@@ -91,10 +91,11 @@ class TextBookParserTest {
         assertNotEquals(content.linkTargets["#repeat"], destination)
     }
 
-    @Test fun `HTML stays literal images keep alt text and unsafe links are inert`() {
+    @Test fun `dangerous HTML is stripped images keep alt text and unsafe links are inert`() {
         val elements = content("<script>alert(1)</script>\n\n![Diagram](../../secret.png)\n\n[Bad](javascript:alert(1))").chapters.single().elements
         val text = elements.filterIsInstance<ContentElement.Paragraph>().joinToString("\n") { it.text.text }
-        assertTrue(text.contains("<script>alert(1)</script>"))
+        assertFalse(text.contains("<script"))
+        assertFalse(text.contains("alert(1)"))
         assertTrue(text.contains("Diagram"))
         assertTrue(elements.none { it is ContentElement.Image })
         assertTrue(elements.filterIsInstance<ContentElement.Paragraph>().all {
