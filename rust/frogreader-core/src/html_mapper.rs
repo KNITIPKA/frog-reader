@@ -35,12 +35,15 @@ use crate::css_engine::{
 use crate::frb_model::{
     color_argb_to_compose_ulong, FrbAnnotatedString, FrbBlockAlign, FrbBlockStyle,
     FrbBookTextDirection, FrbContentElement, FrbFirstLetterStyle, FrbFloatImage, FrbImageElement,
-    FrbNoteDocument, FrbParagraphStyle, FrbPublisherBoxSpan, FrbPublisherBoxStyle,
-    FrbPublisherClear, FrbPublisherFloatSide, FrbPublisherRowLayout, FrbSpanStyle, FrbTableCell,
-    FrbTableCellStyle, FrbTableElement, FrbTableRow, FrbTextAnnotation, FrbTextRange, FrbTextUnit,
-    BIDI_TAG, COMPOSE_COLOR_UNSPECIFIED, EXTERNAL_LINK_TAG, FOOTNOTE_TAG, HIDDEN_TEXT_TAG,
+    FrbMarkdownBoxKind, FrbMarkdownBoxMeta, FrbMarkdownPropertyEntry, FrbNoteDocument,
+    FrbParagraphStyle, FrbPublisherBoxSpan, FrbPublisherBoxStyle, FrbPublisherClear,
+    FrbPublisherFloatSide, FrbPublisherRowLayout, FrbSpanStyle, FrbTableCell, FrbTableCellStyle,
+    FrbTableElement, FrbTableRow, FrbTextAnnotation, FrbTextRange, FrbTextUnit, BIDI_TAG,
+    COMPOSE_COLOR_UNSPECIFIED, EXTERNAL_LINK_TAG, FOOTNOTE_TAG, HIDDEN_TEXT_TAG,
     INLINE_FONT_FAMILY_TAG, INLINE_FONT_TYPOGRAPHY_TAG, INLINE_IMAGE_ALT_TAG, INLINE_IMAGE_CHAR,
-    INLINE_IMAGE_TAG, LINK_TAG, TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
+    INLINE_IMAGE_TAG, LINK_TAG, MARKDOWN_ABBR_TAG, MARKDOWN_HIGHLIGHT_TAG, MARKDOWN_KBD_TAG,
+    MARKDOWN_METER_TAG, MARKDOWN_TAG_PILL_TAG, MARKDOWN_TASK_TAG, MARKDOWN_UNRESOLVED_LINK_TAG,
+    TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -1088,6 +1091,15 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             | "level5" | "level6" | "sidebar" | "note" | "prodnote" | "annotation"
             | "linegroup" | "imggroup" => {
                 self.flush_pending(quote)?;
+                if self.doc.attr_or_empty(node_id, "data-frog-properties") == "1" {
+                    self.emit_markdown_properties_box(node_id);
+                    return Ok(());
+                }
+                let embed_kind = self.doc.attr_or_empty(node_id, "data-frog-embed-kind");
+                if !embed_kind.is_empty() {
+                    self.emit_markdown_embed_card_box(node_id, embed_kind);
+                    return Ok(());
+                }
                 if self.is_empty_line_block(node_id) {
                     self.out.push(FrbContentElement::Spacer { height_em: 1.0 });
                     return Ok(());
@@ -1293,6 +1305,115 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             draw_start: true,
             draw_end: true,
             box_meta: None,
+        });
+    }
+
+    fn next_publisher_box_id(&mut self) -> String {
+        let prefix = if kotlin_is_blank(&self.options.publisher_box_id_prefix) {
+            "document"
+        } else {
+            self.options.publisher_box_id_prefix.as_str()
+        };
+        let seq = self.publisher_box_sequence;
+        self.publisher_box_sequence += 1;
+        format!("{prefix}:publisher-box-{seq}")
+    }
+
+    fn emit_markdown_properties_box(&mut self, node_id: usize) {
+        let mut properties = Vec::new();
+        let mut child = self.doc.first_element_child(node_id);
+        while let Some(c) = child {
+            let key = self.doc.attr_or_empty(c, "data-frog-prop-key");
+            if !key.is_empty() {
+                let raw_type = self.doc.attr_or_empty(c, "data-frog-prop-type");
+                let value_type = if raw_type.is_empty() {
+                    "text".to_owned()
+                } else {
+                    raw_type.to_owned()
+                };
+                let raw_val = self.doc.jsoup_text(c);
+                let value = kotlin_trim(&raw_val).to_owned();
+                properties.push(FrbMarkdownPropertyEntry {
+                    key: key.to_owned(),
+                    value,
+                    value_type,
+                });
+            }
+            child = self.doc.next_element_sibling(c);
+        }
+        if properties.is_empty() {
+            return;
+        }
+        let start_element = self.out.len() as i32;
+        self.out.push(FrbContentElement::Paragraph {
+            text: FrbAnnotatedString::plain("Properties"),
+            style: FrbParagraphStyle::Normal,
+            block: Some(Box::new(FrbBlockStyle {
+                first_line_indent: Some(false),
+                ..FrbBlockStyle::default()
+            })),
+        });
+        let end_element_exclusive = self.out.len() as i32;
+        let id = self.next_publisher_box_id();
+        let parent_id = self.publisher_box_stack.last().cloned();
+        let mut meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::Properties);
+        meta.title = Some(FrbAnnotatedString::plain("Properties"));
+        meta.collapsible = true;
+        meta.default_folded = false;
+        meta.properties = properties;
+        self.publisher_boxes.push(FrbPublisherBoxSpan {
+            id,
+            parent_id,
+            start_element,
+            end_element_exclusive,
+            style: FrbPublisherBoxStyle::default(),
+            float_side: None,
+            clear: FrbPublisherClear::None,
+            draw_start: true,
+            draw_end: true,
+            box_meta: Some(meta),
+        });
+    }
+
+    fn emit_markdown_embed_card_box(&mut self, node_id: usize, embed_kind: &str) {
+        let embed_target = self
+            .doc
+            .attr_or_empty(node_id, "data-frog-embed-target")
+            .to_owned();
+        let raw_summary = self.doc.jsoup_text(node_id);
+        let trimmed = kotlin_trim(&raw_summary);
+        let display = if trimmed.is_empty() {
+            embed_target.clone()
+        } else {
+            trimmed.to_owned()
+        };
+        let start_element = self.out.len() as i32;
+        self.out.push(FrbContentElement::Paragraph {
+            text: FrbAnnotatedString::plain(display.clone()),
+            style: FrbParagraphStyle::Normal,
+            block: Some(Box::new(FrbBlockStyle {
+                first_line_indent: Some(false),
+                ..FrbBlockStyle::default()
+            })),
+        });
+        let end_element_exclusive = self.out.len() as i32;
+        let id = self.next_publisher_box_id();
+        let parent_id = self.publisher_box_stack.last().cloned();
+        let mut meta = FrbMarkdownBoxMeta::new(FrbMarkdownBoxKind::EmbedCard);
+        meta.embed_kind = Some(embed_kind.to_owned());
+        meta.embed_target = Some(embed_target);
+        meta.title = Some(FrbAnnotatedString::plain(display));
+        self.publisher_boxes.push(FrbPublisherBoxSpan {
+            id,
+            parent_id,
+            start_element,
+            end_element_exclusive,
+            style: FrbPublisherBoxStyle::default(),
+            float_side: None,
+            clear: FrbPublisherClear::None,
+            draw_start: true,
+            draw_end: true,
+            box_meta: Some(meta),
         });
     }
 
@@ -1557,6 +1678,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         }
         let mut is_list_item = false;
         if tag == "li" {
+            let suppress_bullet =
+                self.doc.attr_or_empty(element, "data-frog-task-item") == "1";
             if let Some(ctx) = self.list_stack.last_mut() {
                 is_list_item = true;
                 if ctx.ordered {
@@ -1564,12 +1687,14 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                         ctx.next_index = val;
                     }
                 }
-                let marker = list_marker(&ctx.style_type, ctx.next_index);
-                builder.text(&marker);
+                if ctx.ordered || !suppress_bullet {
+                    let marker = list_marker(&ctx.style_type, ctx.next_index);
+                    builder.text(&marker);
+                }
                 if ctx.ordered {
                     ctx.next_index = ctx.next_index.wrapping_add(1);
                 }
-            } else {
+            } else if !suppress_bullet {
                 builder.text("• ");
             }
         }
@@ -1670,6 +1795,21 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             if preformatted {
                 let mut base = block.unwrap_or_default();
                 base.font_family = Some("monospace".to_owned());
+                base.first_line_indent = Some(false);
+                block = Some(base);
+            }
+            if tag == "dt" {
+                let mut base = block.unwrap_or_default();
+                if base.bold.is_none() {
+                    base.bold = Some(true);
+                }
+                base.first_line_indent = Some(false);
+                block = Some(base);
+            } else if tag == "dd" {
+                let mut base = block.unwrap_or_default();
+                if base.indent_start_em == 0.0 && base.indent_left_em == 0.0 {
+                    base.indent_start_em = 1.5;
+                }
                 base.first_line_indent = Some(false);
                 block = Some(base);
             }
@@ -3706,10 +3846,15 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 Ok(())
             }
             "mark" => {
-                out.push_style(FrbSpanStyle {
-                    background: color_argb_to_compose_ulong(MARK_BG_ARGB),
-                    ..FrbSpanStyle::default()
-                });
+                let hl_color = self.doc.attr_or_empty(node_id, "data-frog-hl");
+                if !hl_color.is_empty() {
+                    out.push_annotation(MARKDOWN_HIGHLIGHT_TAG, hl_color.to_owned());
+                } else {
+                    out.push_style(FrbSpanStyle {
+                        background: color_argb_to_compose_ulong(MARK_BG_ARGB),
+                        ..FrbSpanStyle::default()
+                    });
+                }
                 let gen_before = self.generated(node_id, false);
                 self.append_generated_run(out, gen_before.as_ref());
                 let r = self.append_children_inline(
@@ -3727,67 +3872,161 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 out.pop();
                 r
             }
-            "a" => {
-                let href = kotlin_trim(self.href_of(node_id));
-                let key = if href.is_empty() {
-                    None
-                } else {
-                    self.callbacks.resolve_link(href)
-                };
-                if let Some(key) = key {
-                    self.link_targets.insert(key.clone());
-                    let note = self.is_note_reference(node_id, &key);
-                    if note {
-                        self.note_targets.insert(key.clone());
-                    }
-                    out.push_annotation(if note { FOOTNOTE_TAG } else { LINK_TAG }, key);
-                    let r = self.append_link_content(
-                        node_id,
-                        out,
-                        preserve_whitespace,
-                        depth,
-                        suppressed_style_element,
-                        computed,
-                    );
-                    out.pop();
-                    r
-                } else if safe_external_href(href) {
-                    out.push_annotation(EXTERNAL_LINK_TAG, href.to_owned());
-                    let r = self.append_link_content(
-                        node_id,
-                        out,
-                        preserve_whitespace,
-                        depth,
-                        suppressed_style_element,
-                        computed,
-                    );
-                    out.pop();
-                    r
-                } else {
-                    self.append_link_content(
-                        node_id,
-                        out,
-                        preserve_whitespace,
-                        depth,
-                        suppressed_style_element,
-                        computed,
-                    )
-                }
-            }
-            _ => {
+            "kbd" => {
+                out.push_annotation(MARKDOWN_KBD_TAG, "true".to_owned());
                 let gen_before = self.generated(node_id, false);
                 self.append_generated_run(out, gen_before.as_ref());
-                self.append_children_inline(
+                let r = self.append_children_inline(
                     node_id,
                     out,
                     preserve_whitespace,
                     depth,
                     suppressed_style_element,
                     computed,
-                )?;
-                let gen_after = self.generated(node_id, true);
-                self.append_generated_run(out, gen_after.as_ref());
+                );
+                if r.is_ok() {
+                    let gen_after = self.generated(node_id, true);
+                    self.append_generated_run(out, gen_after.as_ref());
+                }
+                out.pop();
+                r
+            }
+            "abbr" => {
+                let title = kotlin_trim(self.doc.attr_or_empty(node_id, "title"));
+                let pushed = !title.is_empty();
+                if pushed {
+                    out.push_annotation(MARKDOWN_ABBR_TAG, title.to_owned());
+                }
+                let gen_before = self.generated(node_id, false);
+                self.append_generated_run(out, gen_before.as_ref());
+                let r = self.append_children_inline(
+                    node_id,
+                    out,
+                    preserve_whitespace,
+                    depth,
+                    suppressed_style_element,
+                    computed,
+                );
+                if r.is_ok() {
+                    let gen_after = self.generated(node_id, true);
+                    self.append_generated_run(out, gen_after.as_ref());
+                }
+                if pushed {
+                    out.pop();
+                }
+                r
+            }
+            "progress" | "meter" => {
+                let ratio = compute_meter_ratio(self.doc, node_id, tag_name == "meter");
+                let ratio_str = format_meter_ratio(ratio);
+                let raw_label = self.doc.jsoup_text(node_id);
+                let trimmed_label = kotlin_trim(&raw_label);
+                let label = if trimmed_label.is_empty() {
+                    format!("{}%", (ratio * 100.0).round() as i32)
+                } else {
+                    trimmed_label.to_owned()
+                };
+                out.push_annotation(MARKDOWN_METER_TAG, ratio_str);
+                out.text(&label);
+                out.pop();
                 Ok(())
+            }
+            "a" => {
+                let unresolved = self.doc.attr_or_empty(node_id, "data-frog-unresolved-link");
+                if !unresolved.is_empty() {
+                    out.push_annotation(MARKDOWN_UNRESOLVED_LINK_TAG, unresolved.to_owned());
+                    let r = self.append_link_content(
+                        node_id,
+                        out,
+                        preserve_whitespace,
+                        depth,
+                        suppressed_style_element,
+                        computed,
+                    );
+                    out.pop();
+                    r
+                } else {
+                    let href = kotlin_trim(self.href_of(node_id));
+                    let key = if href.is_empty() {
+                        None
+                    } else {
+                        self.callbacks.resolve_link(href)
+                    };
+                    if let Some(key) = key {
+                        self.link_targets.insert(key.clone());
+                        let note = self.is_note_reference(node_id, &key);
+                        if note {
+                            self.note_targets.insert(key.clone());
+                        }
+                        out.push_annotation(if note { FOOTNOTE_TAG } else { LINK_TAG }, key);
+                        let r = self.append_link_content(
+                            node_id,
+                            out,
+                            preserve_whitespace,
+                            depth,
+                            suppressed_style_element,
+                            computed,
+                        );
+                        out.pop();
+                        r
+                    } else if safe_external_href(href) {
+                        out.push_annotation(EXTERNAL_LINK_TAG, href.to_owned());
+                        let r = self.append_link_content(
+                            node_id,
+                            out,
+                            preserve_whitespace,
+                            depth,
+                            suppressed_style_element,
+                            computed,
+                        );
+                        out.pop();
+                        r
+                    } else {
+                        self.append_link_content(
+                            node_id,
+                            out,
+                            preserve_whitespace,
+                            depth,
+                            suppressed_style_element,
+                            computed,
+                        )
+                    }
+                }
+            }
+            _ => {
+                if let Some(task_val) = self.doc.attr(node_id, "data-frog-task") {
+                    let sym = task_val.chars().next().unwrap_or(' ');
+                    let glyph = task_fallback_glyph(sym);
+                    out.push_annotation(MARKDOWN_TASK_TAG, sym.to_string());
+                    out.text(glyph);
+                    out.pop();
+                    out.text(" ");
+                    Ok(())
+                } else {
+                    let tag_pill = self.doc.attr_or_empty(node_id, "data-frog-tag");
+                    let pushed_tag = !tag_pill.is_empty();
+                    if pushed_tag {
+                        out.push_annotation(MARKDOWN_TAG_PILL_TAG, tag_pill.to_owned());
+                    }
+                    let gen_before = self.generated(node_id, false);
+                    self.append_generated_run(out, gen_before.as_ref());
+                    let r = self.append_children_inline(
+                        node_id,
+                        out,
+                        preserve_whitespace,
+                        depth,
+                        suppressed_style_element,
+                        computed,
+                    );
+                    if r.is_ok() {
+                        let gen_after = self.generated(node_id, true);
+                        self.append_generated_run(out, gen_after.as_ref());
+                    }
+                    if pushed_tag {
+                        out.pop();
+                    }
+                    r
+                }
             }
         };
 
@@ -5891,6 +6130,76 @@ fn tag_style_for(tag: &str) -> Option<FrbSpanStyle> {
         },
         _ => return None,
     })
+}
+
+fn task_fallback_glyph(symbol: char) -> &'static str {
+    match symbol {
+        ' ' => "☐",
+        'x' | 'X' => "☑",
+        '-' => "⊟",
+        '?' => "⍰",
+        '/' => "◧",
+        '!' => "‼",
+        _ => "☑",
+    }
+}
+
+fn compute_meter_ratio(doc: &Document, node_id: usize, is_meter: bool) -> f32 {
+    if is_meter {
+        let min = doc
+            .attr_or_empty(node_id, "min")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+        let max = doc
+            .attr_or_empty(node_id, "max")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(1.0);
+        let val = doc
+            .attr_or_empty(node_id, "value")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(min);
+        if max > min {
+            ((val - min) / (max - min)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    } else {
+        let max = doc
+            .attr_or_empty(node_id, "max")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(1.0);
+        let val = doc
+            .attr_or_empty(node_id, "value")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+        (val / max).clamp(0.0, 1.0)
+    }
+}
+
+fn format_meter_ratio(ratio: f32) -> String {
+    let clamped = ratio.clamp(0.0, 1.0);
+    let formatted = format!("{clamped:.4}");
+    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+    if trimmed.is_empty() {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn merge_span_styles(

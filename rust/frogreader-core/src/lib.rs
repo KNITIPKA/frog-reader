@@ -38,6 +38,7 @@ mod fb2_txt_jni;
 mod frb;
 mod frb_jni;
 pub(crate) mod frb_model;
+mod markdown;
 mod mobi;
 mod mobi_jni;
 mod page_index;
