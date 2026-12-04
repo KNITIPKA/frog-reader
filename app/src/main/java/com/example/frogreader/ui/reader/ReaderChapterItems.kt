@@ -2,6 +2,7 @@ package com.example.frogreader.ui.reader
 
 import com.example.frogreader.data.model.Chapter
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.MarkdownBoxKind
 import java.util.RandomAccess
 
 /**
@@ -99,4 +100,28 @@ internal fun prepareChapter(
         )
     }
     return PreparedReaderChapter(items, floatTargetsBySource)
+}
+
+/**
+ * Returns true when [item] should be omitted from both paged and scroll surfaces
+ * because it belongs to a hidden `PROPERTIES` card or the body of a collapsed
+ * `PROPERTIES` / `CALLOUT` / `DETAILS` box.
+ *
+ * The item's flat index in [ReaderChapterItems] is never shifted or removed,
+ * keeping bookmarks, quotes, search hits, and link targets stable.
+ */
+fun isItemHiddenByMarkdownFold(
+    item: ReaderItem,
+    toggledCollapsibleIds: Set<String>,
+    showMarkdownProperties: Boolean,
+): Boolean {
+    if (item.publisherBoxes.isEmpty()) return false
+    for (box in item.publisherBoxes) {
+        val meta = box.boxMeta ?: continue
+        if (meta.kind == MarkdownBoxKind.PROPERTIES && !showMarkdownProperties) return true
+        if (!box.startsAtElement && isMarkdownBoxCollapsed(box.id, meta, toggledCollapsibleIds)) {
+            return true
+        }
+    }
+    return false
 }

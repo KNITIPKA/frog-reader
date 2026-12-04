@@ -219,6 +219,8 @@ class ReaderViewModel(
 
     private val _pagination = MutableStateFlow<PaginationHolder?>(null)
     val pagination = _pagination.asStateFlow()
+    private val _toggledCollapsibleIds = MutableStateFlow<Set<String>>(emptySet())
+    val toggledCollapsibleIds: StateFlow<Set<String>> = _toggledCollapsibleIds.asStateFlow()
     private var paginationJob: Job? = null
     private var paginationKeyInFlight: String? = null
     private val presentedPagination = MutableStateFlow<PaginationHolder?>(null)
@@ -519,24 +521,26 @@ class ReaderViewModel(
         exactWindowTarget = page
         val first = (page - 5).coerceAtLeast(0)
         val end = (page + 6).coerceAtMost(layout.index.size)
+        val activeToggledIds = _toggledCollapsibleIds.value
         paginationJob = viewModelScope.launch(Dispatchers.Default) {
             val file = ReaderPageLayoutCache.fileFor(paginationCacheDir, ready.book.id)
             val batches = withContext(Dispatchers.IO) {
                 ReaderPageLayoutCache.loadBatches(file, geometryKey, ready.items.size, layout.index, first, end)
             }
             val window = batches?.let { restoreIndexedPageWindow(it, ready, session, settings.hideFootnotes) }
+            val restoredPages = window?.let { rehydrateCollapsedBoxIds(it.pages, activeToggledIds) }
             withContext(Dispatchers.Main.immediate) {
                 if (_exactPageIndex.value !== layout || session !== indexedSession) return@withContext
                 exactWindowTarget = null
-                if (window == null) {
+                if (window == null || restoredPages == null) {
                     _exactPageIndex.value = null
                     // Rebuild atomically without unlinking a layout another reader may have published.
                     layout.rebuildGeometry?.invoke()
                     return@withContext
                 }
-                val startItem = window.pages.first().firstItemIndex
-                val lastItem = window.pages.last().parts.lastOrNull()?.itemIndex ?: startItem
-                _pagination.value = PaginationHolder(key, window.pages, settings, partial = true,
+                val startItem = restoredPages.first().firstItemIndex
+                val lastItem = restoredPages.last().parts.lastOrNull()?.itemIndex ?: startItem
+                _pagination.value = PaginationHolder(key, restoredPages, settings, partial = true,
                     itemRange = startItem..maxOf(startItem, lastItem), exactStartPage = first,
                     exactIndex = layout.index, extraItems = window.extraItems)
             }
@@ -653,6 +657,60 @@ class ReaderViewModel(
     }
 
     /**
+     * Toggles the fold state of a collapsible Markdown box (`CALLOUT`, `DETAILS`,
+     * `PROPERTIES`) and anchors re-pagination at [anchorItemIndex] so paged mode
+     * stays on the tapped header without jumping to page 0 or corrupting saved progress.
+     */
+    fun toggleMarkdownCollapsible(boxId: String, anchorItemIndex: Int) {
+        if (boxId.isBlank()) return
+        val ready = _state.value as? ReaderState.Ready
+        val safeAnchor = if (ready != null && ready.items.isNotEmpty()) {
+            anchorItemIndex.coerceIn(ready.items.indices)
+        } else {
+            anchorItemIndex.coerceAtLeast(0)
+        }
+        if (ready != null) {
+            observeVisiblePosition(
+                flatIndex = safeAnchor,
+                scrollOffset = 0,
+                charOffset = 0,
+                sourceGeneration = ready.sourceGeneration,
+            )
+        } else {
+            currentFlatIndex = safeAnchor
+            currentScrollOffset = 0
+            currentCharOffset = 0
+        }
+        val current = _toggledCollapsibleIds.value
+        _toggledCollapsibleIds.value = if (boxId in current) current - boxId else current + boxId
+    }
+
+    /** Constructs a [PaginationSpec] wired with the active Markdown fold and properties state. */
+    fun createPaginationSpec(
+        contentWidthPx: Int,
+        contentHeightPx: Int,
+        density: androidx.compose.ui.unit.Density,
+        settings: ReaderSettings = this.settings.value,
+        fontSize: Float = settings.fontSizeSp,
+        bookFonts: Map<String, androidx.compose.ui.text.font.FontFamily> = emptyMap(),
+        embeddedFontSignature: String = "",
+        language: String? = null,
+        toggledCollapsibleIds: Set<String> = _toggledCollapsibleIds.value,
+        showMarkdownProperties: Boolean = settings.showMarkdownProperties,
+    ): PaginationSpec = PaginationSpec(
+        contentWidthPx = contentWidthPx,
+        contentHeightPx = contentHeightPx,
+        density = density,
+        settings = settings,
+        fontSize = fontSize,
+        bookFonts = bookFonts,
+        embeddedFontSignature = embeddedFontSignature,
+        language = language,
+        toggledCollapsibleIds = toggledCollapsibleIds,
+        showMarkdownProperties = showMarkdownProperties,
+    )
+
+    /**
      * Recomputes pages in the background unless [key] is already available.
      * [quick] (optional) paginates nearby complete chapters; its result can
      * be read while [full] finishes behind it. [quickRange] retains their
@@ -679,6 +737,7 @@ class ReaderViewModel(
         paginationKeyInFlight = null
         if (_pagination.value?.let { it.key == key && it.rangeComplete } == true) return
         paginationKeyInFlight = key
+        val activeToggledIds = _toggledCollapsibleIds.value
         val trace = openingTrace
         paginationJob = viewModelScope.launch(Dispatchers.Default) {
             val paginationResources = repository.retainReaderResources(bookId)
@@ -718,6 +777,7 @@ class ReaderViewModel(
                     var cacheDetail: String? = "canceled"
                     try {
                         val loaded = PaginationCache.load(cacheFile, key, items)
+                            ?.let { rehydrateCollapsedBoxIds(it, activeToggledIds) }
                         cacheCount = loaded?.size ?: 0
                         cacheDetail = if (!loaded.isNullOrEmpty()) "$cacheCount pg" else "miss"
                         loaded
@@ -1166,6 +1226,7 @@ class ReaderViewModel(
         paginationKeyInFlight = null
         _pagination.value = null
         presentedPagination.value = null
+        _toggledCollapsibleIds.value = emptySet()
         closeIndexedSession()
         loadedBook = null
         loadedContent = null

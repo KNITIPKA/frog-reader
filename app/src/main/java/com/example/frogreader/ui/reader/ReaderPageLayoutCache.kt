@@ -23,7 +23,8 @@ internal object ReaderPageLayoutCache {
     private const val MAX_GROUPS = 99_999
     private const val INDEX_FIELDS = 5
     private const val FRAME_HEADER_BYTES = 2 * Int.SIZE_BYTES
-    private val formatTag = "continuous-pages-${PaginationCache.FORMAT_VERSION}".toByteArray(Charsets.US_ASCII)
+    private val formatTag =
+        "continuous-pages-${PaginationCache.FORMAT_VERSION}-e$LAYOUT_ENGINE_VERSION".toByteArray(Charsets.US_ASCII)
 
     fun fileFor(dir: File, bookId: String): File = File(File(dir, bookId), "layout.frb")
 

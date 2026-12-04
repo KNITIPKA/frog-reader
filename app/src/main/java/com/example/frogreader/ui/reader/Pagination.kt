@@ -8,7 +8,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.model.Chapter
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.MarkdownBoxKind
+import com.example.frogreader.data.model.MarkdownBoxMeta
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.yield
@@ -46,6 +49,8 @@ class PagePart(
     val publisherEndsElement: Boolean = true,
     /** Oversized indivisible content remains reachable via page-local vertical scroll. */
     val allowsVerticalScroll: Boolean = false,
+    /** Non-null when this part is the visible header of a currently collapsed Markdown box. */
+    val collapsedBoxId: String? = null,
 )
 
 class BookPage(
@@ -65,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 24
+const val LAYOUT_ENGINE_VERSION = 25
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(
@@ -80,6 +85,10 @@ class PaginationSpec(
     val embeddedFontSignature: String = "",
     /** The book's language tag — it changes hyphenation, hence line breaks. */
     val language: String? = null,
+    /** Box IDs whose Markdown collapsible fold state has been toggled from default. */
+    val toggledCollapsibleIds: Set<String> = emptySet(),
+    /** Whether YAML frontmatter Properties cards are rendered in this layout. */
+    val showMarkdownProperties: Boolean = settings.showMarkdownProperties,
 ) {
     /** Cache key: anything that changes layout must be part of it. */
     val key: String =
@@ -93,7 +102,196 @@ class PaginationSpec(
             "${settings.justify} | ${settings.hyphenation} | " +
             "${settings.startChaptersOnNewPage} | ${settings.hideFootnotes} | " +
             "${settings.bookStyles} | ${settings.dropCaps} | lang=$language | " +
-            "embeddedFonts=$embeddedFontSignature"
+            "embeddedFonts=$embeddedFontSignature | " +
+            "mdProps=$showMarkdownProperties | " +
+            "mdFold=${toggledCollapsibleIds.sorted().joinToString(",")}"
+}
+
+/** Resolves whether a collapsible Markdown box is currently folded. */
+fun isMarkdownBoxCollapsed(
+    boxId: String,
+    meta: MarkdownBoxMeta?,
+    toggledCollapsibleIds: Set<String>,
+): Boolean = meta != null && meta.collapsible && (meta.defaultFolded xor (boxId in toggledCollapsibleIds))
+
+/**
+ * Computes chapter-local element indices hidden by Markdown Properties visibility
+ * or collapsed `PROPERTIES` / `CALLOUT` / `DETAILS` boxes.
+ *
+ * Convention: `span.startElement` is the dedicated header slot and
+ * `(span.startElement + 1) until span.endElementExclusive` are the body elements.
+ */
+fun computeHiddenMarkdownElementIndices(
+    chapter: Chapter,
+    toggledCollapsibleIds: Set<String>,
+    showMarkdownProperties: Boolean,
+): Set<Int> {
+    if (chapter.publisherBoxes.isEmpty() || chapter.elements.isEmpty()) return emptySet()
+    var hidden: MutableSet<Int>? = null
+    val elementCount = chapter.elements.size
+    for (span in chapter.publisherBoxes) {
+        val meta = span.boxMeta ?: continue
+        val start = span.startElement.coerceAtLeast(0)
+        val end = span.endElementExclusive.coerceAtMost(elementCount)
+        if (start >= end) continue
+        if (meta.kind == MarkdownBoxKind.PROPERTIES && !showMarkdownProperties) {
+            val target = hidden ?: HashSet<Int>().also { hidden = it }
+            for (idx in start until end) target.add(idx)
+        } else if (isMarkdownBoxCollapsed(span.id, meta, toggledCollapsibleIds)) {
+            val bodyStart = if (span.drawStart) start + 1 else start
+            if (bodyStart < end) {
+                val target = hidden ?: HashSet<Int>().also { hidden = it }
+                for (idx in bodyStart until end) target.add(idx)
+            }
+        }
+    }
+    return hidden ?: emptySet()
+}
+
+/**
+ * Returns the box ID when [publisherBoxes] begins a currently collapsed Markdown
+ * box on this element fragment, or null otherwise.
+ */
+internal fun resolveCollapsedMarkdownBoxId(
+    publisherBoxes: List<ReaderPublisherBox>,
+    publisherStartsElement: Boolean,
+    toggledCollapsibleIds: Set<String>,
+): String? {
+    if (!publisherStartsElement || publisherBoxes.isEmpty()) return null
+    for (box in publisherBoxes) {
+        if (box.startsAtElement && isMarkdownBoxCollapsed(box.id, box.boxMeta, toggledCollapsibleIds)) {
+            return box.id
+        }
+    }
+    return null
+}
+
+/** Restores transient [PagePart.collapsedBoxId] flags onto pages loaded from disk cache. */
+internal fun rehydrateCollapsedBoxIds(
+    pages: List<BookPage>,
+    toggledCollapsibleIds: Set<String>,
+): List<BookPage> {
+    var anyChanged = false
+    val updated = pages.map { page ->
+        var pageChanged = false
+        val newParts = page.parts.map { part ->
+            val resolved = resolveCollapsedMarkdownBoxId(
+                part.publisherBoxes,
+                part.publisherStartsElement,
+                toggledCollapsibleIds,
+            )
+            if (resolved == part.collapsedBoxId) {
+                part
+            } else {
+                pageChanged = true
+                anyChanged = true
+                PagePart(
+                    itemIndex = part.itemIndex,
+                    element = part.element,
+                    text = part.text,
+                    isParagraphStart = part.isParagraphStart,
+                    imageHeightPx = part.imageHeightPx,
+                    charStart = part.charStart,
+                    charEnd = part.charEnd,
+                    rowStart = part.rowStart,
+                    rowEnd = part.rowEnd,
+                    tableLayout = part.tableLayout,
+                    headerRepeated = part.headerRepeated,
+                    sideBox = part.sideBox,
+                    floatImagePath = part.floatImagePath,
+                    publisherBoxes = part.publisherBoxes,
+                    publisherStartsElement = part.publisherStartsElement,
+                    publisherEndsElement = part.publisherEndsElement,
+                    allowsVerticalScroll = part.allowsVerticalScroll,
+                    collapsedBoxId = resolved,
+                )
+            }
+        }
+        if (pageChanged) BookPage(newParts, page.firstItemIndex, page.firstCharOffset) else page
+    }
+    return if (anyChanged) updated else pages
+}
+
+internal data class MarkdownBoxChrome(
+    val topExtraPx: Int = 0,
+    val bottomExtraPx: Int = 0,
+    val minHeightPx: Int = 0,
+) {
+    val hasChrome: Boolean get() = topExtraPx > 0 || bottomExtraPx > 0 || minHeightPx > 0
+}
+
+/**
+ * Extra vertical padding / header chrome height reserved in paged mode for
+ * semantic Markdown boxes (`PROPERTIES`, `CALLOUT`, `DETAILS`, `CODE_BLOCK`,
+ * `EMBED_CARD`) so cards and collapsible headers do not clip at page edges.
+ */
+internal fun Density.markdownBoxChrome(
+    boxes: List<ReaderPublisherBox>,
+    toggledCollapsibleIds: Set<String>,
+): MarkdownBoxChrome {
+    if (boxes.isEmpty()) return MarkdownBoxChrome()
+    var topExtraPx = 0
+    var bottomExtraPx = 0
+    var minHeightPx = 0
+    for (box in boxes) {
+        val meta = box.boxMeta ?: continue
+        val collapsed = isMarkdownBoxCollapsed(box.id, meta, toggledCollapsibleIds)
+        when (meta.kind) {
+            MarkdownBoxKind.PROPERTIES -> {
+                if (box.startsAtElement) {
+                    val headerPx = 54.dp.roundToPx()
+                    val bodyPx = if (collapsed || meta.properties.isEmpty()) {
+                        0
+                    } else {
+                        val rowCount = meta.properties.size
+                        (21 + rowCount * 30 + (rowCount - 1).coerceAtLeast(0) * 8).dp.roundToPx()
+                    }
+                    topExtraPx += 12.dp.roundToPx()
+                    bottomExtraPx += 12.dp.roundToPx()
+                    minHeightPx = maxOf(minHeightPx, headerPx + bodyPx)
+                } else if (box.endsAtElement) {
+                    bottomExtraPx += 12.dp.roundToPx()
+                }
+            }
+
+            MarkdownBoxKind.EMBED_CARD -> {
+                if (box.startsAtElement) {
+                    topExtraPx += 12.dp.roundToPx()
+                    bottomExtraPx += 12.dp.roundToPx()
+                    minHeightPx = maxOf(minHeightPx, 84.dp.roundToPx())
+                } else if (box.endsAtElement) {
+                    bottomExtraPx += 12.dp.roundToPx()
+                }
+            }
+
+            MarkdownBoxKind.CALLOUT,
+            MarkdownBoxKind.DETAILS,
+            -> {
+                if (box.startsAtElement) {
+                    topExtraPx += 16.dp.roundToPx()
+                    bottomExtraPx += if (collapsed || box.endsAtElement) 14.dp.roundToPx() else 6.dp.roundToPx()
+                    minHeightPx = maxOf(minHeightPx, 44.dp.roundToPx())
+                } else if (box.endsAtElement) {
+                    bottomExtraPx += 14.dp.roundToPx()
+                }
+            }
+
+            MarkdownBoxKind.CODE_BLOCK -> {
+                if (box.startsAtElement) {
+                    topExtraPx += 36.dp.roundToPx()
+                    minHeightPx = maxOf(minHeightPx, 48.dp.roundToPx())
+                }
+                if (box.endsAtElement) {
+                    bottomExtraPx += 16.dp.roundToPx()
+                }
+            }
+        }
+    }
+    return MarkdownBoxChrome(
+        topExtraPx = topExtraPx,
+        bottomExtraPx = bottomExtraPx,
+        minHeightPx = minHeightPx,
+    )
 }
 
 /**
@@ -385,6 +583,10 @@ private suspend fun paginateLayout(
             val limit = j + minOf(HEADING_LOOKAHEAD_ITEMS, end - j)
             while (j < limit) {
                 val next = items[j]
+                if (isItemHiddenByMarkdownFold(next, spec.toggledCollapsibleIds, spec.showMarkdownProperties)) {
+                    j++
+                    continue
+                }
                 if (next.suppressedByPublisherFloat && spec.settings.bookStyles) {
                     ensureSuppressedSourceFlow(j)
                     if (j !in normalFlowFloatSources) {
@@ -510,6 +712,13 @@ private suspend fun paginateLayout(
                 closePage()
             }
 
+            // Collapsed Markdown bodies and hidden Properties cards stay in the
+            // flat item stream (preserving stable itemIndex coordinates) but are
+            // omitted from rendered pages.
+            if (isItemHiddenByMarkdownFold(item, spec.toggledCollapsibleIds, spec.showMarkdownProperties)) {
+                continue
+            }
+
             // The semantic leaves remain addressable, but a supported CSS
             // float subtree is drawn inside its following paragraph.
             if (spec.settings.bookStyles) {
@@ -574,6 +783,12 @@ private suspend fun paginateLayout(
                 spec.settings.bookStyles,
             )
             val baseVPaddingPx = vTop.roundToPx() + vBottom.roundToPx()
+            val markdownChrome = markdownBoxChrome(item.publisherBoxes, spec.toggledCollapsibleIds)
+            val itemCollapsedBoxId = resolveCollapsedMarkdownBoxId(
+                publisherBoxes = item.publisherBoxes,
+                publisherStartsElement = true,
+                toggledCollapsibleIds = spec.toggledCollapsibleIds,
+            )
 
             when (element) {
                 is ContentElement.Paragraph, is ContentElement.Heading -> {
@@ -581,7 +796,39 @@ private suspend fun paginateLayout(
                         is ContentElement.Paragraph -> element.text
                         is ContentElement.Heading -> element.styledText
                     }
-                    if (fullText.text.isBlank()) continue
+                    if (fullText.text.isBlank()) {
+                        if (itemCollapsedBoxId != null || markdownChrome.hasChrome) {
+                            val total = maxOf(
+                                baseVPaddingPx + boxGeometry.topInsetPx + boxGeometry.bottomInsetPx +
+                                    markdownChrome.topExtraPx + markdownChrome.bottomExtraPx,
+                                markdownChrome.minHeightPx,
+                            ).coerceAtLeast(1)
+                            if (total > spec.contentHeightPx - usedPx && pageHasParts) closePage()
+                            if (anchorsOnly) {
+                                recordPart(heightPx = total, index = index, charStart = 0)
+                            } else {
+                                addPart(
+                                    PagePart(
+                                        itemIndex = index,
+                                        element = element,
+                                        text = fullText,
+                                        isParagraphStart = true,
+                                        charStart = 0,
+                                        charEnd = 0,
+                                        publisherBoxes = item.publisherBoxes,
+                                        publisherStartsElement = true,
+                                        publisherEndsElement = true,
+                                        allowsVerticalScroll = total > spec.contentHeightPx,
+                                        collapsedBoxId = itemCollapsedBoxId,
+                                    ),
+                                    heightPx = total,
+                                    index = index,
+                                    charStart = 0,
+                                )
+                            }
+                        }
+                        continue
+                    }
 
                     val (startInset, endInset) =
                         ReaderMetrics.horizontalInsets(element, boxContentWidthDp, itemFontSize)
@@ -600,15 +847,17 @@ private suspend fun paginateLayout(
                     // a page bottom without the first lines of what follows.
                     if (element is ContentElement.Heading && pageHasParts) {
                         val vPaddingPx = baseVPaddingPx + boxGeometry.topInsetPx +
-                            boxGeometry.bottomInsetPx
+                            boxGeometry.bottomInsetPx + markdownChrome.topExtraPx +
+                            markdownChrome.bottomExtraPx
                         val ownHeight = ceil(layout.getLineBottom(layout.lineCount - 1)).toInt()
-                        val fitsSomePage = ownHeight + vPaddingPx <= spec.contentHeightPx
-                        val remainingHere = spec.contentHeightPx - usedPx - vPaddingPx
+                        val totalHeadingHeight = maxOf(ownHeight + vPaddingPx, markdownChrome.minHeightPx)
+                        val fitsSomePage = totalHeadingHeight <= spec.contentHeightPx
+                        val remainingHere = spec.contentHeightPx - usedPx
                         if (fitsSomePage &&
                             (
-                                ownHeight > remainingHere ||
+                                totalHeadingHeight > remainingHere ||
                                     !BreakRules.headingFits(
-                                        remainingAfterHeadingPx = remainingHere - ownHeight,
+                                        remainingAfterHeadingPx = remainingHere - totalHeadingHeight,
                                         requiredNextPx = keepWithNextPx(index),
                                         pageHasOtherContent = true,
                                     )
@@ -624,8 +873,12 @@ private suspend fun paginateLayout(
                                 box.startsAtElement && box.endsAtElement &&
                                     box.style.breakInsideAvoid
                             }
-                        val wholeHeight = layout.height + baseVPaddingPx +
-                            boxGeometry.topInsetPx + boxGeometry.bottomInsetPx
+                        val wholeHeight = maxOf(
+                            layout.height + baseVPaddingPx +
+                                boxGeometry.topInsetPx + boxGeometry.bottomInsetPx +
+                                markdownChrome.topExtraPx + markdownChrome.bottomExtraPx,
+                            markdownChrome.minHeightPx,
+                        )
                         if (shouldMoveAvoidBlockToFreshPage(
                                 breakInsideAvoid = avoidsBreak,
                                 pageHasOtherContent = pageHasParts,
@@ -728,8 +981,12 @@ private suspend fun paginateLayout(
                                 ?: index
                             val sideBoxEndsElement = sideBox.besideEndChar >= fullText.length
                             val compositePadding = baseVPaddingPx + boxGeometry.topInsetPx +
-                                if (sideBoxEndsElement) boxGeometry.bottomInsetPx else 0
-                            val compositeTotal = sideBox.compositeHeightPx + compositePadding
+                                markdownChrome.topExtraPx +
+                                if (sideBoxEndsElement) boxGeometry.bottomInsetPx + markdownChrome.bottomExtraPx else 0
+                            val compositeTotal = maxOf(
+                                sideBox.compositeHeightPx + compositePadding,
+                                markdownChrome.minHeightPx,
+                            )
                             if (compositeTotal > spec.contentHeightPx - usedPx &&
                                 pageHasParts
                             ) {
@@ -757,6 +1014,7 @@ private suspend fun paginateLayout(
                                         publisherBoxes = item.publisherBoxes,
                                         publisherStartsElement = true,
                                         publisherEndsElement = sideBoxEndsElement,
+                                        collapsedBoxId = itemCollapsedBoxId,
                                     ),
                                     heightPx = compositeTotal,
                                     index = compositeAnchorIndex,
@@ -793,7 +1051,7 @@ private suspend fun paginateLayout(
                         val elementCharStart = packBase + cursor
                         val publisherStartsElement = elementCharStart == 0
                         val leadingPadding = baseVPaddingPx +
-                            if (publisherStartsElement) boxGeometry.topInsetPx else 0
+                            if (publisherStartsElement) boxGeometry.topInsetPx + markdownChrome.topExtraPx else 0
                         val remaining = spec.contentHeightPx - usedPx - leadingPadding
 
                         // How many lines fit into the remaining page height?
@@ -912,17 +1170,19 @@ private suspend fun paginateLayout(
                         val elementCharEnd = packBase + endChar
                         val publisherEndsElement = elementCharEnd >= fullText.length
                         val fragmentPadding = leadingPadding +
-                            if (publisherEndsElement) boxGeometry.bottomInsetPx else 0
-                        if (fragmentHeight + fragmentPadding >
-                            spec.contentHeightPx - usedPx && pageHasParts
-                        ) {
+                            if (publisherEndsElement) boxGeometry.bottomInsetPx + markdownChrome.bottomExtraPx else 0
+                        val partHeight = maxOf(
+                            fragmentHeight + fragmentPadding,
+                            if (publisherStartsElement) markdownChrome.minHeightPx else 0,
+                        )
+                        if (partHeight > spec.contentHeightPx - usedPx && pageHasParts) {
                             closePage()
                             continue
                         }
 
                         if (anchorsOnly) {
                             recordPart(
-                                heightPx = fragmentHeight + fragmentPadding,
+                                heightPx = partHeight,
                                 index = index,
                                 charStart = packBase + cursor,
                             )
@@ -938,9 +1198,10 @@ private suspend fun paginateLayout(
                                     publisherBoxes = item.publisherBoxes,
                                     publisherStartsElement = publisherStartsElement,
                                     publisherEndsElement = publisherEndsElement,
-                                    allowsVerticalScroll = fragmentHeight + fragmentPadding > spec.contentHeightPx,
+                                    allowsVerticalScroll = partHeight > spec.contentHeightPx,
+                                    collapsedBoxId = if (publisherStartsElement) itemCollapsedBoxId else null,
                                 ),
-                                heightPx = fragmentHeight + fragmentPadding,
+                                heightPx = partHeight,
                                 index = index,
                                 charStart = packBase + cursor,
                             )
@@ -965,15 +1226,17 @@ private suspend fun paginateLayout(
                         ),
                     )
                     val vPaddingPx = baseVPaddingPx + boxGeometry.topInsetPx +
-                        boxGeometry.bottomInsetPx
-                    val total = heightPx + vPaddingPx
+                        boxGeometry.bottomInsetPx + markdownChrome.topExtraPx +
+                        markdownChrome.bottomExtraPx
+                    val total = maxOf(heightPx + vPaddingPx, markdownChrome.minHeightPx)
                     if (total > spec.contentHeightPx - usedPx && pageHasParts) closePage()
                     val storedImageHeight = min(
                         heightPx,
                         (spec.contentHeightPx - vPaddingPx).coerceAtLeast(1),
                     )
+                    val partHeight = maxOf(storedImageHeight + vPaddingPx, markdownChrome.minHeightPx)
                     if (anchorsOnly) {
-                        recordPart(heightPx = storedImageHeight + vPaddingPx, index = index)
+                        recordPart(heightPx = partHeight, index = index)
                     } else {
                         addPart(
                             PagePart(
@@ -981,8 +1244,10 @@ private suspend fun paginateLayout(
                                 element = element,
                                 imageHeightPx = storedImageHeight,
                                 publisherBoxes = item.publisherBoxes,
+                                allowsVerticalScroll = partHeight > spec.contentHeightPx,
+                                collapsedBoxId = itemCollapsedBoxId,
                             ),
-                            heightPx = storedImageHeight + vPaddingPx,
+                            heightPx = partHeight,
                             index = index,
                         )
                     }
@@ -990,8 +1255,9 @@ private suspend fun paginateLayout(
 
                 ContentElement.Divider -> {
                     val vPaddingPx = baseVPaddingPx + boxGeometry.topInsetPx +
-                        boxGeometry.bottomInsetPx
-                    val total = ReaderMetrics.dividerHeight.roundToPx() + vPaddingPx
+                        boxGeometry.bottomInsetPx + markdownChrome.topExtraPx +
+                        markdownChrome.bottomExtraPx
+                    val total = maxOf(ReaderMetrics.dividerHeight.roundToPx() + vPaddingPx, markdownChrome.minHeightPx)
                     if (total > spec.contentHeightPx - usedPx && pageHasParts) closePage()
                     if (anchorsOnly) {
                         recordPart(total, index)
@@ -1001,6 +1267,7 @@ private suspend fun paginateLayout(
                                 itemIndex = index,
                                 element = element,
                                 publisherBoxes = item.publisherBoxes,
+                                collapsedBoxId = itemCollapsedBoxId,
                             ),
                             total,
                             index,
@@ -1020,16 +1287,21 @@ private suspend fun paginateLayout(
                         (spec.settings.bookStyles && (box.style.minHeightEm ?: 0f) > 0f) ||
                             box.style.pageBreakBefore || box.style.pageBreakAfter
                     }
-                    if (pageHasParts || hasPublisherSurface || hasIntentionalPublisherGap) {
-                        val total = ReaderMetrics.spacerHeight(element, itemFontSize).roundToPx() +
-                            boxGeometry.topInsetPx + boxGeometry.bottomInsetPx
+                    val hasMarkdownCard = itemCollapsedBoxId != null || markdownChrome.hasChrome
+                    if (pageHasParts || hasPublisherSurface || hasIntentionalPublisherGap || hasMarkdownCard) {
+                        val total = maxOf(
+                            ReaderMetrics.spacerHeight(element, itemFontSize).roundToPx() +
+                                boxGeometry.topInsetPx + boxGeometry.bottomInsetPx +
+                                markdownChrome.topExtraPx + markdownChrome.bottomExtraPx,
+                            markdownChrome.minHeightPx,
+                        )
                         if (total > spec.contentHeightPx - usedPx && pageHasParts) {
                             closePage()
                         }
                         // An ordinary blank line disappears after moving to a
                         // page boundary. A decorated spacer is real publisher
                         // content and must be retried on that fresh page.
-                        if (pageHasParts || hasPublisherSurface || hasIntentionalPublisherGap) {
+                        if (pageHasParts || hasPublisherSurface || hasIntentionalPublisherGap || hasMarkdownCard) {
                             if (anchorsOnly) {
                                 recordPart(total, index)
                             } else {
@@ -1038,6 +1310,8 @@ private suspend fun paginateLayout(
                                         itemIndex = index,
                                         element = element,
                                         publisherBoxes = item.publisherBoxes,
+                                        allowsVerticalScroll = total > spec.contentHeightPx,
+                                        collapsedBoxId = itemCollapsedBoxId,
                                     ),
                                     total,
                                     index,
@@ -1059,8 +1333,12 @@ private suspend fun paginateLayout(
                             box.startsAtElement && box.endsAtElement &&
                                 box.style.breakInsideAvoid
                         }
-                    val wholeTableHeight = layout.rowHeightsPx.sum() + baseVPaddingPx +
-                        boxGeometry.topInsetPx + boxGeometry.bottomInsetPx
+                    val wholeTableHeight = maxOf(
+                        layout.rowHeightsPx.sum() + baseVPaddingPx +
+                            boxGeometry.topInsetPx + boxGeometry.bottomInsetPx +
+                            markdownChrome.topExtraPx + markdownChrome.bottomExtraPx,
+                        markdownChrome.minHeightPx,
+                    )
                     if (shouldMoveAvoidBlockToFreshPage(
                             breakInsideAvoid = avoidsBreak,
                             pageHasOtherContent = pageHasParts,
@@ -1078,7 +1356,7 @@ private suspend fun paginateLayout(
                         val headerPx = if (row > 0 && repeatHeader) layout.rowHeightsPx[0] else 0
                         val publisherStartsElement = row == 0
                         val leadingPadding = baseVPaddingPx +
-                            if (publisherStartsElement) boxGeometry.topInsetPx else 0
+                            if (publisherStartsElement) boxGeometry.topInsetPx + markdownChrome.topExtraPx else 0
                         val remaining =
                             spec.contentHeightPx - usedPx - leadingPadding - headerPx
                         var end = TableGrid.rowsThatFit(
@@ -1105,7 +1383,7 @@ private suspend fun paginateLayout(
                             proposedEndExclusive = end,
                             rowHeightsPx = layout.rowHeightsPx,
                             noBreakAfterRow = layout.grid.noBreakAfterRow,
-                            bottomInsetPx = boxGeometry.bottomInsetPx,
+                            bottomInsetPx = boxGeometry.bottomInsetPx + markdownChrome.bottomExtraPx,
                             remainingHeightPx = remaining,
                             freshRemainingHeightPx = spec.contentHeightPx -
                                 leadingPadding - headerPx,
@@ -1121,8 +1399,11 @@ private suspend fun paginateLayout(
                         end = completionFit.endExclusive
                         val publisherEndsElement = end >= element.rows.size
                         var partHeight = headerPx + leadingPadding +
-                            if (publisherEndsElement) boxGeometry.bottomInsetPx else 0
+                            if (publisherEndsElement) boxGeometry.bottomInsetPx + markdownChrome.bottomExtraPx else 0
                         for (r in row until end) partHeight += layout.rowHeightsPx[r]
+                        if (publisherStartsElement) {
+                            partHeight = maxOf(partHeight, markdownChrome.minHeightPx)
+                        }
                         if (anchorsOnly) {
                             recordPart(heightPx = partHeight, index = index, charStart = row)
                         } else {
@@ -1140,6 +1421,7 @@ private suspend fun paginateLayout(
                                     publisherStartsElement = publisherStartsElement,
                                     publisherEndsElement = publisherEndsElement,
                                     allowsVerticalScroll = partHeight > spec.contentHeightPx,
+                                    collapsedBoxId = if (publisherStartsElement) itemCollapsedBoxId else null,
                                 ),
                                 heightPx = partHeight,
                                 index = index,
