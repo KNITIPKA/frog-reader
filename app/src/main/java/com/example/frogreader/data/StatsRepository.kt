@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
+import com.example.frogreader.data.model.GoalHistory
 import java.time.LocalDate
 
 /** Per-day reading time, keyed by ISO date ("2026-07-09"). */
@@ -40,7 +41,8 @@ class StatsRepository(
     filesRootOverride: File? = null,
     private val asyncInitialLoad: Boolean = false,
 ) {
-    private val filesRoot: File = filesRootOverride ?: context?.filesDir ?: File("build/tmp/test_files")
+    private val filesRoot: File = filesRootOverride
+        ?: requireNotNull(context) { "StatsRepository needs a Context or a files root" }.filesDir
     private val mutex = Mutex()
     private val loadLock = Any()
     private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -224,14 +226,14 @@ class StatsRepository(
 
 /**
  * Consecutive days (ending today, or yesterday if today isn't counted yet)
- * with at least [thresholdMinutes] minutes of reading.
+ * that met the target in effect on each day.
  */
-fun ReadingStats.streakDays(thresholdMinutes: Int, today: LocalDate = LocalDate.now()): Int {
-    val thresholdSeconds = thresholdMinutes.coerceAtLeast(1) * 60L
+fun ReadingStats.streakDays(history: GoalHistory, today: LocalDate): Int {
+    fun reached(day: LocalDate) = secondsOn(day) >= history.minutesOn(day) * 60L
     var streak = 0
     var day = today
-    if (secondsOn(day) < thresholdSeconds) day = day.minusDays(1)
-    while (secondsOn(day) >= thresholdSeconds) {
+    if (!reached(day)) day = day.minusDays(1)
+    while (reached(day)) {
         streak++
         day = day.minusDays(1)
     }

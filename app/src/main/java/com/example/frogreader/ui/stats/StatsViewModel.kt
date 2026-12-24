@@ -11,30 +11,32 @@ import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StatsRepository
-import com.example.frogreader.data.model.Book
+import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class StatsViewModel(
     statsRepository: StatsRepository,
-    private val settingsRepository: SettingsRepository,
+    settingsRepository: SettingsRepository,
     bookRepository: BookRepository,
 ) : ViewModel() {
 
     val stats: StateFlow<ReadingStats> = statsRepository.stats
 
-    val appSettings: StateFlow<AppSettings> = settingsRepository.appSettings
-        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    /** Null until read: standing in with the default goal would draw every ring wrong for a moment. */
+    val appSettings: StateFlow<AppSettings?> = settingsRepository.appSettings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, settingsRepository.latestAppSettings)
 
-    val books: StateFlow<List<Book>> = bookRepository.books
-
-    fun setDailyGoal(minutes: Int) {
-        viewModelScope.launch {
-            settingsRepository.updateApp { it.copy(dailyGoalMinutes = minutes) }
+    val readingLog = bookRepository.readingLog
+    val today = flow {
+        while (true) {
+            emit(LocalDate.now())
+            delay(30_000)
         }
-    }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalDate.now())
 
     companion object {
         val Factory = viewModelFactory {
