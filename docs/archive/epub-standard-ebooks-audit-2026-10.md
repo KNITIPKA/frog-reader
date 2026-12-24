@@ -68,7 +68,7 @@ repository's ignored `.testbooks` directory or in your Downloads directory. A
 custom corpus directory can be set with `FROGREADER_TEST_BOOK_DIR`; the forked
 test JVM also recognizes the `frogreader.testBookDir` system property. Full EPUB
 packages are not included in the source. Debug excerpt, artwork and font
-provenance is recorded in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md).
+provenance is recorded in [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md).
 
 Native inline regressions cover all 125 original MathML roots, all 36 original ruby pairs, source-text preservation, atomic fragment boundaries, table intrinsic widths, metadata cache round trips, and shared measurement/rendering geometry.
 

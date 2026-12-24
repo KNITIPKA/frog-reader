@@ -213,7 +213,7 @@ class StorageRepositoryTest {
         val outsideHuge = File(outsideDir, "huge.bin").apply { writeBytes(ByteArray(500_000) { 9 }) }
         Files.createSymbolicLink(File(cacheDir, "images/escape-link").toPath(), outsideHuge.toPath())
 
-        val bookRepo = BookRepository(context)
+        val bookRepo = BookRepository(context).apply { coverOptimizerForTests = { it.copyOf(it.size / 4) } }
         val storageRepo = StorageRepository(context, bookRepo)
         val snapshot = storageRepo.measure()
 
@@ -417,7 +417,7 @@ class StorageRepositoryTest {
             progressEvents += done to total
         }
 
-        assertEquals(listOf(1 to 3, 2 to 3, 3 to 3), progressEvents)
+        assertEquals("The damaged book is not part of the work", listOf(1 to 2, 2 to 2), progressEvents)
         assertEquals(1, result.fb2Compressed)
         assertEquals(1, result.coversOptimized)
         assertTrue("Optimization must report positive freed bytes", result.freedBytes > 0L)
@@ -449,6 +449,7 @@ class StorageRepositoryTest {
         // Corrupt FB2 was skipped cleanly without losing its file or DB record.
         assertTrue(corruptFile.exists())
         assertEquals("corrupt-book.fb2", bookRepo.bookById("corrupt-book")?.fileName)
+        assertEquals("Nothing is left to offer", 0, result.snapshot.optimization.totalItems)
 
         // All user data survived byte-identically across database reopen.
         val reopened = BookRepository(context)
@@ -557,5 +558,46 @@ class StorageRepositoryTest {
         assertEquals(0, afterRelease.coversOptimized)
         assertFalse(pinnedFile.exists())
         assertTrue(bookRepo.bookById("pinned-fb2")?.fileName?.endsWith(".fb2.zip") == true)
+    }
+
+    @Test
+    fun `only covers that become smaller are offered and each is tried once`() = runTest {
+        val coversDir = File(filesDir, "covers").apply { mkdirs() }
+        val compact = File(coversDir, "compact.img").apply { writeBytes(jpegLikeBytes(200_000)) }
+        val heavy = File(coversDir, "heavy.img").apply { writeBytes(jpegLikeBytes(300_000)) }
+        StoreFixture.seed(filesDir, listOf(compact, heavy).mapIndexed { index, cover ->
+            Book(id = "b$index", title = "Book $index", format = BookFormat.EPUB, fileName = "b$index.epub",
+                coverFileName = cover.name, addedAtMillis = index.toLong())
+        })
+        var tried = 0
+        val bookRepo = BookRepository(context).apply {
+            // The first cover loses 5 percent, which is not worth another lossy pass.
+            coverOptimizerForTests = { tried++; if (it.size == 200_000) it.copyOf(190_000) else it.copyOf(40_000) }
+        }
+
+        val offered = StorageRepository(context, bookRepo).measure().optimization
+        assertEquals(1, offered.oversizedCoverCount)
+        assertEquals(300_000L, offered.oversizedCoverBytes)
+        assertEquals(2, tried)
+
+        val afterRestart = StorageRepository(context, bookRepo)
+        assertEquals(offered, afterRestart.measure().optimization)
+        assertEquals("The answer is remembered", 2, tried)
+
+        val result = afterRestart.optimizeExistingLibrary()
+        assertEquals(1, result.coversOptimized)
+        assertEquals(260_000L, result.freedBytes)
+        assertEquals(0, result.snapshot.optimization.totalItems)
+        assertEquals(200_000L, compact.length())
+        assertEquals(40_000L, heavy.length())
+    }
+
+    @Test
+    fun `a damaged fb2 is not offered`() = runTest {
+        val file = File(filesDir, "books").apply { mkdirs() }.resolve("broken.fb2").apply { writeText("<<< not valid xml >>>") }
+        StoreFixture.seed(filesDir, listOf(Book(id = "broken", title = "Broken", format = BookFormat.FB2,
+            fileName = file.name, addedAtMillis = 1L)))
+
+        assertEquals(0, StorageRepository(context, BookRepository(context)).measure().optimization.totalItems)
     }
 }

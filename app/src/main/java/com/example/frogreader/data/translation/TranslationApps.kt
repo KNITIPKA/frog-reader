@@ -40,7 +40,68 @@ data class ExternalTextApp(
     val component: String,
     val mimeType: String? = null,
     val alternateContracts: List<TextIntentRoute> = emptyList(),
+    val isSecondary: Boolean = false,
+    val alternateTargets: List<ExternalTextApp> = emptyList(),
 )
+
+internal val ExternalTextApp.supportsDedicatedTranslate: Boolean
+    get() = mechanism == TextIntentMechanism.TRANSLATE ||
+        alternateContracts.any { it.mechanism == TextIntentMechanism.TRANSLATE }
+
+private val EXCLUDED_PACKAGE_PREFIXES = listOf(
+    "com.android.cts.",
+)
+
+/** System utilities that register PROCESS_TEXT for non-translation tasks (Read aloud, Call, Maps). */
+private val TRANSLATE_EXCLUDED_PACKAGES = setOf(
+    "com.google.android.marvin.talkback",
+    "com.samsung.accessibility",
+    "com.google.android.dialer",
+    "com.android.dialer",
+    "com.samsung.android.dialer",
+    "com.google.android.contacts",
+    "com.android.contacts",
+    "com.google.android.apps.messaging",
+    "com.google.android.apps.maps",
+    "com.google.android.calculator",
+    "com.android.calculator2",
+)
+
+/** Reference/encyclopedia apps that register PROCESS_TEXT for search; kept reachable under "Other apps". */
+private val TRANSLATE_SECONDARY_PACKAGES = setOf(
+    "org.wikipedia",
+    "org.wikipedia.beta",
+    "org.wikipedia.alpha",
+)
+
+internal fun componentPackageName(component: String): String? =
+    component.substringBefore('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+
+internal fun isExcludedExternalTextPackage(
+    packageName: String,
+    ownPackageName: String,
+    hasInstrumentation: Boolean,
+    allowedPackages: Set<String> = emptySet(),
+): Boolean {
+    if (packageName in allowedPackages) return false
+    if (packageName == ownPackageName) return true
+    if (packageName == "$ownPackageName.test") return true
+    if (packageName.startsWith("knitipka.frogreader.") && packageName.endsWith(".test")) return true
+    if (EXCLUDED_PACKAGE_PREFIXES.any { packageName.startsWith(it) }) return true
+    if (hasInstrumentation) return true
+    return false
+}
+
+@Suppress("DEPRECATION") // Int flags work on the entire supported API 28+ range.
+private fun packageHasInstrumentation(
+    manager: PackageManager,
+    packageName: String,
+    cache: MutableMap<String, Boolean>,
+): Boolean = cache.getOrPut(packageName) {
+    runCatching {
+        !manager.getPackageInfo(packageName, PackageManager.GET_INSTRUMENTATION).instrumentation.isNullOrEmpty()
+    }.getOrDefault(false)
+}
 
 /** Keep the existing translator's flattened PROCESS_TEXT component IDs byte-for-byte. */
 internal fun externalTextAppId(mechanism: TextIntentMechanism, component: String): String =
@@ -67,8 +128,14 @@ internal fun externalTextProbe(mechanism: TextIntentMechanism): Intent = when (m
 internal fun kiwixSearchProbe(): Intent = Intent(Intent.ACTION_VIEW, "kiwix://search".toUri())
     .addCategory(Intent.CATEGORY_BROWSABLE)
 
-@Suppress("DEPRECATION") // Int flags work on the entire supported API 26+ range.
-private fun resolveExternalTextApps(context: Context, probe: Intent, mechanism: TextIntentMechanism): List<ExternalTextApp> {
+@Suppress("DEPRECATION") // Int flags work on the entire supported API 28+ range.
+private fun resolveExternalTextApps(
+    context: Context,
+    probe: Intent,
+    mechanism: TextIntentMechanism,
+    includePackages: Set<String> = emptySet(),
+    instrumentationCache: MutableMap<String, Boolean> = mutableMapOf(),
+): List<ExternalTextApp> {
     val manager = context.packageManager
     val resolvedApps = try {
         manager.queryIntentActivities(probe, 0)
@@ -79,8 +146,14 @@ private fun resolveExternalTextApps(context: Context, probe: Intent, mechanism: 
     return resolvedApps.mapNotNull { resolved ->
         val activity = resolved.activityInfo ?: return@mapNotNull null
         val application = activity.applicationInfo ?: return@mapNotNull null
-        if (!activity.exported || !activity.enabled || !application.enabled ||
-            activity.packageName == context.packageName
+        if (!activity.exported || !activity.enabled || !application.enabled) return@mapNotNull null
+        val hasInstrumentation = packageHasInstrumentation(manager, activity.packageName, instrumentationCache)
+        if (isExcludedExternalTextPackage(
+                packageName = activity.packageName,
+                ownPackageName = context.packageName,
+                hasInstrumentation = hasInstrumentation,
+                allowedPackages = includePackages,
+            )
         ) return@mapNotNull null
         if (!activity.permission.isNullOrEmpty() &&
             context.checkSelfPermission(activity.permission) != PackageManager.PERMISSION_GRANTED
@@ -99,51 +172,152 @@ private fun resolveExternalTextApps(context: Context, probe: Intent, mechanism: 
     }
 }
 
+private fun queryNonTranslatorRolePackages(
+    context: Context,
+    includePackages: Set<String>,
+    instrumentationCache: MutableMap<String, Boolean>,
+): Set<String> {
+    val probes = listOf(
+        externalTextProbe(TextIntentMechanism.DEFINE),
+        externalTextProbe(TextIntentMechanism.DEFINE).setType("text/plain"),
+        externalTextProbe(TextIntentMechanism.AARD2),
+        externalTextProbe(TextIntentMechanism.COLOR_DICT),
+        externalTextProbe(TextIntentMechanism.QUICK_DIC),
+        externalTextProbe(TextIntentMechanism.FORA),
+        externalTextProbe(TextIntentMechanism.WEB_SEARCH),
+        kiwixSearchProbe(),
+    )
+    return probes.flatMapTo(mutableSetOf()) { probe ->
+        resolveExternalTextApps(
+            context = context,
+            probe = probe,
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            includePackages = includePackages,
+            instrumentationCache = instrumentationCache,
+        ).mapNotNull { componentPackageName(it.component) }
+    }
+}
+
+internal fun classifyTranslatorApps(
+    apps: List<ExternalTextApp>,
+    nonTranslatorRolePackages: Set<String>,
+    allowedPackages: Set<String> = emptySet(),
+): List<ExternalTextApp> {
+    val dedicatedTranslatePackages = apps
+        .filter { it.supportsDedicatedTranslate }
+        .mapNotNullTo(mutableSetOf()) { componentPackageName(it.component) }
+    return apps.mapNotNull { app ->
+        val packageName = componentPackageName(app.component)
+        if (packageName != null && packageName !in allowedPackages && packageName in TRANSLATE_EXCLUDED_PACKAGES) {
+            return@mapNotNull null
+        }
+        val secondary = packageName != null &&
+            !app.supportsDedicatedTranslate &&
+            packageName !in dedicatedTranslatePackages &&
+            (packageName in nonTranslatorRolePackages || packageName in TRANSLATE_SECONDARY_PACKAGES)
+        if (secondary == app.isSecondary) app else app.copy(isSecondary = secondary)
+    }
+}
+
 /** Always queried again before dispatch, so an uninstall/update cannot route to a stale choice. */
-fun queryExternalTextApps(context: Context, action: ExternalTextAction): List<ExternalTextApp> {
+fun queryExternalTextApps(context: Context, action: ExternalTextAction): List<ExternalTextApp> =
+    queryExternalTextApps(context, action, includePackages = emptySet())
+
+internal fun queryExternalTextApps(
+    context: Context,
+    action: ExternalTextAction,
+    includePackages: Set<String>,
+): List<ExternalTextApp> {
+    val instrumentationCache = mutableMapOf<String, Boolean>()
     val mechanisms = when (action) {
         ExternalTextAction.TRANSLATE -> listOf(TextIntentMechanism.PROCESS_TEXT, TextIntentMechanism.TRANSLATE)
         ExternalTextAction.DEFINE -> listOf(TextIntentMechanism.DEFINE, TextIntentMechanism.AARD2,
             TextIntentMechanism.COLOR_DICT, TextIntentMechanism.QUICK_DIC, TextIntentMechanism.FORA)
-        ExternalTextAction.SEARCH -> listOf(TextIntentMechanism.WEB_SEARCH, TextIntentMechanism.SEARCH)
+        // ACTION_SEARCH is Android's internal in-app SearchView plumbing (Contacts, Messages,
+        // Keep, music players, CTS shims). Restrict search discovery to WEB_SEARCH + Kiwix.
+        ExternalTextAction.SEARCH -> listOf(TextIntentMechanism.WEB_SEARCH)
     }
     val apps = mechanisms.flatMap { mechanism ->
         val probe = externalTextProbe(mechanism)
-        val untyped = resolveExternalTextApps(context, probe, mechanism)
+        val untyped = resolveExternalTextApps(context, probe, mechanism, includePackages, instrumentationCache)
         // Both variants occur in dictionary/translation filters. Launch using the variant which
         // actually resolved instead of assuming every standard action declares a MIME type.
         if (mechanism == TextIntentMechanism.DEFINE || mechanism == TextIntentMechanism.TRANSLATE) {
-            untyped + resolveExternalTextApps(context, externalTextProbe(mechanism).setType("text/plain"), mechanism)
+            untyped + resolveExternalTextApps(
+                context,
+                externalTextProbe(mechanism).setType("text/plain"),
+                mechanism,
+                includePackages,
+                instrumentationCache,
+            )
         } else untyped
     }
     val kiwixApps = if (action == ExternalTextAction.TRANSLATE) emptyList() else {
-        val signatureComponents = resolveExternalTextApps(context, kiwixSearchProbe(), TextIntentMechanism.PROCESS_TEXT)
-            .mapTo(mutableSetOf()) { it.component }
-        resolveExternalTextApps(context, externalTextProbe(TextIntentMechanism.PROCESS_TEXT), TextIntentMechanism.PROCESS_TEXT)
-            .filter { it.component in signatureComponents }
+        val signatureComponents = resolveExternalTextApps(
+            context,
+            kiwixSearchProbe(),
+            TextIntentMechanism.PROCESS_TEXT,
+            includePackages,
+            instrumentationCache,
+        ).mapTo(mutableSetOf()) { it.component }
+        resolveExternalTextApps(
+            context,
+            externalTextProbe(TextIntentMechanism.PROCESS_TEXT),
+            TextIntentMechanism.PROCESS_TEXT,
+            includePackages,
+            instrumentationCache,
+        ).filter { it.component in signatureComponents }
     }
-    return groupExternalTextApps(apps + kiwixApps)
-        .sortedWith(compareBy({ it.label.lowercase(Locale.ROOT) }, { it.actionLabel.lowercase(Locale.ROOT) }, { it.id }))
+    val grouped = groupExternalTextApps(apps + kiwixApps)
+    val classified = if (action == ExternalTextAction.TRANSLATE) {
+        val nonTranslatorPackages = queryNonTranslatorRolePackages(context, includePackages, instrumentationCache)
+        classifyTranslatorApps(grouped, nonTranslatorPackages, allowedPackages = includePackages)
+    } else grouped
+    return classified.sortedWith(
+        compareBy<ExternalTextApp>(
+            { it.isSecondary },
+            { action == ExternalTextAction.TRANSLATE && !it.supportsDedicatedTranslate },
+            { it.label.lowercase(Locale.ROOT) },
+            { it.actionLabel.lowercase(Locale.ROOT) },
+            { it.id },
+        ),
+    )
 }
 
-/** Keep one activity row while retaining every advertised contract for saved preferences. */
-internal fun groupExternalTextApps(apps: List<ExternalTextApp>): List<ExternalTextApp> =
-    apps.groupBy { it.component }.values.map { entries ->
+/** Keep one activity row per distinct visible entry while retaining every contract and sibling target for saved preferences. */
+internal fun groupExternalTextApps(apps: List<ExternalTextApp>): List<ExternalTextApp> {
+    val byComponent = apps.groupBy { it.component }.values.map { entries ->
         val primary = entries.first()
         val contracts = entries.flatMap {
             listOf(TextIntentRoute(it.mechanism, it.mimeType)) + it.alternateContracts
         }.distinct()
-        primary.copy(alternateContracts = contracts.drop(1))
+        val siblings = entries.flatMap { it.alternateTargets }.distinctBy { it.component }
+        primary.copy(
+            alternateContracts = contracts.drop(1),
+            alternateTargets = siblings,
+        )
     }
+    return byComponent.groupBy { app ->
+        val pkg = componentPackageName(app.component) ?: app.component
+        Triple(pkg, app.label.trim().lowercase(Locale.ROOT), app.actionLabel.trim().lowercase(Locale.ROOT))
+    }.values.map { duplicates ->
+        val flattened = duplicates.flatMap { entry ->
+            listOf(entry.copy(alternateTargets = emptyList())) + entry.alternateTargets
+        }.distinctBy { it.component }
+        val primary = flattened.firstOrNull { it.supportsDedicatedTranslate } ?: flattened.first()
+        primary.copy(
+            isSecondary = flattened.all { it.isSecondary },
+            alternateTargets = flattened.filter { it.component != primary.component },
+        )
+    }
+}
 
-/** An activity gaining a higher-priority contract must not invalidate its existing saved route. */
-fun resolveExternalTextApp(apps: List<ExternalTextApp>, preferred: String?): ExternalTextApp? {
-    if (preferred == null || preferred == EXTERNAL_TEXT_ASK_EVERY_TIME) return null
-    apps.firstOrNull { it.id == preferred }?.let { return it }
-    apps.forEach { app ->
-        val route = app.alternateContracts.firstOrNull {
-            externalTextAppId(it.mechanism, app.component) == preferred
-        } ?: return@forEach
+private fun resolveSingleExternalTextApp(app: ExternalTextApp, preferred: String): ExternalTextApp? {
+    if (app.id == preferred) return app
+    val route = app.alternateContracts.firstOrNull {
+        externalTextAppId(it.mechanism, app.component) == preferred
+    }
+    if (route != null) {
         return app.copy(
             id = preferred,
             mechanism = route.mechanism,
@@ -151,6 +325,19 @@ fun resolveExternalTextApp(apps: List<ExternalTextApp>, preferred: String?): Ext
             alternateContracts = (listOf(TextIntentRoute(app.mechanism, app.mimeType)) + app.alternateContracts)
                 .distinct().filter { it != route },
         )
+    }
+    return null
+}
+
+/** An activity gaining a higher-priority contract must not invalidate its existing saved route. */
+fun resolveExternalTextApp(apps: List<ExternalTextApp>, preferred: String?): ExternalTextApp? {
+    if (preferred == null || preferred == EXTERNAL_TEXT_ASK_EVERY_TIME) return null
+    apps.firstOrNull { it.id == preferred }?.let { return it }
+    apps.forEach { app ->
+        resolveSingleExternalTextApp(app, preferred)?.let { return it }
+        app.alternateTargets.forEach { sibling ->
+            resolveSingleExternalTextApp(sibling, preferred)?.let { return it }
+        }
     }
     return null
 }

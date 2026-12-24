@@ -19,6 +19,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ConcurrentHashMap
 
 data class StorageBreakdown(
     val booksBytes: Long = 0L,
@@ -178,7 +179,8 @@ open class StorageRepository(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
-                    // Per-item failure skips cleanly without corrupting other books.
+                    // The book itself is untouched. Offering it again would fail the same way.
+                    unpackable += bookId
                 }
                 done++
                 onProgress(done, total)
@@ -187,7 +189,11 @@ open class StorageRepository(
             for (coverName in candidates.oversizedCoverFileNames) {
                 currentCoroutineContext().ensureActive()
                 try {
+                    val cover = File(coversDir, coverName)
+                    val key = coverKey(coverName, cover.length())
                     val saved = bookRepository.optimizeCoverFile(coverName)
+                    // Not reached by the time-limited check: find out now, so it is not offered again for nothing.
+                    if (saved == null) shrinkable.computeIfAbsent(key) { bookRepository.canShrinkCover(cover) }
                     if (saved != null) {
                         coversOptimized++
                         freedBytes = freedBytes.plusCapped(saved)
@@ -201,6 +207,7 @@ open class StorageRepository(
                 onProgress(done, total)
             }
 
+            saveShrinkable()
             StorageOptimizationResult(
                 fb2Compressed = fb2Compressed,
                 coversOptimized = coversOptimized,
@@ -259,12 +266,13 @@ open class StorageRepository(
         }
 
         for (book in books) {
-            if (book.format != BookFormat.FB2) continue
+            if (book.format != BookFormat.FB2 || book.id in unpackable) continue
             val name = book.fileName?.takeIf(::isSafeFileName) ?: continue
             val file = File(booksDir, name)
             val size = regularFileSizeNoFollow(file) ?: continue
             if (size <= 0L) continue
-            if (!BookParsers.isZippedFb2(file)) {
+            // A damaged file cannot be packed, so it is not offered.
+            if (!BookParsers.isZippedFb2(file) && BookParsers.looksLikePlainFb2(file)) {
                 plainFb2BookIds += book.id
                 plainFb2Bytes = plainFb2Bytes.plusCapped(size)
             }
@@ -272,6 +280,7 @@ open class StorageRepository(
 
         val oversizedCoverNames = ArrayList<String>()
         var oversizedCoverBytes = 0L
+        var checked = false
         val referencedCovers = try {
             bookRepository.referencedCoverFileNames()
         } catch (cancelled: CancellationException) {
@@ -280,7 +289,9 @@ open class StorageRepository(
             emptySet()
         }
 
+        val checksUntil = System.nanoTime() + COVER_CHECK_NANOS
         for (coverName in referencedCovers.sorted()) {
+            currentCoroutineContext().ensureActive()
             if (!isSafeFileName(coverName)) continue
             val file = File(coversDir, coverName)
             val size = regularFileSizeNoFollow(file) ?: continue
@@ -292,9 +303,19 @@ open class StorageRepository(
                 BookCoverOptimizer.looksLikeSvg(prefix) ||
                 BookCoverOptimizer.isAlreadyBoundedWebp(prefix)
             ) continue
+            // Size alone does not tell: many covers are as small as they can be. Offering those would
+            // make a button that does nothing, so each one is tried once and the answer is remembered.
+            val key = coverKey(coverName, size)
+            if (!shrinkable.containsKey(key) && System.nanoTime() < checksUntil) {
+                shrinkable[key] = runCatching { bookRepository.canShrinkCover(file) }.getOrDefault(false)
+                checked = true
+            }
+            if (shrinkable[key] == false) continue
             oversizedCoverNames += coverName
             oversizedCoverBytes = oversizedCoverBytes.plusCapped(size)
         }
+
+        if (checked) saveShrinkable()
 
         return OptimizationCandidates(
             plainFb2BookIds = plainFb2BookIds,
@@ -302,6 +323,30 @@ open class StorageRepository(
             oversizedCoverFileNames = oversizedCoverNames,
             oversizedCoverBytes = oversizedCoverBytes,
         )
+    }
+
+    /** Books that failed to be packed. Only until the next start: the reason may have been a full disk. */
+    private val unpackable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun coverKey(name: String, size: Long) = "$size $name"
+
+    /** Cover by size and name: can it become smaller. Kept in the cache, because it can always be found out again. */
+    private val shrinkable: ConcurrentHashMap<String, Boolean> by lazy {
+        val known = ConcurrentHashMap<String, Boolean>()
+        runCatching {
+            File(auxiliaryCacheRoot, COVER_CHECKS_FILE).takeIf { it.isFile }?.forEachLine {
+                if (it.length > 2) known[it.drop(2)] = it.startsWith("+")
+            }
+        }
+        known
+    }
+
+    private fun saveShrinkable() {
+        runCatching {
+            auxiliaryCacheRoot.mkdirs()
+            File(auxiliaryCacheRoot, COVER_CHECKS_FILE)
+                .writeText(shrinkable.entries.joinToString("\n") { (key, can) -> (if (can) "+ " else "- ") + key })
+        }
     }
 
     private fun measureDatabaseBytes(): Long {
@@ -428,6 +473,9 @@ open class StorageRepository(
         else this + other
 
     companion object {
+        private const val COVER_CHECKS_FILE = "cover-checks"
+        /** A big old library is not tried in one go: what was not reached yet is offered by size. */
+        private const val COVER_CHECK_NANOS = 1_500_000_000L
         private val DATABASE_FILES = listOf(
             DatabaseManager.DATABASE_FILE_NAME,
             "${DatabaseManager.DATABASE_FILE_NAME}-wal",

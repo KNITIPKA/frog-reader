@@ -34,6 +34,8 @@ internal class IndexedBookSession private constructor(
     val startedFromEpubSource: Boolean = native is EpubSourceContentSession
     @Volatile var contentKey: String = native.contentKey
         private set
+    @Volatile var chapterDecodedBytes: LongArray? = native.chapterDecodedBytes
+        private set
     private val lock = Any()
     private var closed = false
 
@@ -138,6 +140,7 @@ internal class IndexedBookSession private constructor(
                 native.close()
                 native = replacement
                 contentKey = replacement.contentKey
+                chapterDecodedBytes = replacement.chapterDecodedBytes
                 accepted = true
                 true
             }

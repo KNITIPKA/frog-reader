@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
@@ -23,7 +24,7 @@ import java.io.File
 
 class BookRepositoryTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
 
     private fun createSampleBook(id: String = "book-1", title: String = "Test Title"): Book {
         return Book(
@@ -52,7 +53,7 @@ class BookRepositoryTest {
         val initialBook = createSampleBook("book-1", "Initial Book")
         StoreFixture.seed(testDir, listOf(initialBook))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(1, repository.books.value.size)
 
         repository.markStarted("book-1")
@@ -66,7 +67,7 @@ class BookRepositoryTest {
         assertEquals(afterStart?.startedAtMillis, afterFinish?.startedAtMillis)
         assertNotNull(afterFinish?.finishedAtMillis)
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(afterFinish?.finishedAtMillis, reopened.bookById("book-1")?.finishedAtMillis)
     }
 
@@ -75,7 +76,7 @@ class BookRepositoryTest {
         val book = createSampleBook("book-1", "Initial Book")
         StoreFixture.seed(testDir, listOf(book))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("book-1", Quote("q1", "a line worth keeping", 0, 1_000L))
 
         val docIdBefore = StoreFixture.bookEntityOnDisk(testDir, "book-1")?.docId
@@ -96,7 +97,7 @@ class BookRepositoryTest {
         val damaged = ">>> CORRUPTED SQLITE DATABASE <<<"
         StoreFixture.corruptDatabase(testDir, damaged)
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         try {
             reopened.addQuote("book-1", Quote("q2", "another", 0, 2_000L))
             fail("Expected a write to be refused while database is unreadable")
@@ -121,7 +122,7 @@ class BookRepositoryTest {
         assertEquals("retained user artifact", userArtifact.readText())
 
         DatabaseManager.closeAndDeleteForFilesRoot(testDir)
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertTrue(repository.books.value.isEmpty())
         assertEquals("retained file, not a supported store", jsonArtifact.readText())
         assertEquals("retained user artifact", userArtifact.readText())
@@ -132,7 +133,7 @@ class BookRepositoryTest {
         val corruptedContent = ">>> CORRUPTED DATA NOT SQLITE <<<"
         StoreFixture.corruptDatabase(testDir, corruptedContent)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         try {
             repository.readIndex()
@@ -204,7 +205,7 @@ class BookRepositoryTest {
         val oldCamera = File(cacheRoot, "reading-log-camera/cover-old.jpg").apply { parentFile!!.mkdirs(); writeText("old"); setLastModified(oldCameraMillis) }
         val freshCamera = File(cacheRoot, "reading-log-camera/cover-fresh.jpg").apply { parentFile!!.mkdirs(); writeText("fresh") }
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val undoBookFile = File(testDir, "books/reading-list-undo.epub").apply { writeText("undo"); setLastModified(oldMillis) }
         val undoCoverFile = File(testDir, "covers/reading-list-undo.img").apply { writeText("undo"); setLastModified(oldMillis) }
         val queuedId = repository.saveReadingQueueEntry(
@@ -298,7 +299,7 @@ class BookRepositoryTest {
         val initialBook = createSampleBook("concurrent-book", "Concurrent Book")
         StoreFixture.seed(testDir, listOf(initialBook))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val iterations = 30
 
         withContext(Dispatchers.IO) {

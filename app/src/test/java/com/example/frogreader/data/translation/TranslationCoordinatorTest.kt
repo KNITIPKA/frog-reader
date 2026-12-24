@@ -343,4 +343,149 @@ class TranslationCoordinatorTest {
         assertFalse(rejectsBeforeQuery.choose(tooLong, first.id, rememberChoice = false))
         assertTrue(canSendExternalText("a".repeat(MAX_EXTERNAL_TEXT_LENGTH)))
     }
+
+    @Test fun `excluded package filter blocks own test APKs CTS shims and instrumentation packages`() {
+        assertTrue(isExcludedExternalTextPackage("knitipka.frogreader", "knitipka.frogreader", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("knitipka.frogreader.test", "knitipka.frogreader", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("knitipka.frogreader.debug.test", "knitipka.frogreader", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("knitipka.frogreader.debug.test", "knitipka.frogreader.debug", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("com.android.cts.ctsshim", "knitipka.frogreader", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("com.android.cts.priv.ctsshim", "knitipka.frogreader", hasInstrumentation = false))
+        assertTrue(isExcludedExternalTextPackage("com.example.other.test", "knitipka.frogreader", hasInstrumentation = true))
+
+        assertFalse(isExcludedExternalTextPackage("com.google.android.apps.translate", "knitipka.frogreader", hasInstrumentation = false))
+        assertFalse(isExcludedExternalTextPackage("org.mozilla.firefox", "knitipka.frogreader", hasInstrumentation = false))
+        assertFalse(
+            isExcludedExternalTextPackage(
+                packageName = "knitipka.frogreader.debug.test",
+                ownPackageName = "knitipka.frogreader.debug",
+                hasInstrumentation = true,
+                allowedPackages = setOf("knitipka.frogreader.debug.test"),
+            ),
+        )
+    }
+
+    @Test fun `grouping collapses indistinguishable duplicate activities in one package while preserving saved sibling IDs`() {
+        val main = ExternalTextApp(
+            id = "WEB_SEARCH:com.example.browser/com.example.browser.MainSearch",
+            label = "Example Browser",
+            actionLabel = "Example Browser",
+            mechanism = TextIntentMechanism.WEB_SEARCH,
+            component = "com.example.browser/com.example.browser.MainSearch",
+        )
+        val alias = ExternalTextApp(
+            id = "WEB_SEARCH:com.example.browser/com.example.browser.LegacyAlias",
+            label = "Example Browser",
+            actionLabel = "Example Browser",
+            mechanism = TextIntentMechanism.WEB_SEARCH,
+            component = "com.example.browser/com.example.browser.LegacyAlias",
+            alternateContracts = listOf(TextIntentRoute(TextIntentMechanism.SEARCH)),
+        )
+        val distinctAction = ExternalTextApp(
+            id = "WEB_SEARCH:com.example.browser/com.example.browser.PrivateSearch",
+            label = "Example Browser",
+            actionLabel = "Private Search",
+            mechanism = TextIntentMechanism.WEB_SEARCH,
+            component = "com.example.browser/com.example.browser.PrivateSearch",
+        )
+
+        val grouped = groupExternalTextApps(listOf(main, alias, distinctAction))
+        assertEquals(2, grouped.size)
+        assertEquals(grouped, groupExternalTextApps(grouped))
+
+        val collapsed = grouped.single { it.actionLabel == "Example Browser" }
+        assertEquals(main.id, collapsed.id)
+        assertEquals(listOf(alias), collapsed.alternateTargets)
+
+        val resolvedAlias = resolveExternalTextApp(grouped, alias.id)
+        assertEquals(alias.id, resolvedAlias?.id)
+        assertEquals(alias.component, resolvedAlias?.component)
+
+        val resolvedAliasAlternate = resolveExternalTextApp(grouped, "SEARCH:${alias.component}")
+        assertEquals("SEARCH:${alias.component}", resolvedAliasAlternate?.id)
+        assertEquals(TextIntentMechanism.SEARCH, resolvedAliasAlternate?.mechanism)
+        assertEquals(alias.component, resolvedAliasAlternate?.component)
+    }
+
+    @Test fun `grouping prefers dedicated translate sibling over generic process text with identical label`() {
+        val processText = ExternalTextApp(
+            id = "com.example.search/.ProcessTextGateway",
+            label = "Search App",
+            actionLabel = "Search App",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.example.search/.ProcessTextGateway",
+        )
+        val dedicatedTranslate = ExternalTextApp(
+            id = "TRANSLATE:com.example.search/.TranslateEntrypoint",
+            label = "Search App",
+            actionLabel = "Search App",
+            mechanism = TextIntentMechanism.TRANSLATE,
+            component = "com.example.search/.TranslateEntrypoint",
+        )
+
+        val grouped = groupExternalTextApps(listOf(processText, dedicatedTranslate))
+        assertEquals(1, grouped.size)
+        assertEquals(dedicatedTranslate.id, grouped.single().id)
+        assertEquals(TextIntentMechanism.TRANSLATE, grouped.single().mechanism)
+        assertEquals(processText.id, resolveExternalTextApp(grouped, processText.id)?.id)
+    }
+
+    @Test fun `translator classification excludes accessibility utilities and demotes dictionary search and wikipedia apps`() {
+        val googleTranslate = ExternalTextApp(
+            id = "com.google.android.apps.translate/.TranslateActivity",
+            label = "Translate",
+            actionLabel = "Translate",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.google.android.apps.translate/.TranslateActivity",
+            alternateContracts = listOf(TextIntentRoute(TextIntentMechanism.TRANSLATE)),
+        )
+        val deepl = ExternalTextApp(
+            id = "com.deepl.mobiletranslator/.MainActivity",
+            label = "DeepL",
+            actionLabel = "DeepL",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.deepl.mobiletranslator/.MainActivity",
+        )
+        val talkback = ExternalTextApp(
+            id = "com.google.android.marvin.talkback/.ReadAloud",
+            label = "Android Accessibility Suite",
+            actionLabel = "Read aloud",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.google.android.marvin.talkback/.ReadAloud",
+        )
+        val ossDict = ExternalTextApp(
+            id = "com.akylas.aard2/.Lookup",
+            label = "OSS Dict",
+            actionLabel = "OSS Dict",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.akylas.aard2/.Lookup",
+        )
+        val wikipedia = ExternalTextApp(
+            id = "org.wikipedia/.Search",
+            label = "Wikipedia",
+            actionLabel = "Search Wikipedia",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "org.wikipedia/.Search",
+        )
+        val dualTranslateAndDefine = ExternalTextApp(
+            id = "com.example.bilingual/.ProcessText",
+            label = "Bilingual",
+            actionLabel = "Translate",
+            mechanism = TextIntentMechanism.PROCESS_TEXT,
+            component = "com.example.bilingual/.ProcessText",
+            alternateContracts = listOf(TextIntentRoute(TextIntentMechanism.TRANSLATE)),
+        )
+
+        val classified = classifyTranslatorApps(
+            apps = listOf(googleTranslate, deepl, talkback, ossDict, wikipedia, dualTranslateAndDefine),
+            nonTranslatorRolePackages = setOf("com.akylas.aard2", "com.example.bilingual"),
+        )
+
+        assertFalse(classified.any { it.id == talkback.id })
+        assertFalse(classified.single { it.id == googleTranslate.id }.isSecondary)
+        assertFalse(classified.single { it.id == deepl.id }.isSecondary)
+        assertFalse(classified.single { it.id == dualTranslateAndDefine.id }.isSecondary)
+        assertTrue(classified.single { it.id == ossDict.id }.isSecondary)
+        assertTrue(classified.single { it.id == wikipedia.id }.isSecondary)
+    }
 }

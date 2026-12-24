@@ -44,7 +44,8 @@ internal class PageBitmapPresentation {
 
     /** Returns whether the host should schedule another animation frame. */
     fun draw(canvas: Canvas, location: RectF, contents: PageContents?, visible: RectF,
-        now: Long = SystemClock.uptimeMillis(), placeholder: PageLoadingPlaceholder? = null): Boolean {
+        now: Long = SystemClock.uptimeMillis(), placeholder: PageLoadingPlaceholder? = null,
+        bitmapPaint: Paint = BMP_PAINT, blankPaint: Paint = BLANK_PAINT): Boolean {
         if (previous != null && now - startedAt >= FADE_MILLIS) previous = null
         // Finish a short transition before adopting another result. Rapid native completions
         // cannot restart a fade every frame or retain a recursive chain of old page images.
@@ -59,14 +60,14 @@ internal class PageBitmapPresentation {
             ready = null
         }
         val old = previous
-        if (old != null) drawSnapshot(canvas, location, old, visible)
+        if (old != null) drawSnapshot(canvas, location, old, visible, bitmapPaint, blankPaint)
         val alpha = if (old == null) 255 else
             ((now - startedAt).coerceIn(0, FADE_MILLIS) * 255 / FADE_MILLIS).toInt()
         val layer = if (alpha < 255) canvas.saveLayerAlpha(location, alpha) else canvas.save()
         canvas.clipRect(location)
-        current?.let { drawSnapshot(canvas, location, it, visible) }
+        current?.let { drawSnapshot(canvas, location, it, visible, bitmapPaint, blankPaint) }
             ?: placeholder?.draw(canvas, location)
-            ?: canvas.drawRect(location, BLANK_PAINT)
+            ?: canvas.drawRect(location, blankPaint)
         canvas.restoreToCount(layer)
         return old != null
     }
@@ -88,11 +89,18 @@ internal class PageBitmapPresentation {
             else -> null
         }
 
-    private fun drawSnapshot(canvas: Canvas, location: RectF, snapshot: Snapshot, visible: RectF) {
+    private fun drawSnapshot(
+        canvas: Canvas,
+        location: RectF,
+        snapshot: Snapshot,
+        visible: RectF,
+        bitmapPaint: Paint,
+        blankPaint: Paint,
+    ) {
         val checkpoint = canvas.save()
         canvas.clipRect(location)
-        snapshot.base?.let { canvas.drawBitmap(it, null, location, BMP_PAINT) }
-            ?: canvas.drawRect(location, BLANK_PAINT)
+        snapshot.base?.let { canvas.drawBitmap(it, null, location, bitmapPaint) }
+            ?: canvas.drawRect(location, blankPaint)
         val bounds = snapshot.detailBounds
         if (!RectF.intersects(bounds, visible)) {
             canvas.restoreToCount(checkpoint)
@@ -103,7 +111,7 @@ internal class PageBitmapPresentation {
         for (detail in snapshot.details) {
             destination.set(detail.bounds)
             destination.offset(location.left, location.top)
-            canvas.drawBitmap(detail.bitmap, null, destination, BMP_PAINT)
+            canvas.drawBitmap(detail.bitmap, null, destination, bitmapPaint)
         }
         if (softenEdges) {
             // A rapid zoom-out can outrun even the overscan. Blend the exposed outer edge into

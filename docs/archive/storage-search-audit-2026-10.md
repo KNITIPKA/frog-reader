@@ -74,7 +74,7 @@
 
 Основные новые host-классы: `DatabaseIntegrityTest` (11), `BackupRestoreIntegrityTest` (8), `RepositoryStorageIntegrityTest` (9), `SettingsRestoreRecoveryTest` (5), `SearchSqliteParityTest` (5), `LibrarySearchCancellationTest` (1), `SearchPerformanceTest` (1). Дополнительные проверки находятся в существующих `BackupArchiveTest`, `SearchTextNormalizerTest` и `PdfReaderViewModelTest`.
 
-Сохранены [логи, benchmark XML и init script](../app/build/reports/storage-audit-2026-10-29/) для проверки результатов. Текущие [JVM-результаты](../app/build/reports/tests/testDebugUnitTest/index.html) и [lint](../app/build/reports/lint-results-debug.html) также доступны локально.
+Сохранены [логи, benchmark XML и init script](../../app/build/reports/storage-audit-2026-10-29/) для проверки результатов. Текущие [JVM-результаты](../../app/build/reports/tests/testDebugUnitTest/index.html) и [lint](../../app/build/reports/lint-results-debug.html) также доступны локально.
 
 Сценарии новых тестов включают: откат после открытия новой Room; холодное восстановление по `.pre_restore_bak`; отсутствие прежней БД; занятый WAL с reader и более поздним committed write; совпадающие имена assets; поддельный Room hash с отсутствующей таблицей; повреждённые FTS postings/отображения/текст; JSON/enum corruption; каскадное удаление и откат связанных строк; параллельные увеличения; стабильность doc_id через VACUUM; успешную и неуспешную миграцию; реальные DataStore edit и фазовый rollback; согласованность Kotlin/SQLite/подсветки для разных письменностей; first-open reading-ID; отмену поиска; устаревшие входы достижений после restore.
 

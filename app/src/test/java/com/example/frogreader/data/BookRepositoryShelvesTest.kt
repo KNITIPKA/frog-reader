@@ -1,10 +1,12 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.ui.library.LibraryEntry
 import com.example.frogreader.ui.library.buildEntries
@@ -19,7 +21,7 @@ import java.io.File
 /** Shelves: SQLite relational persistence, FK `ON DELETE SET NULL`, and shelf ordering invariants. */
 class BookRepositoryShelvesTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
 
     private fun book(id: String, addedAt: Long = 1_000L) = Book(
         id = id,
@@ -45,7 +47,7 @@ class BookRepositoryShelvesTest {
     fun testBooksWithoutShelvesLoadWithEmptyShelvesList() {
         StoreFixture.seed(testDir, listOf(book("b-1", addedAt = 500L)))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         assertEquals(1, repository.books.value.size)
         assertEquals("Title b-1", repository.books.value[0].title)
@@ -59,7 +61,7 @@ class BookRepositoryShelvesTest {
             listOf(book("b-1", addedAt = 500L).copy(progress = ReadingProgress(chapterIndex = 2, elementIndex = 7, fraction = 0.25f))),
         )
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         assertEquals(0.25f, repository.books.value[0].progress.fraction, 0.0001f)
         assertEquals(-1, repository.books.value[0].progress.pagesLeftInChapter)
@@ -72,13 +74,13 @@ class BookRepositoryShelvesTest {
         val dragged = book("dragged", addedAt = 5_000L)
         StoreFixture.seed(testDir, listOf(dragged, target))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val shelf = repository.createShelf(listOf(target.id, dragged.id))
 
         assertEquals(listOf("target", "dragged"), shelf.bookIds)
         assertEquals(1_000L, shelf.sortKey)
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(1, reopened.shelves.value.size)
         assertEquals(listOf("target", "dragged"), reopened.shelves.value[0].bookIds)
         assertEquals(2, reopened.books.value.size)
@@ -89,12 +91,15 @@ class BookRepositoryShelvesTest {
         val first = Shelf(id = "series", name = "Series", createdAtMillis = 1)
         val second = Shelf(id = "reference", name = "Reference", createdAtMillis = 2)
         StoreFixture.seed(testDir, emptyList(), listOf(first, second))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
+        repository.setFolderColor(first.id, FolderColor.SAGE)
         repository.setShelfSortMode(first.id, ShelfSortMode.TITLE)
         DatabaseManager.closeForFilesRoot(testDir)
-        val reopened = BookRepository(context = null).shelves.value.associateBy { it.id }
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files")).shelves.value.associateBy { it.id }
 
+        assertEquals(FolderColor.SAGE, reopened.getValue(first.id).color)
+        assertEquals(FolderColor.DEFAULT, reopened.getValue(second.id).color)
         assertEquals(ShelfSortMode.TITLE, reopened.getValue(first.id).sortMode)
         assertEquals(ShelfSortMode.LAST_READ, reopened.getValue(second.id).sortMode)
     }
@@ -105,7 +110,7 @@ class BookRepositoryShelvesTest {
         val folder = Shelf(id = "folder", bookIds = listOf("a", "b", "c"), createdAtMillis = 1L, sortKey = 1_000L)
         val other = Shelf(id = "other", bookIds = emptyList(), createdAtMillis = 2_000L)
         StoreFixture.seed(testDir, books, listOf(other, folder))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(
             listOf("b:loose", "s:other", "s:folder"),
             buildEntries(repository.books.value, repository.shelves.value).map { it.id },
@@ -122,7 +127,7 @@ class BookRepositoryShelvesTest {
             buildEntries(repository.books.value, repository.shelves.value).map { it.id },
         )
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val entries = buildEntries(reopened.books.value, reopened.shelves.value)
         assertEquals("s:folder", entries.first().id)
         assertEquals(listOf("c", "a", "b"), (entries.first() as LibraryEntry.ShelfEntry).books.map { it.id })
@@ -137,7 +142,7 @@ class BookRepositoryShelvesTest {
         val books = listOf(book("a"), book("b"), book("loose"))
         val folder = Shelf(id = "folder", bookIds = listOf("a", "b"), createdAtMillis = 1L, sortKey = 1_000L)
         StoreFixture.seed(testDir, books, listOf(folder))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val before = repository.shelves.value
 
         repository.markStarted("loose")
@@ -151,7 +156,7 @@ class BookRepositoryShelvesTest {
         val books = listOf(book("a"), book("b"))
         val folder = Shelf(id = "folder", bookIds = listOf("a", "b"), createdAtMillis = 1L, sortKey = 1_000L)
         StoreFixture.seed(testDir, books, listOf(folder))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.markStarted("b")
         val shelfStampBefore = StoreFixture.shelvesOnDisk(testDir).single().updatedAtMillis
         val promoted = repository.shelves.value
@@ -170,14 +175,14 @@ class BookRepositoryShelvesTest {
     @Test
     fun testAnEmptyShelfIsCreatedAndPersists() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         val shelf = repository.createShelf(emptyList())
 
         assertTrue(shelf.bookIds.isEmpty())
         assertEquals(0L, shelf.sortKey)
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(listOf(shelf.id), reopened.shelves.value.map { it.id })
         assertTrue(reopened.shelves.value.single().bookIds.isEmpty())
     }
@@ -185,7 +190,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testCreateShelfDropsIdsThatResolveToNothing() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         assertEquals(listOf("a"), repository.createShelf(listOf("a", "ghost", "a")).bookIds)
     }
@@ -195,7 +200,7 @@ class BookRepositoryShelvesTest {
         val books = listOf(book("a"), book("b"), book("c"), book("d"))
         StoreFixture.seed(testDir, books)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val first = repository.createShelf(listOf("a", "b"))
         val second = repository.createShelf(listOf("c", "d"))
 
@@ -209,7 +214,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testRemoveFromShelfLeavesTheShelfStanding() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val shelf = repository.createShelf(listOf("a", "b"))
 
         repository.removeFromShelf(shelf.id, listOf("a", "b"))
@@ -222,7 +227,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testDeleteBookPurgesItFromShelves() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b"), book("c")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val shelf = repository.createShelf(listOf("a", "b", "c"))
 
         repository.deleteBook("c")
@@ -238,7 +243,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testDeleteShelfKeepsItsBooksViaForeignKeySetNull() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val shelf = repository.createShelf(listOf("a", "b"))
 
         repository.deleteShelf(shelf.id)
@@ -252,7 +257,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testDeleteShelfWithBooksTakesBothAway() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b"), book("c")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val shelf = repository.createShelf(listOf("a", "b"))
 
         repository.deleteShelfWithBooks(shelf.id)
@@ -264,7 +269,7 @@ class BookRepositoryShelvesTest {
     @Test
     fun testShelvesSurviveVacuumSnapshotRestore() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.createShelf(listOf("a", "b"), name = "Favourites")
 
         val snap = File(testDir, "shelf_snap.db")
@@ -274,7 +279,7 @@ class BookRepositoryShelvesTest {
         DatabaseManager.replaceDatabaseFromStaged(testDir, snap)
         snap.delete()
 
-        val recovered = BookRepository(context = null)
+        val recovered = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(1, recovered.shelves.value.size)
         assertEquals("Favourites", recovered.shelves.value[0].name)
         assertEquals(listOf("a", "b"), recovered.shelves.value[0].bookIds)
@@ -290,7 +295,7 @@ class BookRepositoryShelvesTest {
         )
         StoreFixture.seed(testDir, books, shelves)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         val byId = repository.shelves.value.associateBy { it.id }
         assertEquals(2, byId.size)

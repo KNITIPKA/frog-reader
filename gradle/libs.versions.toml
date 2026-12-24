@@ -27,6 +27,7 @@ camerax = "1.6.2"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
+robolectric = "4.18.1"
 
 exifinterface = "1.4.2"
 mockito = "5.24.0"
@@ -75,6 +76,7 @@ androidx-pdf-document-service = { group = "androidx.pdf", name = "pdf-document-s
 pdfium = { group = "io.legere", name = "pdfiumandroid", version.ref = "pdfium" }
 pdfium-core = { group = "io.legere", name = "pdfiumandroid-core", version.ref = "pdfium" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version = "2.3.0" }
 xmlpull = { group = "xmlpull", name = "xmlpull", version = "1.1.3.1" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

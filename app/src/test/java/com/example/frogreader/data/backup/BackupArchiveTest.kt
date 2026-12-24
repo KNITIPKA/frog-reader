@@ -1,5 +1,6 @@
 package com.example.frogreader.data.backup
 
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
@@ -16,6 +17,7 @@ import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.StoreFixture
 import com.example.frogreader.data.db.DatabaseBackupManager
 import com.example.frogreader.data.db.DatabaseManager
+import com.example.frogreader.data.model.GoalHistory
 import com.example.frogreader.data.model.BackupManifest
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.BackupSettings
@@ -30,6 +32,7 @@ import com.example.frogreader.data.model.Shelf
 import com.example.frogreader.data.model.ShelfSortMode
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,7 +60,7 @@ import java.util.zip.ZipOutputStream
  */
 class BackupArchiveTest {
 
-    private val workDir = File("build/tmp/backup_test")
+    private val workDir = testWorkspace("backup_test")
     private val sourceFilesRoot = File(workDir, "source_files")
     private val sourceBooksDir = File(sourceFilesRoot, "books")
     private val sourceCoversDir = File(sourceFilesRoot, "covers")
@@ -123,6 +126,7 @@ class BackupArchiveTest {
         app = AppSettings(
             theme = AppTheme.OLED,
             dailyGoalMinutes = 45,
+            goalHistory = GoalHistory(60, 20000L, mapOf(20100L to 45)),
             autoHideReturnButton = false,
             defaultTranslator = "translator.app/translator.app.ProcessText",
             defaultDictionary = "colordict:dictionary.app/dictionary.app.Lookup",
@@ -277,6 +281,7 @@ class BackupArchiveTest {
         assertEquals(21f, restored.settings?.reader?.fontSizeSp)
         assertEquals(AppTheme.OLED, restored.settings?.app?.theme)
         assertEquals(45, restored.settings?.app?.dailyGoalMinutes)
+        assertEquals(defaultSettings.app.goalHistory, restored.settings?.app?.goalHistory)
         assertEquals(false, restored.settings?.app?.autoHideReturnButton)
         assertEquals("base64-avatar-jpeg-payload", restored.settings?.app?.profileAvatarBase64)
         assertEquals(defaultSettings.app.defaultTranslator, restored.settings?.app?.defaultTranslator)
@@ -406,6 +411,113 @@ class BackupArchiveTest {
         assertTrue(restored.restoredCovers.contains("a.img"))
         assertEquals("pretend cover", File(targetCoversDir, "a.img").readText())
         assertEquals(0, restored.counts.booksWithoutFile)
+    }
+
+    @Test
+    fun `a Markdown collection survives full backup as one source asset`() = runTest {
+        val bundle = File(sourceBooksDir, "collection.mdzip")
+        ZipOutputStream(bundle.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("Index.md"))
+            zip.write("# Index\n\n[[Notes/Друга нотатка]]".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("Notes/Друга нотатка.md"))
+            zip.write("# Друга нотатка".toByteArray())
+            zip.closeEntry()
+        }
+        val collection = book("a", bundle.name).copy(
+            format = BookFormat.MD,
+            additionalMetadata = mapOf("test-metadata" to "value"),
+        )
+
+        val backup = seedSourceAndExport(books = listOf(collection), mode = BackupMode.FULL)
+        val restored = BackupArchive.restore(ByteArrayInputStream(backup), targetFilesRoot)
+
+        assertEquals(BackupManifest.FORMAT_VERSION, restored.manifest.formatVersion)
+        assertEquals(mapOf("a" to "a.mdzip"), restored.restoredBookFiles)
+        assertArrayEquals(bundle.readBytes(), File(targetBooksDir, "a.mdzip").readBytes())
+        val reloaded = BookRepository(contextFor(targetFilesRoot)).bookById("a")!!
+        assertEquals(collection.additionalMetadata, reloaded.additionalMetadata)
+        assertEquals(collection.quotes, reloaded.quotes)
+    }
+
+    @Test
+    fun `full backups report missing collections and reject damaged collections before restoring`() = runTest {
+        val collection = book("a", "collection.mdzip").copy(format = BookFormat.MD)
+        StoreFixture.seed(targetFilesRoot, books = listOf(book("existing")))
+        try {
+            seedSourceAndExport(books = listOf(collection), mode = BackupMode.FULL)
+            fail("Expected the missing Markdown bundle to be reported at export")
+        } catch (e: BackupFormatException) {
+            assertTrue(e.message.orEmpty().contains("missing the Markdown bundle"))
+        }
+
+        val data = seedSourceAndExport(books = listOf(collection), mode = BackupMode.DATA)
+        val storedText = "# Note payload for the CRC check"
+        val body = storedText.toByteArray()
+        val inner = ByteArrayOutputStream()
+        ZipOutputStream(inner).use { zip ->
+            zip.putNextEntry(ZipEntry("Index.md").apply {
+                method = ZipEntry.STORED
+                size = body.size.toLong()
+                crc = CRC32().apply { update(body) }.value
+            })
+            zip.write(body)
+            zip.closeEntry()
+        }
+        val damaged = inner.toByteArray()
+        val bodyStart = damaged.toString(Charsets.ISO_8859_1).indexOf(storedText)
+        assertTrue(bodyStart >= 0)
+        damaged[bodyStart] = '!'.code.toByte()
+        for (brokenBundle in listOf(null, "A damaged bundle".toByteArray(), damaged)) {
+            val edited = ByteArrayOutputStream()
+            ZipInputStream(ByteArrayInputStream(data)).use { original ->
+                ZipOutputStream(edited).use { zip ->
+                    val entries = generateSequence { original.nextEntry }
+                    for (entry in entries) {
+                        zip.putNextEntry(ZipEntry(entry.name))
+                        if (entry.name == BackupArchive.MANIFEST) {
+                            zip.write("""{"formatVersion":4,"mode":"FULL","bookCount":1}""".toByteArray())
+                        } else {
+                            original.copyTo(zip)
+                        }
+                        zip.closeEntry()
+                    }
+                    if (brokenBundle != null) {
+                        zip.putNextEntry(ZipEntry("books/a.mdzip"))
+                        zip.write(brokenBundle)
+                        zip.closeEntry()
+                    }
+                }
+            }
+            try {
+                BackupArchive.restore(ByteArrayInputStream(edited.toByteArray()), targetFilesRoot)
+                fail("Expected rejected restore")
+            } catch (e: BackupFormatException) {
+                val expected = if (brokenBundle == null) "missing the Markdown bundle" else "damaged Markdown bundle"
+                assertTrue(e.message.orEmpty().contains(expected))
+            }
+            assertTrue(targetBooksDir.listFiles().orEmpty().isEmpty())
+            assertEquals("Book existing", BookRepository(contextFor(targetFilesRoot)).bookById("existing")?.title)
+        }
+    }
+
+    @Test
+    fun `oversized compressed manifest fails both inspection and staging`() {
+        val archive = ByteArrayOutputStream()
+        ZipOutputStream(archive).use { zip ->
+            zip.putNextEntry(ZipEntry(BackupArchive.MANIFEST))
+            zip.write(ByteArray(64 * 1024 + 1) { ' '.code.toByte() })
+            zip.closeEntry()
+        }
+        val bytes = archive.toByteArray()
+        val inspection = assertThrows(BackupFormatException::class.java) {
+            BackupArchive.readManifest(ByteArrayInputStream(bytes))
+        }
+        assertTrue(inspection.message.orEmpty().contains("exceeds its size limit"))
+        val staging = assertThrows(BackupFormatException::class.java) {
+            BackupArchive.read(ByteArrayInputStream(bytes), File(workDir, "large-manifest-stage"))
+        }
+        assertTrue(staging.message.orEmpty().contains("exceeds its size limit"))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.net.Uri
 import com.example.frogreader.data.backup.BackupArchive
 import com.example.frogreader.data.model.*
@@ -14,12 +15,12 @@ import java.io.File
 import java.io.InputStream
 
 class ReadingQueueAttachmentTest {
-    private val root = File("build/tmp/test_files")
+    private val root = testWorkspace("test_files")
     private val booksDir = File(root, "books")
     private val coversDir = File(root, "covers")
     private val source = File(root, "reading-intention.fb2")
     private val uri: Uri = mock()
-    private fun repository() = object : BookRepository() {
+    private fun repository() = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
         override fun openStream(uri: Uri): InputStream = source.inputStream()
         override fun displayNameFor(uri: Uri) = source.name
     }
@@ -57,6 +58,21 @@ class ReadingQueueAttachmentTest {
         assertEquals(attachment, restarted.readingQueue.value.single().attachment)
         assertEquals("My own title", restarted.readingQueue.value.single().title)
         assertEquals("Edited note", restarted.readingQueue.value.single().note)
+    }
+
+    @Test fun `detaching a shared file keeps the library book and queue note across restart`() = runTest {
+        val repo = repository()
+        val book = repo.importBook(uri)
+        repo.addLibraryBookToReadingQueue(book.id)
+        val entry = repo.readingQueue.value.single()
+        repo.saveReadingQueueEntry(entry.id, entry.title, entry.author, "Still want to read", detachAttachment = true)
+        repo.discardReadingQueueAttachment(requireNotNull(entry.attachment))
+        val restarted = repository()
+        val saved = restarted.readingQueue.value.single()
+        assertNull(saved.attachment)
+        assertEquals("Still want to read", saved.note)
+        assertEquals(book.id, restarted.books.value.single().id)
+        assertNotNull(restarted.bookFileFor(book))
     }
 
     @Test fun `start reading promotes book keeps note and removes queue entry durably`() = runTest {
@@ -114,6 +130,32 @@ class ReadingQueueAttachmentTest {
         assertEquals(before, opened)
         assertEquals(before, repository().books.value.single())
         assertEquals("First", repository().readingQueue.value.single().title)
+    }
+
+    @Test fun `unread folder books queue in order once and leave without touching other entries`() = runTest {
+        val repo = repository()
+        val file = repo.importBook(uri)
+        repo.addBookForRestore(file.copy(id = "second", title = "Second"))
+        repo.addBookForRestore(file.copy(id = "third", title = "Third"))
+        repo.saveReadingQueueEntry(null, "Own entry", "", "a note")
+        repo.addLibraryBookToReadingQueue("second")
+
+        assertEquals(2, repo.addLibraryBooksToReadingQueue(listOf("third", "second", file.id, "third")))
+        assertEquals(0, repo.addLibraryBooksToReadingQueue(listOf("third", file.id)))
+        assertEquals(listOf("Own entry", "Second", "Third", file.title), repository().readingQueue.value.map { it.title })
+
+        repo.removeLibraryBooksFromReadingQueue(listOf("third", file.id))
+        val restarted = repository()
+        assertEquals(listOf("Own entry", "Second"), restarted.readingQueue.value.map { it.title })
+        assertEquals("a note", restarted.readingQueue.value.first().note)
+        assertEquals(3, restarted.books.value.size)
+    }
+
+    @Test fun `queueing a folder adds nothing when one book is gone`() = runTest {
+        val repo = repository()
+        val book = repo.importBook(uri)
+        assertTrue(runCatching { repo.addLibraryBooksToReadingQueue(listOf(book.id, "missing")) }.isFailure)
+        assertTrue(repository().readingQueue.value.isEmpty())
     }
 
     @Test fun `removing queued library book keeps its file available for start reading`() = runTest {

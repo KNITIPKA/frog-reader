@@ -19,6 +19,7 @@
 package androidx.pdf.view
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
 import android.util.Range
@@ -324,10 +325,25 @@ internal class PageManager(
     }
 
     /** Draws the [Page] at [pageNum] to the canvas at [locationInView] */
-    fun drawPage(pageNum: Int, canvas: Canvas, locationInView: RectF,
-        placeholder: PageLoadingPlaceholder): Boolean {
+    fun drawPage(
+        pageNum: Int,
+        canvas: Canvas,
+        locationInView: RectF,
+        placeholder: PageLoadingPlaceholder,
+        bitmapPaint: Paint = BMP_PAINT,
+        blankPaint: Paint = BLANK_PAINT,
+        darkPageMode: Boolean = false,
+    ): Boolean {
         val highlightsForPage = highlights[pageNum] ?: EMPTY_HIGHLIGHTS
-        return pages.get(pageNum)?.draw(canvas, locationInView, highlightsForPage, placeholder) ?: run {
+        return pages.get(pageNum)?.draw(
+            canvas,
+            locationInView,
+            highlightsForPage,
+            placeholder,
+            bitmapPaint,
+            blankPaint,
+            darkPageMode,
+        ) ?: run {
             placeholder.draw(canvas, locationInView)
             false
         }

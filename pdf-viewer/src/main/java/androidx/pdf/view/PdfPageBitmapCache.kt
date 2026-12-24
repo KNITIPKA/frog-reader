@@ -200,4 +200,5 @@ internal fun computeFallbackPageRect(
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 public interface PdfViewHostConfig {
     public fun initialViewport(): PdfInitialViewport? = null
+    public fun pageColorStyle(): PdfPageColorStyle = PdfPageColorStyle.Default
 }

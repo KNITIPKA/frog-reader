@@ -1,10 +1,20 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.data.model.DarkThemeDefault
+
 import com.example.frogreader.data.model.ReaderChromeStyle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppSettingsTest {
+    @Test
+    fun backgroundTextureDefaultsOnAndPreservesOptOut() {
+        val json = kotlinx.serialization.json.Json
+        assertEquals(true, json.decodeFromString<AppSettings>("{}").backgroundTexture)
+        val saved = json.encodeToString(AppSettings.serializer(), AppSettings(backgroundTexture = false))
+        assertEquals(false, json.decodeFromString<AppSettings>(saved).backgroundTexture)
+    }
+
 
     @Test
     fun `all three page counter modes survive serialization`() {
@@ -176,7 +186,7 @@ class AppSettingsTest {
     }
 
     @Test
-    fun `system dark always resolves to Midnight`() {
+    fun `system dark defaults to Midnight`() {
         LightThemeDefault.entries.forEach { lightDefault ->
             val settings = AppSettings(
                 followSystemTheme = true,
@@ -185,6 +195,16 @@ class AppSettingsTest {
 
             assertEquals(AppTheme.OLED, settings.effectiveTheme(systemDark = true))
         }
+    }
+
+    @Test
+    fun `Dusk can be saved as the automatic dark theme independently of the light theme`() {
+        val settings = kotlinx.serialization.json.Json.decodeFromString<AppSettings>(
+            """{"lightThemeDefault":"BEIGE","darkThemeDefault":"DUSK"}""",
+        )
+        assertEquals(DarkThemeDefault.DUSK, settings.darkThemeDefault)
+        assertEquals(AppTheme.DUSK, settings.effectiveTheme(systemDark = true))
+        assertEquals(AppTheme.SEPIA, settings.effectiveTheme(systemDark = false))
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.example.frogreader.data.model.BookNavigationEntry
 import com.example.frogreader.data.model.BookNavigationTarget
 import com.example.frogreader.data.model.EpubSourceRange
 import com.example.frogreader.data.parser.Fb2Parser
+import com.example.frogreader.data.parser.MarkdownBundleArchive
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.RustEpubPackage
 import com.example.frogreader.data.parser.TextBookParser
@@ -163,8 +164,11 @@ internal class ChunkedContentCache(
                         !identity.matches(sourceIdentity(source))) return@cacheMissOnInvalid null
                     val contentKey = MessageDigest.getInstance("SHA-256").apply { update(metadata) }
                         .digest(generation).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+                    val chapterDecodedBytes = LongArray(index.chapters.size) { chapter ->
+                        nativeIndex[chapter * INDEX_FIELDS + 2].coerceAtLeast(0L)
+                    }
                     file.setLastModified(System.currentTimeMillis())
-                    Session(index, contentKey, source, identity, handle).also { delivered = true }
+                    Session(index, contentKey, source, identity, handle, chapterDecodedBytes).also { delivered = true }
                 } finally {
                     if (!delivered) RustChunkedCacheNative.close(handle)
                 }
@@ -179,6 +183,7 @@ internal class ChunkedContentCache(
         private val source: File,
         private val identity: SourceIdentity,
         private val handle: Long,
+        override val chapterDecodedBytes: LongArray?,
     ) : IndexedContentSession {
         private var closed = false
 
@@ -710,6 +715,7 @@ internal class ChunkedContentCache(
         val length: Long,
         val modified: Long,
         val digest: ByteArray,
+        val markdown: Boolean,
     ) {
         fun matches(other: SourceIdentity): Boolean = canonicalPath == other.canonicalPath && length == other.length &&
             modified == other.modified && digest.contentEquals(other.digest)
@@ -722,6 +728,7 @@ internal class ChunkedContentCache(
                 it.writeLong(length)
                 it.writeLong(modified)
                 it.write(digest)
+                if (markdown) it.writeInt(MARKDOWN_RENDERER_VERSION)
             }
         }.toByteArray()
     }
@@ -747,7 +754,8 @@ internal class ChunkedContentCache(
         if (!source.isFile || source.length() != length || source.lastModified() != modified || source.canonicalPath != path) {
             throw IOException("Book source changed")
         }
-        return SourceIdentity(path, length, modified, digest.digest())
+        val markdown = TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.MD || MarkdownBundleArchive.isBundle(source)
+        return SourceIdentity(path, length, modified, digest.digest(), markdown)
     }
 
     private inline fun <T> cacheMissOnInvalid(miss: T, action: () -> T): T = try {
@@ -773,6 +781,8 @@ internal class ChunkedContentCache(
         const val MAX_INDEX_BYTES = 8L * 1024 * 1024
         // Bump when parser/model changes make previously decoded content stale.
         internal const val MODEL_VERSION = 10
+        // Markdown rendering changes can invalidate parsed Markdown alone.
+        internal const val MARKDOWN_RENDERER_VERSION = 2
         private const val INDEX_FIELDS = 5
         private const val PARALLEL_CHAPTER_THRESHOLD = 16
         private val chapterEncodeWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
@@ -839,6 +849,8 @@ internal interface IndexedContentSession : Closeable {
     val index: BookIndex
     /** Verified source/model identity and the checked FRB generation held by this session. */
     val contentKey: String
+    /** Optional decoded byte size per chapter from the native index (matches [BookIndex.chapters]). */
+    val chapterDecodedBytes: LongArray? get() = null
     fun readChapter(index: Int): Chapter?
     fun readChapterBlockBytes(index: Int): ByteArray? = null
     fun <T> withNativeHandle(action: (Long) -> T): T? = null

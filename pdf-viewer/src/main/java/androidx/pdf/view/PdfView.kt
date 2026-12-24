@@ -26,6 +26,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Configuration.ORIENTATION_UNDEFINED
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.PointF
 import android.graphics.Rect
@@ -884,8 +886,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         invalidate()
     }
 
-    /** Refreshes fast-scroll label ink and redraws without recreating this view or its bitmaps. */
+    /** Refreshes fast-scroll label ink and page color transform without recreating this view or its bitmaps. */
     public fun refreshThemeColors() {
+        syncPageColorStyle()
         fastScroller?.fastScrollDrawer?.refreshThemeColors()
         invalidate()
     }
@@ -908,6 +911,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     internal var lastFastScrollerVisibility: Boolean = false
 
     private var prevScrollY: Int = 0
+    private var prevZoom: Float = DEFAULT_INIT_ZOOM
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public val hasPendingInitialViewport: Boolean
+        get() = pendingInitialViewport != null
 
     @VisibleForTesting
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -945,8 +953,24 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private val fallbackViewportRect = RectF()
     private val fallbackPageRect = RectF()
     private val pageLoadingPlaceholder = PageLoadingPlaceholder()
+    private var pageColorStyle: PdfPageColorStyle = PdfPageColorStyle.Default
+    private val pageBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pageBlankPaint = Paint().apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
     private var fastScrollFraction: Double? = null
     private var fastScrollTargetPage: Int? = null
+
+    private fun syncPageColorStyle() {
+        val next = context.findHostConfig()?.pageColorStyle() ?: PdfPageColorStyle.Default
+        if (next == pageColorStyle) return
+        pageColorStyle = next
+        pageBitmapPaint.colorFilter = next.toColorFilter()
+        pageBlankPaint.color = if (next.invert) next.paperColor else Color.WHITE
+        pageLoadingPlaceholder.setColorStyle(next)
+        selectionRenderer.setColorStyle(next)
+    }
 
     private val fastScrollGestureHandler =
         object : FastScrollGestureDetector.FastScrollGestureHandler {
@@ -1344,6 +1368,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        syncPageColorStyle()
         val localPageLayoutManager = pageLayoutManager ?: return
         val pending = pendingInitialViewport
         if (pending != null || localPageLayoutManager.reach < 0) {
@@ -1370,7 +1395,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             // Scroll and zoom are applied to the Canvas, so we draw to the Canvas using content
             // coordinates
             val pageLoc = localPageLayoutManager.getPageLocation(i, viewport)
-            if (pageManager?.drawPage(i, canvas, pageLoc, pageLoadingPlaceholder) == true) {
+            if (
+                pageManager?.drawPage(
+                    i,
+                    canvas,
+                    pageLoc,
+                    pageLoadingPlaceholder,
+                    pageBitmapPaint,
+                    pageBlankPaint,
+                    pageColorStyle.invert,
+                ) == true
+            ) {
                 postInvalidateOnAnimation()
             }
             selectionModel?.value?.let {
@@ -1735,12 +1770,21 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         formWidgetInteractionHandler?.interactionListener = pdfAutofillHandler?.interactionListener
         // If this view was previously detached before dimensions arrived, resume loading them.
         pageLayoutManager?.let { manager ->
-            if (manager.reach < 0) {
-                manager.requestPageUrgently(pendingInitialViewport?.pageIndex ?: 0)
+            val pendingPage = pendingInitialViewport?.pageIndex
+            if (pendingPage != null) {
+                if (!manager.isPageLoaded(pendingPage)) {
+                    manager.requestPageUrgently(pendingPage)
+                }
+            } else if (manager.reach < 0) {
+                manager.requestPageUrgently(0)
             }
         }
         // PageManager is being reset on onDetachToWindow we should make sure we set it back.
-        maybeUpdatePageVisibility()
+        if (pendingInitialViewport != null) {
+            tryApplyPendingInitialViewport()
+        } else {
+            maybeUpdatePageVisibility()
+        }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -1959,20 +2003,21 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         horizontalPageSpacing = localStateToRestore.horizontalPageSpacing
         verticalPageSpacing = localStateToRestore.verticalPageSpacing
 
-        pageLayoutManager =
+        val restoredLayoutManager =
             PageLayoutManager(
-                    localPdfDocument,
-                    backgroundScope,
-                    pagesPerRow = pagesPerRow,
-                    horizontalPageSpacingPx = horizontalPageSpacing.toFloat(),
-                    verticalPageSpacingPx = verticalPageSpacing.toFloat(),
-                    paginationModel = requireNotNull(localStateToRestore.paginationModel),
-                    layoutStrategy = requireNotNull(localStateToRestore.layoutStrategy),
-                    pdfFormFillingState = requireNotNull(localStateToRestore.pdfFormFillingState),
-                    errorFlow = errorFlow,
-                    isFormFillingEnabled = { isFormFillingEnabled },
-                )
-                .apply { onViewportChanged() }
+                localPdfDocument,
+                backgroundScope,
+                pagesPerRow = pagesPerRow,
+                horizontalPageSpacingPx = horizontalPageSpacing.toFloat(),
+                verticalPageSpacingPx = verticalPageSpacing.toFloat(),
+                paginationModel = requireNotNull(localStateToRestore.paginationModel),
+                layoutStrategy = requireNotNull(localStateToRestore.layoutStrategy),
+                pdfFormFillingState = requireNotNull(localStateToRestore.pdfFormFillingState),
+                errorFlow = errorFlow,
+                isFormFillingEnabled = { isFormFillingEnabled },
+            )
+        pageLayoutManager = restoredLayoutManager
+        onViewportChanged()
         selectionStateManager =
             SelectionStateManager(
                 pdfDocument = localPdfDocument,
@@ -2296,45 +2341,44 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             }
             pendingInitialViewport = initialViewport
             val initialPage = initialViewport?.pageIndex ?: 0
-            pageLayoutManager =
+            val manager =
                 PageLayoutManager(
-                        localPdfDocument,
-                        backgroundScope,
-                        pagesPerRow = pagesPerRow,
-                        horizontalPageSpacingPx = horizontalPageSpacing.toFloat(),
-                        verticalPageSpacingPx = verticalPageSpacing.toFloat(),
-                        errorFlow = errorFlow,
-                        isFormFillingEnabled = { isFormFillingEnabled },
-                        initialPage = initialPage,
-                        onPageShiftedAboveViewport = ::adjustScrollForLayoutShift,
-                    )
-                    .also { manager ->
-                        val formConfig = PdfFormFillingConfig(
-                            { isFormFillingEnabled },
-                            context.getColor(R.color.form_fields_highlight_color),
-                        )
-                        val seeded = manager.consumeSeededPages()
-                        for (pageInfo in seeded) {
-                            pageManager?.addPage(
-                                pageInfo.pageNum,
-                                Point(pageInfo.width, pageInfo.height),
-                                zoom,
-                                positionIsStable,
-                                viewArea = null,
-                                pauseBitmapFetch = true,
-                                pdfFormFillingConfig = formConfig,
-                                formWidgetInfos = pageInfo.formWidgetInfos,
-                            )
-                        }
-                        if (pendingInitialViewport != null) {
-                            tryApplyPendingInitialViewport()
-                        } else {
-                            onViewportChanged()
-                            if (seeded.any { it.pageNum == minOf(localPdfDocument.pageCount - 1, pagesPerRow - 1) }) {
-                                setInitialZoomScroll()
-                            }
-                        }
-                    }
+                    localPdfDocument,
+                    backgroundScope,
+                    pagesPerRow = pagesPerRow,
+                    horizontalPageSpacingPx = horizontalPageSpacing.toFloat(),
+                    verticalPageSpacingPx = verticalPageSpacing.toFloat(),
+                    errorFlow = errorFlow,
+                    isFormFillingEnabled = { isFormFillingEnabled },
+                    initialPage = initialPage,
+                    onPageShiftedAboveViewport = ::adjustScrollForLayoutShift,
+                )
+            pageLayoutManager = manager
+            val formConfig = PdfFormFillingConfig(
+                { isFormFillingEnabled },
+                context.getColor(R.color.form_fields_highlight_color),
+            )
+            val seeded = manager.consumeSeededPages()
+            for (pageInfo in seeded) {
+                pageManager?.addPage(
+                    pageInfo.pageNum,
+                    Point(pageInfo.width, pageInfo.height),
+                    zoom,
+                    positionIsStable,
+                    viewArea = null,
+                    pauseBitmapFetch = true,
+                    pdfFormFillingConfig = formConfig,
+                    formWidgetInfos = pageInfo.formWidgetInfos,
+                )
+            }
+            if (pendingInitialViewport != null) {
+                tryApplyPendingInitialViewport()
+            } else {
+                onViewportChanged()
+                if (seeded.any { it.pageNum == minOf(localPdfDocument.pageCount - 1, pagesPerRow - 1) }) {
+                    setInitialZoomScroll()
+                }
+            }
 
             val isImageSelectionAvailable =
                 isImageSelectionAvailableInSdk() && isImageSelectionEnabled
@@ -2373,15 +2417,15 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private val View.isAttachedToVisibleWindow
         get() = isAttachedToWindow && windowVisibility == VISIBLE
 
-    private fun onViewportChanged() {
+    private fun onViewportChanged(force: Boolean = false) {
         if (deferViewportUpdate) return
+        val layoutChanged = pageLayoutManager?.onViewportChanged(getVisibleAreaInContentCoords()) == true
         // If the viewport didn't actually change, short-circuit all of the downstream work
-        if (
-            pageLayoutManager?.onViewportChanged(getVisibleAreaInContentCoords()) != true &&
-                prevScrollY == scrollY
-        )
+        if (!force && !layoutChanged && prevScrollY == scrollY && prevZoom == zoom) {
             return
+        }
         prevScrollY = scrollY
+        prevZoom = zoom
         dispatchViewportChanged()
         // Render-ahead needs motion samples before the next page enters the viewport. Tile
         // requests deduplicate unchanged work; zoom keeps the previous full-page base image.
@@ -2526,6 +2570,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         // onViewportChanged callback with outdated information.
         scrollTo(0, 0)
         zoom = DEFAULT_INIT_ZOOM
+        prevScrollY = 0
+        prevZoom = DEFAULT_INIT_ZOOM
     }
 
     private fun tryApplyPendingInitialViewport(): Boolean {
@@ -2538,6 +2584,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
         pendingInitialViewport = null
         pendingZoomRecalculation = false
+        deferredScrollTarget = null
         val targetZoom = when {
             pending.zoom != null && pending.zoom.isFinite() && pending.zoom > 0f ->
                 pending.zoom.coerceAtMost(maxZoom)
@@ -2556,11 +2603,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             this.zoom = targetZoom
             scrollDelegate.scrollToPosition(targetPoint, ScrollAlignment.CENTRE) {}
             prevScrollY = scrollY
+            prevZoom = zoom
         } finally {
             suppressFastScrollerOnShift = false
             deferViewportUpdate = false
         }
-        onViewportChanged()
+        // Visibility updates were deferred while pendingInitialViewport was set, so force one
+        // pass now even if earlier layout/external zoom calls already populated identical bounds.
+        onViewportChanged(force = true)
         invalidate()
         return true
     }

@@ -58,20 +58,30 @@ that the destination displayed results or automatically try another contract aft
 | Define | `com.hughes.action.ACTION_SEARCH_DICT` (QuickDic) | `SearchManager.QUERY` |
 | Define | `com.ngc.fora.action.LOOKUP` (Fora Dictionary) | `"HEADWORD"` |
 | Search | `android.intent.action.WEB_SEARCH` | `SearchManager.QUERY` |
-| Search | `android.intent.action.SEARCH` | `SearchManager.QUERY` |
 | Define / Search | Kiwix selected-text adapter using `PROCESS_TEXT`, MIME `text/plain` | `Intent.EXTRA_PROCESS_TEXT` and read-only flag |
 
 Standard `DEFINE` and `TRANSLATE` handlers are discovered both without a MIME type and with
 `text/plain`; dispatch preserves the variant that actually resolved. These standard contracts
-do not require the caller to assume a MIME type. Search prefers `WEB_SEARCH`, with `SEARCH`
-as the next discovery preference for activities advertising that native search contract.
-Both routes are retained when advertised by the same activity, and an existing saved route
-continues to be used. This priority does not cause a second launch after a successful handoff.
+do not require the caller to assume a MIME type. Search discovery uses `WEB_SEARCH` plus the
+Kiwix adapter rather than `ACTION_SEARCH`, because `ACTION_SEARCH` is Android's internal in-app
+`SearchView` contract and pulls in unrelated apps (Contacts, Messages, Tasks, Keep, media
+players, Play Services, CTS shims) as well as duplicate browser activities. `TextIntentMechanism.SEARCH`
+remains in the model for compatibility with existing intent tests and saved-route handling.
 
 `PROCESS_TEXT` is a general text-processing contract. Existing translator choices continue to
 use it, but arbitrary text processors are not automatically classified as dictionaries or
 search applications. Likewise, accepting `ACTION_SEND` does not establish lookup or search
-support; generic share destinations are not offered in those categories.
+support; generic share destinations are not offered in those categories. For the translator
+picker, non-translation system utilities (Android Accessibility "Read aloud", Dialer, Maps,
+Contacts, Messages, Calculator) are excluded, while `PROCESS_TEXT`-only apps whose packages
+already advertise dedicated dictionary/search roles or Wikipedia are collapsed under a
+secondary **Other apps** section so real translators stay upfront without breaking saved choices.
+
+All pickers exclude FrogReader itself, instrumentation test APKs (including `.test` packages
+and Android CTS shims), and collapse indistinguishable duplicate activities within the same
+package (same app and action label) into a single row while retaining sibling targets for saved
+preferences. Android instrumentation fixtures in `app/src/androidTest/AndroidManifest.xml` are
+disabled by default and enabled only while `ExternalTextDiscoveryTest` executes.
 
 The Kiwix adapter discovers `ACTION_VIEW` handlers for `kiwix://search`, then intersects their
 **activity components** with the components advertising `PROCESS_TEXT`. The same activity must

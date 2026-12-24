@@ -29,6 +29,16 @@ Use APK for GitHub / direct install and AAB for Google Play.
 - **Unsigned F-Droid / CI release build**:
   - Run `./gradlew :app:assembleRelease` with **no** signing properties or environment variables (`signingConfig = null`; `dependenciesInfo` is disabled in `app/build.gradle.kts`).
 
+- **R8 test app for the owner's phone** (own id `knitipka.frogreader.r8`, release key, about 3 minutes):
+  ```sh
+  JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    ./gradlew -PabiFilter=arm64-v8a :app:assembleR8Test \
+    -PsigningProperties="$HOME/.frogreader-signing/signing.properties"
+  adb install -r app/build/outputs/apk/r8Test/app-r8Test.apk
+  adb shell cmd package compile -m speed-profile -f knitipka.frogreader.r8
+  ```
+  It is not for publishing. It never replaces the release or the debug app.
+
 ## 3. Mandatory Post-Build Verification Commands
 
 Run these checks on every release APK before installing or uploading:

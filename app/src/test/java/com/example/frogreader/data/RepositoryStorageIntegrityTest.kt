@@ -14,6 +14,7 @@ import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.ReadingQueueEntry
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
+import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.Shelf
 import com.example.frogreader.ui.reader.ReaderReadingWriteQueue
 import kotlinx.coroutines.CompletableDeferred
@@ -54,6 +55,169 @@ class RepositoryStorageIntegrityTest {
         fileName = "$id.epub",
         addedAtMillis = addedAt,
     )
+
+    @Test
+    fun beta5IntervalsAndArchive() = runTest {
+        StoreFixture.seed(root, listOf(book("reading").copy(quotes = listOf(Quote("q","quote",0,1234)))))
+        val repo = BookRepository(context())
+        val stats = StatsRepository(filesRootOverride = root)
+        repo.markStarted("reading")
+        val log = repo.bookById("reading")!!.activeReadingLogId
+        val start = day.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        suspend fun record(offset: Long) = repo.recordReadingTimeForReading("reading", 30, log,
+            day, start + offset, stats, intervalId = offset.toString())
+        repo.toggleBookmark("reading", com.example.frogreader.data.model.Bookmark("b", 1, 0, "passage", start + 12000))
+        record(30000)
+        record(30000)
+        record(359000)
+        record(689000)
+        val history = repo.readingIntervals()
+        assertEquals(history.first().session, repo.sessionMarks().single().session)
+        assertEquals(3, history.size)
+        assertEquals(2, history.distinctBy { it.session }.size)
+        assertEquals(90L, stats.stats.value.secondsOn(day))
+        assertEquals(90L, repo.mostRead(day).single().seconds)
+        assertTrue(repo.mostRead(day.minusDays(1)).isEmpty())
+        assertEquals(repo.sessionMarks(), repo.sessionMarksOn(day))
+        val receipt = repo.archive(setOf("reading"), emptySet())
+        assertTrue(repo.books.value.isEmpty())
+        assertEquals("quote", BookRepository(context()).booksIncludingArchived.value.single().quotes.single().text)
+        repo.resolveRemoval(receipt, true)
+        assertEquals("reading.epub", repo.books.value.single().fileName)
+        repo.archive(setOf("reading"), emptySet())
+        repo.eraseArchivedBook("reading")
+        assertTrue(repo.readingIntervals().isEmpty())
+        assertTrue(repo.booksIncludingArchived.value.isEmpty())
+    }
+
+    @Test
+    fun archivedShelfSurvivesReopenUndoSearchAndIdenticalImport() = runTest {
+        val a = book("a").copy(contentHash = "same", quotes = listOf(Quote("q", "galactic", 0, 1234)))
+        val b = book("b")
+        val shelf = Shelf("s", "Series", listOf("b", "a"), createdAtMillis = 1L)
+        StoreFixture.seed(root, listOf(a, b), listOf(shelf), listOf(ReadingQueueEntry("queued", "Book a", attachment = a)))
+        val repo = BookRepository(context())
+        val receipt = repo.archive(setOf("a", "b"), setOf("s"))
+        assertTrue(repo.books.value.isEmpty())
+        assertTrue(repo.shelves.value.isEmpty())
+        val reopened = BookRepository(context())
+        val hits = com.example.frogreader.data.search.ProfileSearchRepository(root)
+            .search("galactic", reopened.booksIncludingArchived.value)
+        assertEquals("q", hits.quotes.single().quoteId)
+        assertFalse(hits.quotes.single().hasBookFile)
+        assertEquals("a.epub", reopened.readingQueue.value.single().attachment?.fileName)
+        repo.resolveRemoval(receipt, true)
+        assertEquals(shelf.bookIds, repo.shelves.value.single().bookIds)
+        assertEquals("a", DatabaseManager.getDatabase(root).readingListsDao().getAllQueueEntries().single().linkedBookId)
+        repo.resolveRemoval(repo.archive(setOf("a"), emptySet()), false)
+        val file = File(root, "new.epub").apply { writeText("fixture") }
+        val staged = StagedImport(file, com.example.frogreader.data.model.BookMetadata("Book a", "Author", null),
+            BookFormat.EPUB, "Book a", "Author", "same", file.length(), null, null)
+        val returned = repo.commitImport(staged, ImportMode.New)
+        assertEquals("a", returned.id)
+        assertEquals("q", returned.quotes.single().id)
+        assertEquals(2, BookRepository(context()).books.value.size)
+        repo.eraseArchivedBook("a")
+        assertEquals(2, repo.books.value.size)
+    }
+
+    @Test
+    fun removedBookReturnsWithAnotherFileAndKeepsItsReading() = runTest {
+        val a = book("a").copy(contentHash = "old", progress = ReadingProgress(fraction = .4f), readingSeconds = 900,
+            quotes = listOf(Quote("q", "galactic", 0, 1234)), bookmarks = listOf(Bookmark("m", 1, 0, "place", 1234)))
+        StoreFixture.seed(root, listOf(a, book("b")))
+        val repo = BookRepository(context())
+        repo.resolveRemoval(repo.archive(setOf("a"), emptySet()), false)
+        assertEquals("a", repo.removedBook("a")?.id)
+        assertEquals(null, repo.removedBook("b"))
+        val file = File(root, "other.epub").apply { writeText("another edition") }
+        val staged = StagedImport(file, com.example.frogreader.data.model.BookMetadata("Book a", "Author", null),
+            BookFormat.EPUB, "Book a", "Author", "new", file.length(), null, null)
+        repo.commitImport(staged, ImportMode.Replace("a"))
+        assertEquals(null, repo.removedBook("a"))
+        val back = BookRepository(context()).books.value.single { it.id == "a" }
+        assertEquals("q", back.quotes.single().id)
+        assertEquals("m", back.bookmarks.single().id)
+        assertEquals(.4f, back.progress.fraction)
+        assertEquals(900L, back.readingSeconds)
+        assertTrue(File(root, "books/${back.fileName}").isFile)
+    }
+
+    @Test
+    fun midnightSplitsOnlyActiveSeconds() = runTest {
+        StoreFixture.seed(root, listOf(book("night")))
+        val repo = BookRepository(context())
+        val stats = StatsRepository(filesRootOverride = root)
+        repo.markStarted("night")
+        val end = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() + 10000
+        repo.recordReadingTimeForReading("night", 30, repo.bookById("night")!!.activeReadingLogId, day, end, stats,
+            initialProgress = .1f, finalProgress = .4f)
+        val parts = repo.readingIntervals()
+        assertEquals(2, parts.size)
+        assertEquals(parts.first().session, parts.last().session)
+        assertEquals(parts.first().final, parts.last().initial)
+        assertEquals(20L, stats.stats.value.secondsOn(day.minusDays(1)))
+        assertEquals(10L, stats.stats.value.secondsOn(day))
+    }
+
+    @Test
+    fun beta4AndBeta5Archives() = runTest {
+        StoreFixture.seed(root, listOf(book("legacy")), listOf(
+            Shelf("s", "Series", listOf("legacy"), 1L, color = FolderColor.VIOLET),
+        ))
+        File(root,"books/legacy.epub").apply { parentFile!!.mkdirs(); writeText("fixture") }
+        val repo = BookRepository(context())
+        repo.markStarted("legacy")
+        val stats = StatsRepository(filesRootOverride = root)
+        val noon = day.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        repo.recordReadingTimeForReading("legacy", 60, repo.bookById("legacy")!!.activeReadingLogId, day, noon, stats)
+        for (mode in BackupMode.entries) {
+            val bytes = ByteArrayOutputStream().also { out ->
+                BackupArchive.write(out, root, BackupSettings(), mode, "test", 1L)
+            }.toByteArray()
+            for (legacy in listOf(false, true)) {
+                val dest = File(root, "restore-$mode-$legacy").apply { mkdirs() }
+                val archive = if (!legacy) bytes else legacyZip(bytes, dest)
+                BackupArchive.restore(archive.inputStream(), dest)
+                try {
+                    val restored = DatabaseManager.getDatabase(dest)
+                    val folder = restored.shelfDao().getAllShelves().single()
+                    assertEquals(if (legacy) "DEFAULT" else "VIOLET", folder.folderColor)
+                    assertEquals(folder.id, restored.bookDao().getAllBooks().single().shelfId)
+                    assertEquals(60L, restored.bookDao().getAllBooks().single().readingSeconds)
+                    assertEquals(if (legacy) 0 else 1, restored.intervalDao().history().size)
+                    assertEquals(60L, StatsRepository(filesRootOverride = dest).stats.value.secondsOn(day))
+                    assertEquals(mode == BackupMode.FULL, restored.bookDao().getAllBooks().single().fileName != null)
+                } finally { DatabaseManager.closeForFilesRoot(dest) }
+            }
+        }
+    }
+
+    // Reconstruct the v3 schema inside the existing format-4 zip, preserving FTS and fixture data.
+    private fun legacyZip(bytes: ByteArray, dest: File): ByteArray {
+        val result = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(result).use { out ->
+            java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    out.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                    if (entry.name == "database/frogreader.db") {
+                        val db = File(dest,"v3.db").apply { writeBytes(input.readBytes()) }
+                        androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(db.path).use { sqlite ->
+                            for (sql in listOf("ALTER TABLE reading_log DROP COLUMN page_count", "ALTER TABLE shelves DROP COLUMN folder_color",
+                                "DROP TABLE session_marks", "DROP TABLE reading_intervals","ALTER TABLE books DROP COLUMN archived",
+                                "DROP TABLE IF EXISTS room_master_table", "PRAGMA user_version=3")) {
+                                sqlite.prepare(sql).use { it.step() }
+                            }
+                        }
+                        out.write(db.readBytes())
+                    } else input.copyTo(out)
+                    out.closeEntry()
+                }
+            }
+        }
+        return result.toByteArray()
+    }
 
     @After
     fun closeDatabase() {

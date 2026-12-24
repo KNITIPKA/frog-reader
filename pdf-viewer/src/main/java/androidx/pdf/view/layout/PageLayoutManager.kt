@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -537,7 +538,8 @@ internal class PageLayoutManager(
                 } finally {
                     val hasMore = synchronized(loaderLock) {
                         dimensionLoaderJob = null
-                        urgentQueue.isNotEmpty() || (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages)
+                        isActive &&
+                            (urgentQueue.isNotEmpty() || (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages))
                     }
                     if (hasMore) ensureDimensionLoaderRunning()
                 }

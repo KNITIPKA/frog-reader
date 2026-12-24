@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -65,10 +66,14 @@ import com.example.frogreader.data.model.*
 import com.example.frogreader.data.pdf.PdfCapabilities
 import com.example.frogreader.data.pdf.annotations.PDF_YELLOW_HIGHLIGHT_ARGB
 import com.example.frogreader.data.translation.ExternalTextAction
+import com.example.frogreader.ui.components.showMessage
+import com.example.frogreader.ui.components.MessageTone
 import com.example.frogreader.ui.components.FrogSnackbarHost
 import com.example.frogreader.ui.reader.*
 import com.example.frogreader.ui.theme.FrogReaderTheme
+import com.example.frogreader.ui.theme.MaterialTypography
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.translation.rememberExternalTextAction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -130,8 +135,7 @@ internal fun PdfReaderScreen(
     val pdfWriteErrorMessage = stringResource(R.string.pdf_note_write_error)
     val pdfWriteRetry = stringResource(R.string.reading_log_reader_retry)
     LaunchedEffect(pdfAnnotationError) {
-        if (pdfAnnotationError && snackbar.showSnackbar(pdfWriteErrorMessage, pdfWriteRetry,
-                duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) model.retryPdfAnnotations()
+        if (pdfAnnotationError && snackbar.showMessage(pdfWriteErrorMessage, MessageTone.PROBLEM, pdfWriteRetry)) model.retryPdfAnnotations()
     }
     val copy: (String) -> Unit = { text -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(book?.title, text))) } }
 
@@ -179,7 +183,7 @@ internal fun PdfReaderScreen(
             finished -> model.saveCompletionReview(onExitToLibrary)
         }
     }
-    FrogReaderTheme(theme, appSettings.dynamicColor) {
+    FrogReaderTheme(theme, appSettings.dynamicColor, typography = MaterialTypography, motionScheme = MaterialTheme.motionScheme) {
         val scheme = MaterialTheme.colorScheme
         val colors = readerColors(theme, scheme)
         val notice = updateNotice.takeIf { state is PdfReaderState.Ready && book != null }
@@ -205,6 +209,7 @@ internal fun PdfReaderScreen(
                             notes = notes,
                             // ReaderUpdateLayout is an overlay and never shrinks the reader viewport.
                             hasUpdateNotice = false,
+                            darkTheme = theme.isDark(),
                         )
                         if (panel == 3) FrogReaderTheme(appTheme, appSettings.dynamicColor) {
                             com.example.frogreader.ui.library.BookInfoScreen(bookId = bookId, onBack = { panel = 0 })
@@ -263,6 +268,7 @@ internal fun PdfReadingSurface(
     interactionsEnabled: Boolean = active,
     notes: PdfNotesState = rememberPdfNotesState(book.id, model.writeSessionId),
     hasUpdateNotice: Boolean = false,
+    darkTheme: Boolean = colors.background.luminance() < 0.5f,
 ) {
     val readerSettings by model.settings.collectAsStateWithLifecycle()
     val background = colors.background
@@ -272,11 +278,14 @@ internal fun PdfReadingSurface(
                 PdfCapabilities.normalizeLocation(it, document.pageCount)
             }
     }
+    val initialPage = remember(document) {
+        initialLocation?.pageIndex ?: PdfCapabilities.pageAt(book.progress.fraction, document.pageCount)
+    }
     var currentLocation by remember { mutableStateOf(initialLocation) }
-    var singlePageIndex by remember { mutableIntStateOf(initialLocation?.pageIndex ?: 0) }
+    var singlePageIndex by remember { mutableIntStateOf(initialPage) }
     var singlePage by remember { mutableStateOf(readerSettings.pdfSinglePage) }
     var incomingSinglePage by remember { mutableStateOf<Boolean?>(null) }
-    var incomingPageIndex by remember { mutableIntStateOf(initialLocation?.pageIndex ?: 0) }
+    var incomingPageIndex by remember { mutableIntStateOf(initialPage) }
     var continuousGeneration by remember { mutableIntStateOf(0) }
     var pagesGeneration by remember { mutableIntStateOf(0) }
     var continuousTarget by remember { mutableStateOf(initialLocation) }
@@ -304,7 +313,7 @@ internal fun PdfReadingSurface(
     DisposableEffect(pageViewports) { onDispose { pageViewports.close() } }
     val continuousViewport = remember(document, continuousGeneration) {
         val loc = continuousTarget
-        val startPage = loc?.pageIndex ?: 0
+        val startPage = loc?.pageIndex ?: initialPage
         val fallback = document.unwrapCachedPdfDocument()?.nearestCachedPageInfo(startPage)
         PdfPageViewport(
             document = document,
@@ -312,7 +321,7 @@ internal fun PdfReadingSurface(
                 pageIndex = loc.pageIndex, x = loc.x, y = loc.y, zoom = loc.zoom, fitWholePage = false,
                 fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
             ) else PdfInitialViewport(
-                pageIndex = 0, fitWholePage = false,
+                pageIndex = startPage, fitWholePage = false,
                 fallbackPageWidth = fallback?.width ?: 0, fallbackPageHeight = fallback?.height ?: 0,
             ),
         )
@@ -362,6 +371,9 @@ internal fun PdfReadingSurface(
     val outline by model.outline.collectAsStateWithLifecycle()
     val navigation by model.navigation.collectAsStateWithLifecycle()
     val app by model.appSettings.collectAsStateWithLifecycle()
+    val pageColorStyle = remember(colors, app.autoInvertPdf, darkTheme) {
+        pdfPageColorStyle(colors, invert = app.autoInvertPdf && darkTheme)
+    }
     val scope = rememberCoroutineScope()
     var searchMode by rememberSaveable(book.id) { mutableStateOf(PdfSearchMode.TEXT) }
     val panelFraction = remember { mutableFloatStateOf(0f) }
@@ -372,7 +384,7 @@ internal fun PdfReadingSurface(
         val failures = (document as? StabilizedPdfDocument)?.selectionFailures
             ?: (document as? CompatibilityPdfDocument)?.selectionFailures
         failures?.collect {
-            snackbar.showSnackbar(selectionFailureMessage)
+            snackbar.showMessage(selectionFailureMessage, MessageTone.PROBLEM)
         }
     }
     val rawSelection = viewer.currentSelection
@@ -917,7 +929,7 @@ internal fun PdfReadingSurface(
                                 native.setHighlights(pageHighlights(index..index, true))
                             }
                         }
-                        PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize()) { openLink(it, sheet.document) }
+                        PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize(), pageColorStyle) { openLink(it, sheet.document) }
                     }
                 }
             }
@@ -925,7 +937,7 @@ internal fun PdfReadingSurface(
         @Composable
         fun ContinuousLayer(layerModifier: Modifier) {
             key(document, continuousGeneration) {
-                PdfPageViewer(continuousViewport, colors, size, layerModifier) {
+                PdfPageViewer(continuousViewport, colors, size, layerModifier, pageColorStyle) {
                     openLink(it, document)
                 }
             }

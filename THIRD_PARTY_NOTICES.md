@@ -48,6 +48,7 @@ OFL, reserve additional font names, or alter the third-party icon licence.
 | JSR305 annotations (Guava dependency) | New BSD upstream notice; Apache-2.0 in Maven metadata | [Original FindBugs notice](https://github.com/findbugsproject/findbugs/blob/master/findbugs/licenses/LICENSE-jsr305.txt) |
 | jsoup | MIT | [jsoup](https://jsoup.org/), Copyright (c) 2009–2026 Jonathan Hedley; [full notice](app/src/main/assets/licenses/jsoup-MIT.txt) |
 | commonmark-java and its GFM table/strikethrough extensions | BSD-2-Clause | [commonmark-java](https://github.com/commonmark/commonmark-java), Copyright (c) 2015 Atlassian Pty Ltd; [full notice](app/src/main/assets/licenses/commonmark-BSD.txt) |
+| Mermaid 12.4.1, bundled for offline Markdown diagrams | MIT, with additional bundled notices | [Published Mermaid release](https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4012.4.1), [MIT licence](app/src/main/assets/licenses/mermaid-MIT.txt), [bundled notices](app/src/main/assets/licenses/mermaid-third-party-notices.txt) |
 | Rust standard library 1.90.0 and native engine crates (versions in `rust/Cargo.lock`), including `comrak 1.3.0`, `brotli-decompressor 6.4.0`, `alloc-stdlib 0.3.0` and `alloc-no-stdlib 3.0.0` | MIT, Apache-2.0, MPL-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, Unicode-3.0, Unicode-DFS-2016 and other upstream licences in the full notices | [Rust 1.90.0](https://github.com/rust-lang/rust/tree/1.90.0), [comrak](https://github.com/kivikakk/comrak), [jni-rs](https://github.com/jni-rs/jni-rs), [zip](https://github.com/zip-rs/zip2), [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs), [rust-brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor), [rust-alloc-no-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib), [full Rust notices](app/src/main/assets/licenses/rust-third-party-notices.txt) |
 
 The unmodified MPL-2.0 source used in the APK is available from the published
@@ -59,6 +60,9 @@ source archives. The in-app Rust notices contain the same links and the MPL text
 
 Markdown parsing uses [comrak 1.3.0](https://static.crates.io/crates/comrak/comrak-1.3.0.crate)
 (`BSD-2-Clause`), Copyright (c) 2017–2025 Comrak contributors.
+Markdown formula conversion uses [pulldown-latex 0.8.0](https://docs.rs/crate/pulldown-latex/0.8.0)
+(`MIT`) and its allocator dependency [bumpalo 3.20.4](https://docs.rs/crate/bumpalo/3.20.4)
+(`MIT OR Apache-2.0`). Their licences are included in the in-app Rust notices.
 Chapter markup uses [html5ever 0.40.1](https://static.crates.io/crates/html5ever/html5ever-0.40.1.crate)
 and [quick-xml](https://github.com/tafia/quick-xml). Character decoding uses
 [encoding_rs 0.8.35](https://static.crates.io/crates/encoding_rs/encoding_rs-0.8.35.crate).

@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -16,7 +17,7 @@ import java.io.File
  */
 class ContentHashTest {
 
-    private val testDir = File("build/tmp/content_hash_test")
+    private val testDir = testWorkspace("content_hash_test")
 
     @Before
     fun setUp() {

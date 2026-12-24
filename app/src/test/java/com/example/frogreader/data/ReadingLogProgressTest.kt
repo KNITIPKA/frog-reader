@@ -3,6 +3,7 @@ package com.example.frogreader.data
 import android.content.Context
 import com.example.frogreader.data.backup.BackupArchive
 import com.example.frogreader.data.model.*
+import com.example.frogreader.ui.profile.readingLogPage
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Before
@@ -50,6 +51,18 @@ class ReadingLogProgressTest {
         val abandoned = repo.readingLog.value.single()
         repo.saveReadingLogEntry(abandoned.copy(review = "A later edit", progressFraction = .1f))
         assertEquals(.72f, repository().readingLog.value.single().progressFraction)
+    }
+
+    @Test fun `a remembered reading takes the progress its editor chose`() = runTest {
+        val repo = repository()
+        val id = repo.saveReadingLogEntry(ReadingLogEntry("", "Paper", source = ReadingLogSource.PAPER,
+            status = ReadingLogStatus.IN_PROGRESS, progressFraction = .2f))
+        val saved = repo.readingLog.value.first { it.id == id }
+        repo.saveReadingLogEntry(saved.copy(progressFraction = .55f))
+        assertEquals(.55f, repository().readingLog.value.first { it.id == id }.progressFraction)
+        // An older draft that never knew a progress does not erase it.
+        repo.saveReadingLogEntry(saved.copy(progressFraction = null))
+        assertEquals(.55f, repository().readingLog.value.first { it.id == id }.progressFraction)
     }
 
     @Test fun `resuming and abandoning again records the new stopping point`() = runTest {
@@ -139,6 +152,25 @@ class ReadingLogProgressTest {
             assertEquals(original, repo.readingLog.value.single())
             assertEquals(ReadingStatus.READING, repo.bookById("book")!!.status)
         } finally { StoreFixture.unblockWrites(temporary.root) }
+    }
+
+    @Test fun `pages of a paper book are kept through edits and backups`() = runTest {
+        val repo = repository()
+        val id = repo.saveReadingLogEntry(ReadingLogEntry("", "Paper", source = ReadingLogSource.PAPER,
+            status = ReadingLogStatus.ABANDONED, progressFraction = 64 / 400f, pageCount = 400))
+        repo.setReadingLogReview(id, "Too long")
+        val out = ByteArrayOutputStream()
+        BackupArchive.write(out, temporary.root, BackupSettings(), BackupMode.DATA, "test", 1)
+        repo.deleteReadingLogEntry(id)
+        BackupArchive.restore(out.toByteArray().inputStream(), temporary.root, File(temporary.root, "books"), File(temporary.root, "covers"))
+        repo.reloadAndSweepAfterRestore()
+        val restored = repository().readingLog.value.first { it.id == id }
+        assertEquals(400, restored.pageCount)
+        assertEquals("Too long", restored.review)
+        assertEquals(64, readingLogPage(restored.progressFraction, restored.pageCount))
+        // The reader may also take the number back.
+        repo.saveReadingLogEntry(restored.copy(pageCount = null))
+        assertNull(repository().readingLog.value.first { it.id == id }.pageCount)
     }
 
     @Test fun `data and full backups retain stopped percentage after deleting the ebook`() = runTest {

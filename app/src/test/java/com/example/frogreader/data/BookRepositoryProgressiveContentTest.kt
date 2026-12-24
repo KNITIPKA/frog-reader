@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import androidx.compose.ui.text.AnnotatedString
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookContent
@@ -26,7 +27,7 @@ import org.junit.Before
 import org.junit.Test
 
 class BookRepositoryProgressiveContentTest {
-    private val directory = File("build/tmp/test_files")
+    private val directory = testWorkspace("test_files")
     private val book = Book(
         id = "progressive", title = "Long book", author = "Author", format = BookFormat.EPUB,
         fileName = "progressive.epub", coverFileName = "cover.png",
@@ -52,7 +53,7 @@ class BookRepositoryProgressiveContentTest {
     }
 
     @Test fun `reader receives prefix while ordinary load still waits for the same complete parse`() = runTest {
-        val repository = BookRepository(null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val calls = AtomicInteger()
         val release = CountDownLatch(1)
         val previewReceived = CompletableDeferred<BookContent>()
@@ -84,7 +85,7 @@ class BookRepositoryProgressiveContentTest {
     }
 
     @Test fun `late reader replays preload prefix and cancellation never starts a duplicate parse`() = runTest {
-        val repository = BookRepository(null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val calls = AtomicInteger()
         val published = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
@@ -118,7 +119,7 @@ class BookRepositoryProgressiveContentTest {
 
     @Test fun `replaced source cannot publish its old prefix or populate the final cache`() = runTest {
         val currentBooks = MutableStateFlow(listOf(book))
-        val repository = object : BookRepository(null) {
+        val repository = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
             override val books = currentBooks
         }
         val parsing = CompletableDeferred<Unit>()
@@ -157,7 +158,7 @@ class BookRepositoryProgressiveContentTest {
 
     @Test fun `progressive API honors existing load overrides for EPUB and other formats`() = runTest {
         val calls = AtomicInteger()
-        val repository = object : BookRepository(null) {
+        val repository = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
             override suspend fun loadContent(book: Book): BookContent {
                 calls.incrementAndGet()
                 return complete

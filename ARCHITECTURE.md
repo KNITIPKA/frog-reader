@@ -1,110 +1,65 @@
-# FrogReader Architecture Guide 🐸📖
+# Architecture
 
-## 1. System Overview
-
-FrogReader is an offline-first, native Android e-book reader engineered for high-fidelity typography, split atomic persistence, and robust format parsing. It is written in **Kotlin 2.x** and **Jetpack Compose (Material 3 Expressive)**.
+FrogReader is an offline Android e-book reader: one app module, a forked PDF viewer module and a Rust engine.
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                       Compose UI Layer                      │
-│   LibraryScreen   │   ReaderScreen   │   SettingsScreen     │
-└──────────────┬──────────────────┬─────────────────┬─────────┘
-               │                  │                 │
-┌──────────────▼──────────────────▼─────────────────▼─────────┐
-│                       ViewModel Layer                       │
-│    LibraryViewModel    │    ReaderViewModel   │   Settings  │
-└──────────────┬──────────────────┬───────────────────────────┘
-               │                  │
-┌──────────────▼──────────────────▼───────────────────────────┐
-│                      Repository Layer                       │
-│      BookRepository     │  SettingsRepo  │   StatsRepo      │
-│   (Diffing & Routing)   │   (DataStore)  │   (Reading)      │
-└──────────────┬──────────────────────────────────────────────┘
-               │
-┌──────────────▼──────────────────────────────────────────────┐
-│                    Persistence & Engine                     │
-│  AtomicJsonFile (library.json, userdata.json, progress.json)│
-│  Format Parsers (EPUB, FB2, MOBI/KF8) & Typography (Brotli) │
-│  Backup Engine (BackupArchive, SafFolderTarget, WorkManager)│
-└─────────────────────────────────────────────────────────────┘
+app/          Kotlin and Compose application
+pdf-viewer/   AndroidX PDF viewer fork, see pdf-viewer/UPSTREAM.md
+rust/         frogreader-core: archive, parsing, cache and search code called over JNI
 ```
 
----
+`minSdk` 28, `targetSdk` 36, `compileSdk` 37. Library versions are in `gradle/libs.versions.toml`.
 
-## 2. Platform & SDK Compatibility
+## Layers
 
-- **Minimum SDK (`minSdk`)**: 26 (Android 8.0 Oreo). Ensures compatibility with >98% of active Android devices worldwide.
-- **Target SDK (`targetSdk`)**: 36.
-- **Compile SDK (`compileSdk`)**: 37 (release version).
-- **Compatibility Invariant**: API 28+ and API 29+ platform features (e.g. `BiometricPrompt`, `BiometricManager`) must always be guarded with runtime checks (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q` or `VERSION_CODES.P`). Never raise `minSdk` without explicit justification.
+```
+ui/      Compose screens and their ViewModels
+data/    repositories, database, parsers, backup, updates
+engine/  Kotlin side of the JNI bridge
+rust/    native implementation
+```
 
----
+Screens observe `StateFlow`s from ViewModels. ViewModels call repositories owned by `FrogReaderApp`. There is no dependency injection framework.
 
-## 3. Data Persistence & Storage Architecture
+## Interface
 
-Data is cleanly separated into three JSON documents in internal storage (`context.filesDir`), partitioned by owner and mutation frequency:
+- `MainActivity.kt` handles launch, incoming files, the app lock and the navigation graph. Routes are in `ui/nav/Routes.kt`. `AppPages` shows the page in front and `PageStage` moves pages; history, saved state and view models stay with Navigation Compose.
+- `ui/dock/` is the single bottom dock of the app. A screen describes its actions with `ScreenDock(DockSpec(...))`; `DockHost` keeps them per navigation entry, `DockMotion.kt` matches old tiles to new ones and moves them, `DockBar.kt` draws them. `DockPage` is a full-screen page that shares the dock. A route that always has actions is listed in `hasDock()` (`AppTransitions.kt`), so the dock waits for it instead of leaving.
+- `ui/motion/` holds everything that moves or vibrates outside the reader: `FrogMotion` (springs and ready transitions), `FrogMotionScheme` for Material parts, `pressScale`, `risingPage` with `rememberBackPeek`, `slideAway` for bottom panels, `FrogHaptics`. Pages of the app are moved only by `ui/nav/PageStage.kt`. Rules: [docs/motion.md](docs/motion.md).
+- `ui/nav/MainScaffold.kt` hosts the dock, adds the library tabs, the continue-reading card and the Add menu (`DockHero.kt`, `DockActions.kt`).
+- `ui/theme/` is the only place with palette literals. `ColorSchemes.kt` has the four fixed Material schemes, `SurfaceRoles.kt` has surfaces and state colors derived from a scheme, `FrogColors.kt` has roles Material lacks, `MarkdownPalettes.kt` has reading-page colors for Markdown.
+- `FrogTypography` styles the app. The reader restores `MaterialTypography`, so app styling cannot shift reader controls.
 
-| Document | Purpose | Mutated When | Safety Invariant |
-|---|---|---|---|
-| `library.json` | Book metadata derived by parsing (titles, authors, formats, covers, word counts, shelves). | On import, edit, or shelving. | Can be reconstructed by re-parsing book files if lost. |
-| `userdata.json` | Irreplaceable user creations: quotes, bookmarks, notes, star ratings, reviews, and per-book reader settings. | When the user creates notes, bookmarks, or changes ratings. | **Irreplaceable**. Must never be overwritten by metadata refreshes or high-frequency updates. |
-| `progress.json` | Current reading position (page index, char offset, percentage). | On every settled page flip. | Separated from `userdata.json` so high-frequency writes never risk user notes or bookmarks. |
+Settled design decisions are in [docs/design-system.md](docs/design-system.md).
 
-### 3.1 Atomic File Storage (`AtomicJsonFile`)
-All file-based persistence routes through `AtomicJsonFile.kt`:
-1. Write to `.tmp` file.
-2. Flush to physical storage via `FileOutputStream.fd.sync()`.
-3. Backup existing target to `.bak`.
-4. Atomically rename `.tmp` to target.
-5. Automatic fallback to `.bak` if primary file decode fails. Never write a store with a bare `writeText`.
+## Data
 
-### 3.2 Unified `BookRepository` Diffing
-- `BookRepository` presents cohesive `Book` domain models to the UI.
-- On save/update, `BookRepository` computes a diff between the old and new `Book` objects and automatically routes changes to `library.json`, `userdata.json`, and/or `progress.json`. Callers must not have to declare what they changed.
-- Stamps `updatedAtMillis` and maintains deletion tombstones for future device synchronization.
+Everything about the library lives in one SQLite database, `files/databases/frogreader.db`: books, progress, folders, quotes, bookmarks, the queue, the reading log, daily statistics, reading intervals and search indexes. It uses Room 3 with `BundledSQLiteDriver`, WAL and foreign keys. Schemas are exported to `app/schemas/`.
 
-### 3.3 Model Serialization & R8
-- Serialization uses `kotlinx.serialization`.
-- **Backward Compatibility Rule**: Any newly added field on `@Serializable` data classes must define a default value to prevent deserialization crashes with existing stored data.
-- Domain models in `com.example.frogreader.data.model` are preserved in release builds by `app/src/main/keepRules/rules.keep`.
+- `BookRepository` exposes whole `Book` objects. It compares old and new values and writes only the changed rows in a transaction.
+- Searchable tables have `doc_id INTEGER PRIMARY KEY AUTOINCREMENT` and a separate text `id`. FTS5 indexes point at `doc_id`, which `VACUUM` does not change.
+- App settings are in DataStore through `SettingsRepository`.
+- `AtomicJsonFile` remains only for first-launch state and the PDF outline cache. New user data does not go there.
+- Book files, covers and fonts are private files. Parsed content and page caches are in the cache directory and can be rebuilt from the book.
 
----
+## Reading engine
 
-## 4. Reading, Parsing & Typography Engine
+Supported formats: EPUB 2/3, FB2, MOBI/KF8 (AZW3), TXT, Markdown (single files and vaults) and PDF.
 
-### 4.1 Normalized Document Model (`BookContent`)
-All supported book formats parse into a shared, reflowable document tree (`BookContent`):
-- `Chapter`: Depth hierarchy, title, elements.
-- `ContentElement`: `Paragraph` (rich `AnnotatedString`), `Heading`, `Image` (block & inline), `Table`, `Spacer`.
-- `Note`: Semantic footnotes and popups.
+- Reflowable formats become one `BookContent` model of chapters and elements, so pagination, scrolling, search, quotes and settings work the same for all of them.
+- Rust reads archives and packages, splits FB2 and TXT, unpacks MOBI, decodes WOFF2, stores the chunked FRB cache, searches text and makes the background grain. Kotlin maps XHTML and CSS to the model (`HtmlMapper`, `CssResolver`). See [rust/README.md](rust/README.md).
+- `Pagination.kt` measures pages in the background and `PaginationCache.kt` keeps the result. Raise its format version when page geometry changes, or readers will see old page breaks.
+- PDF uses the forked viewer. A separate `:pdf_text` process does text work, so a malformed file cannot take the app down. See [docs/pdf-support.md](docs/pdf-support.md).
 
-### 4.2 Supported Formats & Parsers
-- **EPUB 2 / EPUB 3 (`EpubParser.kt`)**: OPF manifest, spine navigation, NCX / NAV table of contents, CSS stylesheets with recursive `@import`, and standalone SVG spine pages.
-- **FB2 2.x (`Fb2Parser.kt`)**: XML pull parsing with an automated repair pass for unescaped entities (`&nbsp;`, `&mdash;`, bare `&`). Supports poems, stanzas, epigraphs, text-authors, and inline base64 images.
-- **MOBI / KF8 / PalmDoc (`MobiParser.kt`, `Kf8Assembler.kt`)**: PalmDoc LZ77 decompression, PDB record extraction, MOBI header decoding, Huffman/CDIC decompression, and KF8 skeleton/fragment assembly.
+`ui/reader/ReaderScreen.kt` connects the pieces: `PagedReader.kt` and `ScrollReader.kt` are the two reading modes, `RenderPart.kt` draws one element, `ReaderBars.kt` holds the controls, `ReaderNotes.kt` handles footnotes.
 
-### 4.3 Typography, Fonts & Brotli WOFF2
-- **WOFF2 Font Decompression (`Woff2Decoder.kt`)**: Decompresses WOFF2 font tables into standard OpenType/TrueType bytes using Google's pure-Java Brotli decoder (`org.brotli:dec:0.1.2`).
-- **WOFF Font Decompression (`WoffDecoder.kt`)**: Decompresses WOFF tables via zlib.
-- **Font Obfuscation (`FontObfuscation.kt`)**: De-obfuscates Adobe and IDPF XOR mask byte transformations.
-- **Font Loading Resilience**: Native font instantiation uses `Typeface.Builder` wrapped in `runCatching` with fallback to `FontFamily.Serif` or bundled `LiterataFamily` to prevent system crashes on customized Android 8.0 ROMs.
-- **CSS Engine (`CssResolver.kt`, `CssCalc.kt`)**: Full support for CSS inheritance, specificity, relative units (`em`, `rem`, `%`), list markers, `calc()`, drop caps (`::first-letter`), and media query filtering (`screen` vs `print`).
+## Backup
 
-### 4.4 Pagination Engine (`Pagination.kt`)
-- Background page calculation using Compose `TextMeasurer` on `Dispatchers.Default`.
-- `PaginationCache.kt` caches calculated page slices per book and layout dimension for instant page turns and responsive orientation changes.
-- Cross-page text selection, gestures, handles, and floating action pill.
+A backup is a zip with a compact database snapshot made by `VACUUM INTO`, `settings.json`, fonts and covers, plus the book files in full mode. Restore checks the staged snapshot with `quick_check`, `foreign_key_check` and Room before swapping it in, and keeps a rollback copy. The code is in `data/backup/`; the format version is `BackupManifest.FORMAT_VERSION`.
 
----
+## Tests
 
-## 5. Backup & Disaster Recovery (`data/backup/`)
-
-- **Independent Archive Format (`BackupArchive.kt`)**:
-  - Encapsulated `.zip` archive containing `BackupManifest` and serialized `Book` models.
-  - No Android framework types, enabling 100% JVM unit testability.
-  - Decoupled from on-disk JSON file layouts: future storage refactorings do not break existing backup archives. Bump `BackupManifest.FORMAT_VERSION` only for breaking changes older readers could not survive.
-- **Storage Targets (`BackupTarget.kt`)**:
-  - `SafDocumentTarget`: Single picked file.
-  - `SafFolderTarget`: Folder target supporting local storage or cloud storage providers (Google Drive, Dropbox, Nextcloud).
-- **Automated Scheduled Backups (`ScheduledBackup.kt`)**:
-  - Background WorkManager periodic worker with automated 5-snapshot rotation (`BackupRotationTest`).
+- `app/src/test`: unit tests on the JVM with the real SQLite driver and the real Rust library. They run in parallel processes, so files go through `testWorkspace(...)`.
+- `app/src/testDebug/.../screens`: renders the running app to images, see [docs/ui-verification.md](docs/ui-verification.md).
+- `app/src/androidTest`: checks that need a device.
+- `app/src/debug`: Compose previews and debug-only screens.

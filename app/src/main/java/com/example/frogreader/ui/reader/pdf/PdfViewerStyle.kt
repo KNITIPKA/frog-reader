@@ -23,16 +23,66 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.pdf.view.PdfInitialViewport
+import androidx.pdf.view.PdfPageColorStyle
 import androidx.pdf.view.PdfView
 import androidx.pdf.view.PdfViewHostConfig
 import com.example.frogreader.R
 import com.example.frogreader.ui.reader.ReaderColors
+import com.example.frogreader.ui.reader.contrastRatio
+
+/**
+ * Builds the native [PdfPageColorStyle] for a PDF viewport.
+ *
+ * When [invert] is false, pages preserve their original authored colors. When [invert] is true,
+ * pages map white/black onto the active dark theme's paper and ink while preserving chromatic hues,
+ * and selection overlays use a theme-matched tint calibrated for >= 4.6:1 contrast under SCREEN.
+ */
+internal fun pdfPageColorStyle(
+    colors: ReaderColors,
+    invert: Boolean,
+): PdfPageColorStyle {
+    if (!invert) return PdfPageColorStyle.Default
+    val paper = colors.background
+    val ink = colors.text
+    val selection = readableDarkPdfSelection(colors.accent, paper, ink)
+    return PdfPageColorStyle(
+        invert = true,
+        paperColor = paper.toArgb(),
+        inkColor = ink.toArgb(),
+        selectionColor = selection.toArgb(),
+        selectionHandleColor = colors.accent.toArgb(),
+    )
+}
+
+private fun readableDarkPdfSelection(accent: Color, paper: Color, ink: Color): Color {
+    fun screenBlend(dst: Color, src: Color): Color = Color(
+        red = (dst.red + src.red - dst.red * src.red).coerceIn(0f, 1f),
+        green = (dst.green + src.green - dst.green * src.green).coerceIn(0f, 1f),
+        blue = (dst.blue + src.blue - dst.blue * src.blue).coerceIn(0f, 1f),
+        alpha = 1f,
+    )
+    fun selectionFor(alpha: Float): Color = accent.copy(alpha = alpha).compositeOver(Color.Black)
+    fun readable(alpha: Float): Boolean {
+        val tint = selectionFor(alpha)
+        return contrastRatio(screenBlend(ink, tint), screenBlend(paper, tint)) >= 4.6f
+    }
+    val preferred = 0.42f
+    if (readable(preferred)) return selectionFor(preferred)
+    var lower = 0f
+    var upper = preferred
+    repeat(12) {
+        val middle = (lower + upper) / 2f
+        if (readable(middle)) lower = middle else upper = middle
+    }
+    return selectionFor(lower)
+}
 
 /**
  * Bridge the Compose reader palette to the embedded View without changing the activity theme
@@ -43,6 +93,7 @@ internal fun PdfViewerStyle(
     colors: ReaderColors,
     document: androidx.pdf.PdfDocument? = null,
     initialViewport: PdfInitialViewport? = null,
+    pageColorStyle: PdfPageColorStyle = PdfPageColorStyle.Default,
     content: @Composable (attachDocument: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -55,6 +106,7 @@ internal fun PdfViewerStyle(
     val currentTopInset by rememberUpdatedState(topInset)
     val currentBottomInset by rememberUpdatedState(bottomInset)
     val currentInitialViewport by rememberUpdatedState(initialViewport)
+    val currentPageColorStyle by rememberUpdatedState(pageColorStyle)
     val styled = remember(context) {
         PdfViewerContext(
             base = context,
@@ -62,13 +114,16 @@ internal fun PdfViewerStyle(
             topInset = { currentTopInset },
             bottomInset = { currentBottomInset },
             initialViewportProvider = { currentInitialViewport },
+            pageColorStyleProvider = { currentPageColorStyle },
         )
     }
     var lastAppliedColors by remember { mutableStateOf(colors) }
+    var lastAppliedPageColorStyle by remember { mutableStateOf(pageColorStyle) }
     CompositionLocalProvider(LocalContext provides styled) { content(true) }
     SideEffect {
-        if (lastAppliedColors != colors) {
+        if (lastAppliedColors != colors || lastAppliedPageColorStyle != pageColorStyle) {
             lastAppliedColors = colors
+            lastAppliedPageColorStyle = pageColorStyle
             composeView.findPdfView(document)?.refreshThemeColors()
         }
     }
@@ -80,10 +135,12 @@ private class PdfViewerContext(
     topInset: () -> Int,
     bottomInset: () -> Int,
     private val initialViewportProvider: () -> PdfInitialViewport?,
+    private val pageColorStyleProvider: () -> PdfPageColorStyle,
 ) : ContextThemeWrapper(base, R.style.ThemeOverlay_FrogReader_PdfViewer), PdfViewHostConfig {
     private val readerResources = PdfViewerResources(base.resources, colors, topInset, bottomInset)
     override fun getResources(): Resources = readerResources
     override fun initialViewport(): PdfInitialViewport? = initialViewportProvider()
+    override fun pageColorStyle(): PdfPageColorStyle = pageColorStyleProvider()
 }
 
 /**

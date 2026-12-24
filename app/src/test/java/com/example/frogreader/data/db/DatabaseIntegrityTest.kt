@@ -232,7 +232,7 @@ class DatabaseIntegrityTest {
         val db = DatabaseManager.getDatabase(root)
         db.bookDao().saveBookEntity(book("schema-fixture"))
         assertEquals("Title schema-fixture", db.bookDao().getBookById("schema-fixture")?.title)
-        assertEquals(3L, inspect(root) { it.longValue("PRAGMA user_version") })
+        assertEquals(6L, inspect(root) { it.longValue("PRAGMA user_version") })
     }
 
     @Test
@@ -253,6 +253,11 @@ class DatabaseIntegrityTest {
         inspect(root) { connection ->
             // v1 and v2 share table layouts. Reproduce v1's derived decomposed-Unicode text,
             // while leaving the exact source data and every stable integer key untouched.
+            connection.execSQL("DROP TABLE session_marks")
+            connection.execSQL("DROP TABLE reading_intervals")
+            connection.execSQL("ALTER TABLE books DROP COLUMN archived")
+            connection.execSQL("ALTER TABLE reading_log DROP COLUMN page_count")
+            connection.execSQL("ALTER TABLE shelves DROP COLUMN folder_color")
             connection.execSQL("ALTER TABLE shelves DROP COLUMN sort_mode")
             for (table in DatabaseSearchTables.all) {
                 connection.execSQL("UPDATE ${table.fts} SET ${table.columns.first()} = 'іжа и мріі'")
@@ -269,11 +274,34 @@ class DatabaseIntegrityTest {
         assertEquals(0.6f, db.bookDao().getProgressByBookId("preserved")?.fraction)
         assertEquals(123L, db.statsAndAchievementsDao().getDailyStat("2026-10-29")?.seconds)
         inspect(root) { connection ->
-            assertEquals(3L, connection.longValue("PRAGMA user_version"))
+            assertEquals(6L, connection.longValue("PRAGMA user_version"))
             DatabaseIntegrityChecks.validateSearchIndexes(connection)
             for (table in DatabaseSearchTables.all) {
                 assertEquals(table.fts, 1L, connection.longValue("SELECT count(*) FROM ${table.fts} WHERE ${table.fts} MATCH 'їжа'"))
             }
+        }
+    }
+
+    @Test
+    fun `page count migration keeps every reading and starts without pages`() = runBlocking {
+        val root = newRoot()
+        val old = DatabaseManager.getDatabase(root)
+        val docId = old.readingListsDao().saveLogEntry(ReadingLogEntity(
+            id = "log", title = "Paper", source = "PAPER", status = "ABANDONED", review = "Kept", ratingHalfStars = 7, progressFraction = .16f,
+        ))
+        DatabaseManager.closeForFilesRoot(root)
+        inspect(root) { connection ->
+            connection.execSQL("ALTER TABLE reading_log DROP COLUMN page_count")
+            connection.execSQL("PRAGMA user_version = 5")
+        }
+
+        val migrated = DatabaseManager.getDatabase(root).readingListsDao()
+        val entry = migrated.getLogEntryById("log")!!
+        assertEquals(docId, migrated.getLogDocId("log"))
+        assertEquals(listOf("Paper", "Kept", 7, .16f, null), listOf(entry.title, entry.review, entry.ratingHalfStars, entry.progressFraction, entry.pageCount))
+        inspect(root) { connection ->
+            assertEquals(6L, connection.longValue("PRAGMA user_version"))
+            DatabaseIntegrityChecks.validateSearchIndexes(connection)
         }
     }
 
@@ -286,11 +314,17 @@ class DatabaseIntegrityTest {
         old.bookDao().saveBookEntity(book("first", "shelf"))
         DatabaseManager.closeForFilesRoot(root)
         inspect(root) { connection ->
+            connection.execSQL("DROP TABLE session_marks")
+            connection.execSQL("DROP TABLE reading_intervals")
+            connection.execSQL("ALTER TABLE books DROP COLUMN archived")
+            connection.execSQL("ALTER TABLE reading_log DROP COLUMN page_count")
+            connection.execSQL("ALTER TABLE shelves DROP COLUMN folder_color")
             connection.execSQL("ALTER TABLE shelves DROP COLUMN sort_mode")
             connection.execSQL("PRAGMA user_version = 2")
         }
 
         val migrated = DatabaseManager.getDatabase(root)
+        assertEquals("DEFAULT", migrated.shelfDao().getShelfById("shelf")?.folderColor)
         assertEquals("LAST_READ", migrated.shelfDao().getShelfById("shelf")?.sortMode)
         assertEquals("shelf", migrated.bookDao().getBookById("second")?.shelfId)
         assertEquals(1, migrated.bookDao().getBookById("second")?.shelfPosition)

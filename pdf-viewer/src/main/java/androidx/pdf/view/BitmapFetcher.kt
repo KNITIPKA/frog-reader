@@ -20,6 +20,7 @@ package androidx.pdf.view
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RectF
@@ -288,8 +289,22 @@ internal class BitmapFetcher(
         return if (fitsSingleRaster(region)) buffered else visible
     }
 
-    fun draw(canvas: Canvas, location: RectF, placeholder: PageLoadingPlaceholder): Boolean =
-        presentation.draw(canvas, location, pageBitmaps, visibleArea, placeholder = placeholder)
+    fun draw(
+        canvas: Canvas,
+        location: RectF,
+        placeholder: PageLoadingPlaceholder,
+        bitmapPaint: Paint = BMP_PAINT,
+        blankPaint: Paint = BLANK_PAINT,
+    ): Boolean =
+        presentation.draw(
+            canvas,
+            location,
+            pageBitmaps,
+            visibleArea,
+            placeholder = placeholder,
+            bitmapPaint = bitmapPaint,
+            blankPaint = blankPaint,
+        )
 
     private fun fetchViewport(board: TileBoard, tiles: List<TileBoard.Tile>) {
         val expected = generation

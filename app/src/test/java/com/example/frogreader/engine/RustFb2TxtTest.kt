@@ -15,6 +15,8 @@ import com.example.frogreader.data.model.BookNavigationEntry
 import com.example.frogreader.data.model.BookNavigationTarget
 import com.example.frogreader.data.model.Chapter
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.INLINE_IMAGE_TAG
+import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.parser.BookParsers
 import com.example.frogreader.data.parser.Fb2Parser
@@ -68,6 +70,29 @@ class RustFb2TxtTest {
     // -------------------------------------------------------------------------
     // M4.1: Native TXT / MD decoding, validation, paragraphs, and slugs
     // -------------------------------------------------------------------------
+
+    @Test
+    fun `Markdown bundle note JNI retains archive references in FRB content`() {
+        requireRust()
+        val content = TextBookParser.parseBundleNote(
+            """
+                # Title
+
+                ![Cover](assets/Тест%2520%20cover.png)
+
+                [Companion](Other%20Note.md#Heading) and ![[assets/Тест image.png|Icon]].
+            """.trimIndent().toByteArray(),
+        )
+        val chapter = content.chapters.single()
+        assertEquals("Title", chapter.title)
+        val image = chapter.elements.filterIsInstance<ContentElement.Image>().single()
+        assertEquals("frog-bundle-image:md:assets/Тест%2520%20cover.png", image.path)
+        val paragraph = chapter.elements.filterIsInstance<ContentElement.Paragraph>().single().text
+        val links = paragraph.getStringAnnotations(MARKDOWN_UNRESOLVED_LINK_TAG, 0, paragraph.length)
+        val images = paragraph.getStringAnnotations(INLINE_IMAGE_TAG, 0, paragraph.length)
+        assertEquals("md:Other%20Note.md#Heading", links.single().item)
+        assertEquals("frog-bundle-image:wiki:assets/Тест image.png", images.single().item)
+    }
 
     @Test
     fun `native text decoder handles BOMs, encodings, and line endings directly`() {
@@ -1552,6 +1577,9 @@ class RustFb2TxtTest {
                 it.writeLong(source.length())
                 it.writeLong(source.lastModified())
                 it.write(digest)
+                if (TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.MD) {
+                    it.writeInt(ChunkedContentCache.MARKDOWN_RENDERER_VERSION)
+                }
             }
         }.toByteArray()
     }

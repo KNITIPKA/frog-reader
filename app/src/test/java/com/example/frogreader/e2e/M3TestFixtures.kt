@@ -1,5 +1,6 @@
 package com.example.frogreader.e2e
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.net.Uri
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.ImportMode
@@ -41,7 +42,7 @@ class MainDispatcherRule : TestWatcher() {
 
 class TestBookRepository(
     initialBooks: List<Book> = emptyList(),
-) : BookRepository(null) {
+) : BookRepository(filesRootOverride = testWorkspace("test_files")) {
 
     private val _testBooks = MutableStateFlow(initialBooks)
     override val books: StateFlow<List<Book>> get() = _testBooks.asStateFlow()
@@ -69,7 +70,7 @@ class TestBookRepository(
     // which has no Context here and threw on every call. importBook is left to
     // the base class, which is stage-then-commit over these two.
     override suspend fun stageImport(uri: Uri): StagedImport = StagedImport(
-        file = File("build/tmp/test_files/staged-test.epub"),
+        file = testWorkspace("test_files/staged-test.epub"),
         metadata = BookMetadata("Imported Book", "Test Author", null),
         format = BookFormat.EPUB,
         title = "Imported Book",

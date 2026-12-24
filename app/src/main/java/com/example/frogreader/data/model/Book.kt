@@ -14,6 +14,29 @@ enum class BookFormat {
     val supportsLibraryMetadataEditing: Boolean get() = this == PDF || supportsMetadataEditing
 }
 
+internal const val MARKDOWN_BUNDLE_METADATA_KEY = "frogreader.markdown.bundle"
+internal const val MARKDOWN_BUNDLE_NOTE_COUNT_KEY = "frogreader.markdown.note_count"
+internal const val MARKDOWN_BUNDLE_LINK_PREFIX = "frogreader.markdown.link."
+internal const val MARKDOWN_BUNDLE_ORIGIN_KEY = "frogreader.markdown.origin"
+internal const val MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY = "frogreader.markdown.source_tree_uri"
+internal const val MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY = "frogreader.markdown.source_doc_id"
+internal const val MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY = "frogreader.markdown.include_pdfs"
+internal const val MARKDOWN_BUNDLE_SYNCED_AT_KEY = "frogreader.markdown.synced_at"
+
+enum class MarkdownBundleOrigin(val wireValue: String) {
+    MDZIP("mdzip"),
+    VAULT("vault"),
+    BUNDLE("bundle");
+
+    companion object {
+        fun fromWire(value: String?): MarkdownBundleOrigin = when (value) {
+            VAULT.wireValue -> VAULT
+            BUNDLE.wireValue -> BUNDLE
+            else -> MDZIP
+        }
+    }
+}
+
 /** Where the user stopped reading, plus an overall 0..1 fraction for the library card. */
 @Serializable
 data class ReadingProgress(
@@ -24,8 +47,8 @@ data class ReadingProgress(
     /**
      * Pages left in the current chapter at the last save, for the library's
      * hero card. -1 = unknown: the reader only paginates in paged mode, so in
-     * scroll mode (the default) there are no pages to count and the card falls
-     * back to showing the remaining percentage.
+     * scroll mode there are no pages to count and the card falls back to
+     * showing the remaining percentage.
      */
     val pagesLeftInChapter: Int = -1,
     /** Pages in the whole book at the last pagination; 0 = unknown. */
@@ -208,7 +231,48 @@ data class Book(
     val additionalMetadata: Map<String, String> = emptyMap(),
     /** Signature of the personal annotations embedded in the current private PDF generation. */
     val pdfAnnotationFingerprint: String? = null,
+    val archived: Boolean = false,
 ) {
+    val isMarkdownBundle: Boolean get() = format == BookFormat.MD &&
+        (fileName?.endsWith(".mdzip", ignoreCase = true) == true || additionalMetadata[MARKDOWN_BUNDLE_METADATA_KEY] == "1")
+
+    val markdownBundleOrigin: MarkdownBundleOrigin? get() = if (isMarkdownBundle) {
+        MarkdownBundleOrigin.fromWire(additionalMetadata[MARKDOWN_BUNDLE_ORIGIN_KEY])
+    } else null
+
+    val markdownBundleNoteCount: Int? get() = if (isMarkdownBundle) {
+        additionalMetadata[MARKDOWN_BUNDLE_NOTE_COUNT_KEY]?.toIntOrNull()?.takeIf { it > 0 }
+    } else null
+
+    val markdownBundleSourceTreeUri: String? get() = if (isMarkdownBundle) {
+        additionalMetadata[MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY]?.takeIf { it.isNotBlank() }
+    } else null
+
+    val markdownBundleSourceDocId: String? get() = if (isMarkdownBundle) {
+        additionalMetadata[MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY]?.takeIf { it.isNotBlank() }
+    } else null
+
+    val markdownBundleIncludePdfs: Boolean get() =
+        additionalMetadata[MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY] != "0"
+
+    val markdownBundleSyncedAtMillis: Long? get() = if (isMarkdownBundle) {
+        additionalMetadata[MARKDOWN_BUNDLE_SYNCED_AT_KEY]?.toLongOrNull()?.takeIf { it > 0L }
+    } else null
+
+    val canRefreshMarkdownBundleFromFolder: Boolean get() =
+        isMarkdownBundle && markdownBundleSourceTreeUri != null
+
+    internal val publishedMetadata: Map<String, String> get() = additionalMetadata.filterKeys {
+        it != MARKDOWN_BUNDLE_METADATA_KEY &&
+            it != MARKDOWN_BUNDLE_NOTE_COUNT_KEY &&
+            it != MARKDOWN_BUNDLE_ORIGIN_KEY &&
+            it != MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY &&
+            it != MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY &&
+            it != MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY &&
+            it != MARKDOWN_BUNDLE_SYNCED_AT_KEY &&
+            !it.startsWith(MARKDOWN_BUNDLE_LINK_PREFIX)
+    }
+
     /** Completion is explicit; a saved page position alone is not a finished reading. */
     val hasFinishedReading: Boolean get() = status == ReadingStatus.FINISHED || finishedAtMillis != null
 
@@ -216,7 +280,10 @@ data class Book(
 }
 
 @Serializable
-enum class ShelfSortMode { LAST_READ, TITLE, AUTHOR, DATE_ADDED }
+enum class FolderColor { DEFAULT, SAGE, BLUE, VIOLET, ROSE, AMBER }
+
+@Serializable
+enum class ShelfSortMode { LAST_READ, TITLE, AUTHOR, DATE_ADDED, SERIES }
 
 /**
  * A named group of books that lives in the same grid as the books themselves.
@@ -245,6 +312,7 @@ data class Shelf(
     val sortKey: Long = 0L,
     override val updatedAtMillis: Long = 0L,
     val sortMode: ShelfSortMode = ShelfSortMode.LAST_READ,
+    val color: FolderColor = FolderColor.DEFAULT,
 ) : Timestamped<Shelf> {
     override fun withUpdatedAt(millis: Long) = copy(updatedAtMillis = millis)
 }

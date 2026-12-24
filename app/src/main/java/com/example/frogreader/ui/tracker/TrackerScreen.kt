@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.QueryStats
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -32,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
+import com.example.frogreader.ui.components.frogIcon
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -51,13 +48,13 @@ fun TrackerScreen(
                 actions = {
                     IconButton(onClick = onOpenStats) {
                         Icon(
-                            Icons.Rounded.QueryStats,
+                            frogIcon(R.drawable.ic_fr_chart_column),
                             contentDescription = stringResource(R.string.stats_title),
                         )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
-                            Icons.Rounded.Settings,
+                            frogIcon(R.drawable.ic_fr_settings),
                             contentDescription = stringResource(R.string.settings_title),
                         )
                     }
@@ -84,7 +81,7 @@ fun TrackerScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Checklist,
+                    imageVector = frogIcon(R.drawable.ic_fr_list_ordered),
                     contentDescription = null,
                     modifier = Modifier.size(56.dp),
                     tint = MaterialTheme.colorScheme.onTertiaryContainer,

@@ -17,6 +17,12 @@ Package authors: The Rust Project Developers
 LICENSE-APACHE is reproduced under cfg-if 1.0.5 — LICENSE-APACHE.
 LICENSE-MIT is reproduced under log 0.4.35 — LICENSE-MIT.
 
+bumpalo 3.20.4 — MIT OR Apache-2.0
+https://github.com/fitzgen/bumpalo
+Source archive: https://static.crates.io/crates/bumpalo/bumpalo-3.20.4.crate
+Package authors: Nick Fitzgerald <fitzgen@gmail.com>
+LICENSE-APACHE is reproduced under cfg-if 1.0.5 — LICENSE-APACHE.
+
 bytes 1.12.1 — MIT
 https://github.com/tokio-rs/bytes
 Package authors: Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>
@@ -230,6 +236,11 @@ proc-macro2 1.0.107 — MIT OR Apache-2.0
 https://github.com/dtolnay/proc-macro2
 Package authors: David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
 
+pulldown-latex 0.8.0 — MIT
+https://github.com/Carlosted/pulldown-latex
+Source archive: https://static.crates.io/crates/pulldown-latex/pulldown-latex-0.8.0.crate
+Package authors: Charles Edward Gagnon
+
 quick-xml 0.42.0 — MIT
 https://github.com/tafia/quick-xml
 
@@ -357,6 +368,33 @@ https://github.com/trifectatechfoundation/zlib-rs
 
 Upstream package licence texts and notices
 
+
+===== bumpalo 3.20.4 — LICENSE-MIT =====
+Copyright (c) 2019 Nick Fitzgerald
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ===== bytes 1.12.1 — LICENSE =====
 
@@ -5606,6 +5644,17 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
+
+===== pulldown-latex 0.8.0 — LICENSE =====
+MIT License
+
+Copyright 2024 Charles Edward Gagnon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ===== quick-xml 0.42.0 — LICENSE-MIT.md =====
 

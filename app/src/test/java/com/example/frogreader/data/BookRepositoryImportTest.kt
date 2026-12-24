@@ -1,9 +1,11 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.net.Uri
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.data.model.anchorText
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.ui.library.ScanFolderState
 import com.example.frogreader.ui.library.ScanRow
@@ -33,13 +35,13 @@ import java.io.InputStream
  */
 class BookRepositoryImportTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
     private val booksDir = File(testDir, "books")
     private val coversDir = File(testDir, "covers")
     private val stagingDir = File(testDir, "staging")
 
     /** Feeds [stageImport] from a real file instead of a ContentResolver. */
-    private class ImportRepository(private val pick: () -> File) : BookRepository(null) {
+    private class ImportRepository(private val pick: () -> File) : BookRepository(filesRootOverride = testWorkspace("test_files")) {
         override fun openStream(uri: Uri): InputStream = pick().inputStream()
         override fun displayNameFor(uri: Uri): String = pick().name
     }
@@ -330,6 +332,41 @@ class BookRepositoryImportTest {
         // Reading it would have produced a hash. Its absence is the proof that
         // the size gate held and the library's bytes were left alone.
         assertNull(repository.books.value.single { it.id == "other" }.contentHash)
+    }
+
+    @Test
+    fun `a removed book is recognised by an ordinary import`() = runTest {
+        picked = fb2(body = "Alpha said a few words here.")
+        val repository = repository()
+        val book = repository.commitImport(repository.stageImport(anyUri), ImportMode.New)
+        repository.addQuote(book.id, Quote("q", "a few words", 0, 1, startItem = 1, startChar = 11, endItem = 1, endChar = 22))
+        repository.resolveRemoval(repository.archive(setOf(book.id), emptySet()), undo = false)
+
+        val same = repository.stageImport(anyUri)
+        assertEquals(DuplicateMatch.SAME_FILE, same.duplicateOf?.match)
+        assertTrue(same.duplicateOf!!.book.archived)
+        repository.discardImport(same)
+
+        picked = fb2(body = "A new preface.</p><p>Alpha said “a few words” here.", name = "other.fb2")
+        val other = repository.stageImport(anyUri)
+        assertEquals(DuplicateMatch.SAME_BOOK, other.duplicateOf?.match)
+        assertEquals(PassagesFound(1, 0), repository.passagesIn(other, other.duplicateOf!!.book))
+        val back = repository.commitImport(other, ImportMode.Replace(book.id))
+        assertFalse(back.archived)
+        val quote = back.quotes.single()
+        val text = repository.loadContent(back).chapters.flatMap { it.elements }[quote.startItem].anchorText()!!
+        assertEquals("a few words", text.substring(quote.startChar, quote.endChar))
+    }
+
+    @Test
+    fun `a book from an early version keeps its fingerprint when removed`() = runTest {
+        booksDir.mkdirs()
+        val file = File(booksDir, "old.fb2").apply { writeBytes(fb2().readBytes()) }
+        StoreFixture.seed(testDir, listOf(Book("old", "War and Peace", format = BookFormat.FB2, fileName = file.name, addedAtMillis = 1)))
+        val repository = repository()
+        val hash = ContentHash.of(file)
+        repository.archive(setOf("old"), emptySet())
+        assertEquals(hash, repository.removedBook("old")?.contentHash)
     }
 
     // ------------------------------------------------------------- replace

@@ -25,7 +25,7 @@ internal fun contentResourcePaths(content: BookContent): Set<String> {
     }
     fun elements(values: List<ContentElement>) {
         for (element in values) when (element) {
-            is ContentElement.Image -> paths += element.path
+            is ContentElement.Image -> if (element.mermaidSource == null) paths += element.path
             is ContentElement.Paragraph -> { text(element.text); element.block?.floatImage?.let { paths += it.path } }
             is ContentElement.Heading -> { text(element.styledText); element.block?.floatImage?.let { paths += it.path } }
             is ContentElement.Table -> {

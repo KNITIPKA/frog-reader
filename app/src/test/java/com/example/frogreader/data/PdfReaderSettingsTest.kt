@@ -1,11 +1,17 @@
 package com.example.frogreader.data
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.example.frogreader.data.backup.BackupArchive
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.ui.reader.contrastRatio
+import com.example.frogreader.ui.reader.pdf.pdfPageColorStyle
+import com.example.frogreader.ui.reader.readerColors
+import com.example.frogreader.ui.theme.isDark
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -83,5 +89,31 @@ class PdfReaderSettingsTest {
         assertEquals(initial.readingMode, changed.readingMode)
         assertEquals(initial.pageTurnAnimation, changed.pageTurnAnimation)
         assertEquals(initial, changed.copy(pdfSinglePage = false))
+    }
+
+    @Test
+    fun `PDF page color style activates only when inverted and keeps legible dark selection`() {
+        fun screenBlend(dst: Color, src: Color): Color = Color(
+            red = (dst.red + src.red - dst.red * src.red).coerceIn(0f, 1f),
+            green = (dst.green + src.green - dst.green * src.green).coerceIn(0f, 1f),
+            blue = (dst.blue + src.blue - dst.blue * src.blue).coerceIn(0f, 1f),
+            alpha = 1f,
+        )
+
+        for (theme in AppTheme.entries) {
+            val colors = readerColors(theme)
+            val off = pdfPageColorStyle(colors, invert = false)
+            assertFalse(off.invert)
+
+            val auto = pdfPageColorStyle(colors, invert = theme.isDark())
+            assertEquals(theme.isDark(), auto.invert)
+            if (theme.isDark()) {
+                assertEquals(colors.background.toArgb(), auto.paperColor)
+                assertEquals(colors.text.toArgb(), auto.inkColor)
+                val sel = Color(auto.selectionColor)
+                val contrast = contrastRatio(screenBlend(colors.text, sel), screenBlend(colors.background, sel))
+                assertTrue("Expected >= 4.6 selection contrast for $theme, got $contrast", contrast >= 4.6f)
+            }
+        }
     }
 }

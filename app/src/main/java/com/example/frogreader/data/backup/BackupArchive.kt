@@ -1,9 +1,14 @@
 package com.example.frogreader.data.backup
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.frogreader.data.db.DatabaseBackupManager
+import com.example.frogreader.data.db.DbJson
 import com.example.frogreader.data.model.BackupManifest
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.data.model.BackupSettings
+import com.example.frogreader.data.parser.MarkdownBundleArchive
+import com.example.frogreader.data.parser.ResourceLimitException
+import com.example.frogreader.data.parser.ThrowingBoundedInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -43,6 +48,8 @@ object BackupArchive {
     internal const val BOOKS_DIR = "books/"
     internal const val COVERS_DIR = "covers/"
     internal const val FONTS_DIR = "fonts/"
+    private const val MAX_MANIFEST_BYTES = 64L * 1024
+    private const val MAX_SETTINGS_BYTES = 8L * 1024 * 1024
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -96,6 +103,16 @@ object BackupArchive {
             val portableSettings = settings.copy(
                 reader = settings.reader.relativizeCustomFontPaths(fontsDir),
             )
+            if (mode == BackupMode.FULL) {
+                for (asset in export.assets) {
+                    val name = asset.fileName?.takeIf(::isBundleName) ?: continue
+                    val file = booksDir?.let { root -> safeName(name)?.let { File(root, it) } }
+                    if (file == null || !file.isFile) throw missingBundle(asset.id)
+                    if (file.length() > MarkdownBundleArchive.MAX_ARCHIVE_BYTES) {
+                        throw BackupFormatException("Markdown bundle for ${asset.id} exceeds the size limit.")
+                    }
+                }
+            }
             val manifest = BackupManifest(
                 formatVersion = BackupManifest.FORMAT_VERSION,
                 appVersion = appVersion,
@@ -173,7 +190,7 @@ object BackupArchive {
             var entry = zip.nextEntry
             while (entry != null) {
                 if (entry.name == MANIFEST) {
-                    return decodeManifest(zip.readBytes().decodeToString())
+                    return decodeManifest(zip.readTextEntry(entry, MAX_MANIFEST_BYTES))
                 }
                 entry = zip.nextEntry
             }
@@ -226,18 +243,17 @@ object BackupArchive {
                 val expected = manifest?.bookCount ?: 0
                 when {
                     name == MANIFEST -> {
-                        manifest = decodeManifest(zip.readBytes().decodeToString())
+                        manifest = decodeManifest(zip.readTextEntry(entry, MAX_MANIFEST_BYTES))
                     }
 
                     name == DATABASE -> {
-                        stagedDbFile.parentFile?.mkdirs()
-                        stagedDbFile.outputStream().use { zip.copyTo(it) }
+                        zip.stageEntry(entry, stagedDbFile)
                         hasDatabase = true
                     }
 
                     // An absent settings file is supported; a present damaged file is rejected.
                     name == SETTINGS -> {
-                        val text = zip.readBytes().decodeToString()
+                        val text = zip.readTextEntry(entry, MAX_SETTINGS_BYTES)
                         settings = try { decodeSettings(text) } catch (e: Exception) {
                             throw BackupFormatException("settings.json inside the backup is damaged.", e)
                         }
@@ -245,8 +261,13 @@ object BackupArchive {
 
                     name.startsWith(BOOKS_DIR) && unpackBooks -> {
                         val safe = safeName(name.removePrefix(BOOKS_DIR)) ?: continue
-                        stagedBooksDir.mkdirs()
-                        File(stagedBooksDir, safe).outputStream().use { zip.copyTo(it) }
+                        val bookFile = File(stagedBooksDir, safe)
+                        if (isBundleName(safe)) {
+                            zip.stageEntry(entry, bookFile, MarkdownBundleArchive.MAX_ARCHIVE_BYTES)
+                            verifyBundle(bookFile, name)
+                        } else {
+                            zip.stageEntry(entry, bookFile)
+                        }
                         val idKey = if ('.' in safe) safe.substringBeforeLast('.') else safe
                         if (bookFiles.put(idKey, safe) != null) {
                             throw BackupFormatException("Duplicate book asset id: $idKey")
@@ -256,15 +277,13 @@ object BackupArchive {
 
                     name.startsWith(COVERS_DIR) && unpackCovers -> {
                         val safe = safeName(name.removePrefix(COVERS_DIR)) ?: continue
-                        stagedCoversDir.mkdirs()
-                        File(stagedCoversDir, safe).outputStream().use { zip.copyTo(it) }
+                        zip.stageEntry(entry, File(stagedCoversDir, safe))
                         covers += safe
                     }
 
                     name.startsWith(FONTS_DIR) && unpackFonts -> {
                         val safe = safeName(name.removePrefix(FONTS_DIR)) ?: continue
-                        stagedFontsDir.mkdirs()
-                        File(stagedFontsDir, safe).outputStream().use { zip.copyTo(it) }
+                        zip.stageEntry(entry, File(stagedFontsDir, safe))
                         fonts += safe
                     }
                 }
@@ -279,6 +298,9 @@ object BackupArchive {
         }
 
         DatabaseBackupManager.validateStagedOrThrow(stagedDbFile)
+        if (readManifest.mode == BackupMode.FULL && unpackBooks) {
+            checkBundleReferences(stagedDbFile, bookFiles)
+        }
 
         return StagedContents(
             manifest = readManifest,
@@ -365,6 +387,71 @@ object BackupArchive {
             Files.copy(file.toPath(), target.toPath())
             FileOutputStream(target, true).use { it.fd.sync() }
             file.name to target.name
+        }
+    }
+
+    private fun validateEntrySize(entry: ZipEntry, maxBytes: Long) {
+        if (entry.size > maxBytes) {
+            throw BackupFormatException("${entry.name} inside the backup exceeds its size limit.")
+        }
+    }
+
+    private fun ZipInputStream.readTextEntry(entry: ZipEntry, maxBytes: Long): String {
+        validateEntrySize(entry, maxBytes)
+        return try {
+            ThrowingBoundedInputStream(this, maxBytes, entry.name).readBytes().decodeToString()
+        } catch (e: ResourceLimitException) {
+            throw BackupFormatException("${entry.name} inside the backup exceeds its size limit.", e)
+        }
+    }
+
+    private fun ZipInputStream.stageEntry(entry: ZipEntry, file: File, maxBytes: Long = Long.MAX_VALUE) {
+        val parent = checkNotNull(file.parentFile)
+        parent.mkdirs()
+        // Large existing books and databases remain limited by the available staging storage.
+        val limit = minOf(maxBytes, parent.usableSpace)
+        validateEntrySize(entry, limit)
+        try {
+            file.outputStream().use { output ->
+                ThrowingBoundedInputStream(this, limit, entry.name).copyTo(output)
+            }
+        } catch (e: ResourceLimitException) {
+            file.delete()
+            throw BackupFormatException("${entry.name} exceeds the file size or available staging storage.", e)
+        }
+    }
+
+    private fun isBundleName(name: String): Boolean =
+        name.endsWith(".${MarkdownBundleArchive.EXTENSION}", ignoreCase = true)
+
+    private fun missingBundle(id: String): BackupFormatException =
+        BackupFormatException("This full backup is missing the Markdown bundle for $id.")
+
+    private fun verifyBundle(file: File, entryName: String) {
+        try {
+            MarkdownBundleArchive(file).use { it.verifyContents() }
+        } catch (e: IOException) {
+            throw BackupFormatException("$entryName inside the backup is a damaged Markdown bundle.", e)
+        }
+    }
+
+    private fun checkBundleReferences(database: File, restoredBooks: Map<String, String>) {
+        fun requireBundle(id: String) {
+            if (restoredBooks[id]?.let(::isBundleName) != true) throw missingBundle(id)
+        }
+        BundledSQLiteDriver().open(database.absolutePath).use { connection ->
+            connection.prepare("SELECT id FROM books WHERE lower(file_name) LIKE ?").use { query ->
+                query.bindText(1, "%.${MarkdownBundleArchive.EXTENSION}")
+                while (query.step()) requireBundle(query.getText(0))
+            }
+            connection.prepare(
+                "SELECT private_attachment_json FROM reading_queue WHERE private_attachment_json IS NOT NULL"
+            ).use { query ->
+                while (query.step()) {
+                    val attachment = DbJson.decodePrivateAttachment(query.getText(0)) ?: continue
+                    if (attachment.fileName?.let(::isBundleName) == true) requireBundle(attachment.id)
+                }
+            }
         }
     }
 

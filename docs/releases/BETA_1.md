@@ -32,7 +32,7 @@ The [full changelog](https://github.com/KNITIPKA/frog-reader/blob/beta-1/CHANGEL
 
 Beta 1 remains a prerelease. Dedicated **Statistics**, **Achievements** and profile-wide search are disabled **Coming soon** controls; profile activity, goals, the queue, log and saved passages work now.
 
-PDF, KFX, DRM-protected books, full fixed-layout EPUB/KF8 rendering, vertical writing and embedded audio/video are unsupported. CSS, MathML and ruby support are bounded native subsets with readable fallbacks. Paragraphs containing native inline objects have documented justification/line-breaking compromises. See the [EPUB audit](https://github.com/KNITIPKA/frog-reader/blob/beta-1/docs/epub-standard-ebooks-audit.md) for rendering details.
+PDF, KFX, DRM-protected books, full fixed-layout EPUB/KF8 rendering, vertical writing and embedded audio/video are unsupported. CSS, MathML and ruby support are bounded native subsets with readable fallbacks. Paragraphs containing native inline objects have documented justification/line-breaking compromises. See the [EPUB audit](https://github.com/KNITIPKA/frog-reader/blob/beta-1/docs/archive/epub-standard-ebooks-audit-2026-10.md) for rendering details.
 
 JVM checks, release assembly and native desktop previews do not establish physical-device gesture smoothness, full-book visual fidelity, TalkBack behavior or performance across Android vendors. No new device interaction testing is claimed for this release.
 

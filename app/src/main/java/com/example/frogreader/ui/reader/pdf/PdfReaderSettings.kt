@@ -1,11 +1,9 @@
 package com.example.frogreader.ui.reader.pdf
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,6 +11,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.VerticalAlignTop
@@ -24,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -40,7 +38,6 @@ import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.ui.reader.*
-import com.example.frogreader.ui.theme.readingPageBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,7 +80,6 @@ internal fun PdfReaderSettings(
         onDispose { if (registered) context.contentResolver.unregisterContentObserver(observer) }
     }
     val scroll = rememberScrollState()
-    val fontScale = LocalDensity.current.fontScale
     Box(modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp)) {
         Column(Modifier.fillMaxWidth().padding(end = 12.dp).verticalScroll(scroll)
             .padding(horizontal = 8.dp, vertical = 12.dp)) {
@@ -91,29 +87,26 @@ internal fun PdfReaderSettings(
                 val appTheme = appSettings?.effectiveTheme(isSystemInDarkTheme()) ?: AppTheme.WHITE
                 val chosen = settings.pdfTheme ?: appTheme
                 PanelSectionLabel(stringResource(R.string.pdf_reader_theme), colors)
-                val themes = AppTheme.entries
-                val labels = listOf(stringResource(R.string.theme_light), stringResource(R.string.theme_beige),
-                    stringResource(R.string.theme_midnight))
-                val swatch: @Composable (Int) -> Unit = { index ->
-                    Box(Modifier.size(18.dp).clip(CircleShape).background(themes[index].readingPageBackground)
-                        .border(1.dp, colors.onChrome.copy(alpha = 0.25f), CircleShape))
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth < 280.dp || fontScale > 1.25f) {
-                        SettingsGroup(colors) {
-                            themes.forEachIndexed { index, theme ->
-                                ChipRow(listOf(labels[index]), if (chosen == theme) 0 else -1, colors,
-                                    onSelect = { onUpdateSettings { it.copy(pdfTheme = theme) } },
-                                    leading = { swatch(index) })
-                            }
-                        }
-                    } else {
-                        ChipRow(labels, themes.indexOf(chosen), colors,
-                            onSelect = { index -> onUpdateSettings { it.copy(pdfTheme = themes[index]) } }, leading = swatch)
-                    }
+                ReaderThemeChips(selected = chosen, colors = colors) { theme ->
+                    onUpdateSettings { it.copy(pdfTheme = theme) }
                 }
                 Text(stringResource(R.string.pdf_reader_theme_hint), color = colors.onChromeVariant,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                if (appSettings != null) {
+                    Spacer(Modifier.height(12.dp))
+                    SettingsGroup(colors) {
+                        val label = stringResource(R.string.pdf_auto_invert)
+                        SettingToggleRow(
+                            icon = Icons.Rounded.InvertColors,
+                            title = label,
+                            subtitle = stringResource(R.string.pdf_auto_invert_subtitle),
+                            colors = colors,
+                            checked = appSettings.autoInvertPdf,
+                            onCheckedChange = { checked -> onUpdateAppSettings { it.copy(autoInvertPdf = checked) } },
+                            switchModifier = Modifier.semantics { contentDescription = label },
+                        )
+                    }
+                }
                 Spacer(Modifier.height(24.dp))
             }
 

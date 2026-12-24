@@ -21,6 +21,7 @@ import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingQueueEntry
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.model.sortTs
 import com.example.frogreader.data.search.SearchTextNormalizer
@@ -113,6 +114,7 @@ internal fun Book.toBookEntity(
     ratingHalfStars = ratingHalfStars,
     activeReadingLogId = activeReadingLogId,
     suppressReadingLog = suppressReadingLog,
+    archived = archived,
     review = review,
     reviewUpdatedAtMillis = reviewUpdatedAtMillis,
     readingQueueNote = readingQueueNote,
@@ -186,6 +188,7 @@ internal fun BookEntity.toDomain(
     ratingHalfStars = ratingHalfStars,
     activeReadingLogId = activeReadingLogId,
     suppressReadingLog = suppressReadingLog,
+    archived = archived,
     review = review,
     reviewUpdatedAtMillis = reviewUpdatedAtMillis,
     readingQueueNote = readingQueueNote,
@@ -271,6 +274,7 @@ internal fun Shelf.toEntity(): ShelfEntity = ShelfEntity(
     sortKey = sortKey,
     updatedAtMillis = updatedAtMillis,
     sortMode = sortMode.name,
+    folderColor = color.name,
 )
 
 internal fun ShelfEntity.toDomain(bookIds: List<String>): Shelf = Shelf(
@@ -281,6 +285,7 @@ internal fun ShelfEntity.toDomain(bookIds: List<String>): Shelf = Shelf(
     sortKey = sortKey,
     updatedAtMillis = updatedAtMillis,
     sortMode = readDatabaseEnum<ShelfSortMode>(sortMode),
+    color = readDatabaseEnum<FolderColor>(folderColor),
 )
 
 internal fun ReadingQueueEntry.toEntity(
@@ -357,6 +362,7 @@ internal fun ReadingLogEntry.toEntity(manualOrder: Int, docId: Long = 0L): Readi
         finishedOrderDay = finishedDateOrder?.date?.day,
         finishedOrderRank = finishedDateOrder?.rank,
         progressFraction = progressFraction,
+        pageCount = pageCount,
     )
 
 internal fun ReadingLogEntity.toDomain(): ReadingLogEntry = ReadingLogEntry(
@@ -387,6 +393,7 @@ internal fun ReadingLogEntity.toDomain(): ReadingLogEntry = ReadingLogEntry(
         if (d.isValid()) ReadingLogDateOrder(d, finishedOrderRank) else null
     } else null,
     progressFraction = progressFraction,
+    pageCount = pageCount,
 )
 
 internal fun ReadingStats.toEntities(): Pair<List<DailyReadingStatEntity>, ReadingStatsMetaEntity> =

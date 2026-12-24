@@ -61,4 +61,11 @@ class PdfCapabilitiesTest {
         assertEquals(0.9f, PdfCapabilities.progressFraction(100, 10, Float.NaN), 0.00001f)
         assertEquals(0.9f, PdfCapabilities.progressFraction(100, 10, Float.POSITIVE_INFINITY), 0.00001f)
     }
+
+    @Test fun `a known share of the book opens its page`() {
+        for (page in 0..299) assertEquals(page, PdfCapabilities.pageAt(PdfCapabilities.progressFraction(page, 300), 300))
+        assertEquals(299, PdfCapabilities.pageAt(1f, 300))
+        assertEquals(0, PdfCapabilities.pageAt(Float.NaN, 300))
+        assertEquals(0, PdfCapabilities.pageAt(.5f, 0))
+    }
 }

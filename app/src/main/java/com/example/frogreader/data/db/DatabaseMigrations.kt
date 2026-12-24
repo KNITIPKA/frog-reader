@@ -6,6 +6,35 @@ import androidx.sqlite.execSQL
 import com.example.frogreader.data.search.SearchTextNormalizer
 
 object DatabaseMigrations {
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE reading_log ADD COLUMN page_count INTEGER")
+        }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE shelves ADD COLUMN folder_color TEXT NOT NULL DEFAULT 'DEFAULT'")
+        }
+    }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE books ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            connection.execSQL("""CREATE TABLE reading_intervals (
+                id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL, bookId TEXT NOT NULL,
+                readingId TEXT, started INTEGER NOT NULL, ended INTEGER NOT NULL,
+                day TEXT NOT NULL, seconds INTEGER NOT NULL, initial REAL NOT NULL, final REAL NOT NULL)""")
+            connection.execSQL("CREATE INDEX index_reading_intervals_bookId_started ON reading_intervals(bookId,started)")
+            connection.execSQL("CREATE INDEX index_reading_intervals_day ON reading_intervals(day)")
+            connection.execSQL("""CREATE TABLE session_marks (
+                kind TEXT NOT NULL, passage TEXT NOT NULL, bookId TEXT NOT NULL, readingId TEXT NOT NULL,
+                created INTEGER NOT NULL, session TEXT, PRIMARY KEY(kind,passage),
+                FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)""")
+            connection.execSQL("CREATE INDEX index_session_marks_bookId_created ON session_marks(bookId,created)")
+        }
+    }
+
     val MIGRATION_2_3: Migration = object : Migration(2, 3) {
         override suspend fun migrate(connection: SQLiteConnection) {
             connection.execSQL("ALTER TABLE shelves ADD COLUMN sort_mode TEXT NOT NULL DEFAULT 'LAST_READ'")

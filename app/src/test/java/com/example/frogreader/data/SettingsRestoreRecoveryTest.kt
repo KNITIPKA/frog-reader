@@ -6,6 +6,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.frogreader.data.db.DatabaseManager
+import com.example.frogreader.data.backup.BackupArchive
+import com.example.frogreader.data.model.BackupMode
+import java.io.ByteArrayOutputStream
 import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.io.File
+import java.time.LocalDate
 
 /** Real DataStore preferences and native SQLite exercise the cross-store recovery protocol. */
 class SettingsRestoreRecoveryTest {
@@ -64,6 +68,56 @@ class SettingsRestoreRecoveryTest {
     }
 
     @Test
+    fun libraryAndReaderPreferencesSurviveZipAndDataStoreRestore() = runTest {
+        val store = repository()
+        val reader = ReaderSettings(fontSizeSp = 22f, lineHeight = 1.75f, font = ReaderFont.SANS,
+            pageMarginDp = 17, justify = true, hyphenation = true, pdfTheme = AppTheme.DUSK)
+        StoreFixture.seed(root, emptyList())
+        for (mode in BackupMode.entries) {
+            val texture = mode == BackupMode.DATA
+            val appearance = AppSettings(theme = AppTheme.SEPIA, followSystemTheme = false,
+                viewMode = LibraryViewMode.LIST, compactList = true, libraryColumns = 5,
+                backgroundTexture = texture)
+            store.applyBackupSettings(BackupSettings(reader, appearance))
+            val bytes = ByteArrayOutputStream()
+            BackupArchive.write(bytes, root, store.snapshotForBackup(), mode, "test", 1L)
+            store.applyBackupSettings(BackupSettings(app = AppSettings(backgroundTexture = !texture)))
+            val target = directory.newFolder("restored-$mode")
+            try {
+                val saved = BackupArchive.restore(bytes.toByteArray().inputStream(), target)
+                store.applyBackupSettings(requireNotNull(saved.settings))
+                val restarted = repository()
+                assertEquals(appearance, restarted.appSettings.first())
+                assertEquals(reader, restarted.settings.first())
+            } finally {
+                DatabaseManager.closeForFilesRoot(target)
+            }
+        }
+    }
+
+    @Test
+    fun `first launch freezes the previous goal and multiple edits only replace today`() = runTest {
+        val store = repository()
+        store.applyBackupSettings(original.copy(app = original.app.copy(dailyGoalMinutes = 60)))
+        store.startGoalHistory()
+        val day = LocalDate.ofEpochDay(store.appSettings.first().goalHistory!!.startedOn)
+        store.updateApp { it.copy(dailyGoalMinutes = 45) }
+        store.updateApp { it.copy(dailyGoalMinutes = 15) }
+        store.updateApp { it.copy(profileName = "Edited") }
+        val saved = store.snapshotForBackup()
+        assertEquals(mapOf(day.toEpochDay() to 15), saved.app.goalHistory!!.changes)
+        store.applyBackupSettings(original)
+        store.applyBackupSettings(saved)
+        val restarted = repository()
+        restarted.startGoalHistory()
+        val settings = restarted.appSettings.first()
+        assertEquals(saved.app, settings)
+        assertEquals(60, settings.goalHistory!!.minutesOn(day.minusDays(1)))
+        assertEquals(15, settings.goalHistory!!.minutesOn(day))
+        assertEquals(15, settings.goalHistory!!.minutesOn(day.plusMonths(1)))
+    }
+
+    @Test
     fun `PDF toolbar appearance defaults to solid and survives settings restore`() = runTest {
         val repository = repository()
         assertEquals(PdfToolbarAppearance.SOLID, repository.appSettings.first().pdfToolbarAppearance)
@@ -81,6 +135,28 @@ class SettingsRestoreRecoveryTest {
 
         repository.applyBackupSettings(snapshot)
         assertEquals(snapshot.app, repository().appSettings.first())
+    }
+
+    @Test
+    fun `PDF auto invert defaults to disabled and survives DataStore and backup restore`() = runTest {
+        val repository = repository()
+        assertFalse(repository.appSettings.first().autoInvertPdf)
+
+        repository.updateApp { it.copy(autoInvertPdf = true) }
+        assertTrue(repository().appSettings.first().autoInvertPdf)
+
+        val snapshot = repository.snapshotForBackup()
+        assertTrue(snapshot.app.autoInvertPdf)
+
+        val legacyJson = """{"reader":{},"app":{}}"""
+        val decodedLegacy = Json { ignoreUnknownKeys = true }.decodeFromString<BackupSettings>(legacyJson)
+        assertFalse(decodedLegacy.app.autoInvertPdf)
+
+        repository.updateApp { it.copy(autoInvertPdf = false) }
+        assertFalse(repository().appSettings.first().autoInvertPdf)
+
+        repository.applyBackupSettings(snapshot)
+        assertTrue(repository().appSettings.first().autoInvertPdf)
     }
 
     @Test

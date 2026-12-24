@@ -1,6 +1,4 @@
-# Cold-start ART Baseline Profile for FrogReader.
-# Covers application entry, settings/database warmup, Room 3 DAOs, theme,
-# navigation routes, and initial Library screen composition.
+# ART Baseline Profile for FrogReader: cold start, stored data and every screen.
 
 # Entry points
 Lcom/example/frogreader/FrogReaderApp;
@@ -40,24 +38,12 @@ HSPLcom/example/frogreader/data/model/Book;->**(**)**
 Lcom/example/frogreader/data/model/Shelf;
 HSPLcom/example/frogreader/data/model/Shelf;->**(**)**
 
-# Theme, navigation, and initial Library UI
-Lcom/example/frogreader/ui/theme/ThemeKt;
-HSPLcom/example/frogreader/ui/theme/ThemeKt;->**(**)**
-Lcom/example/frogreader/ui/nav/LibraryRoute;
-HSPLcom/example/frogreader/ui/nav/LibraryRoute;->**(**)**
-Lcom/example/frogreader/ui/nav/TabSwitchController;
-HSPLcom/example/frogreader/ui/nav/TabSwitchController;->**(**)**
-Lcom/example/frogreader/ui/library/LibraryViewModel;
-HSPLcom/example/frogreader/ui/library/LibraryViewModel;->**(**)**
-Lcom/example/frogreader/ui/library/LibraryScreenKt;
-HSPLcom/example/frogreader/ui/library/LibraryScreenKt;->**(**)**
-Lcom/example/frogreader/ui/library/LibraryEntry;
-HSPLcom/example/frogreader/ui/library/LibraryEntry;->**(**)**
-Lcom/example/frogreader/ui/library/LibraryEntry$BookEntry;
-HSPLcom/example/frogreader/ui/library/LibraryEntry$BookEntry;->**(**)**
-Lcom/example/frogreader/ui/library/LibraryEntry$ShelfEntry;
-HSPLcom/example/frogreader/ui/library/LibraryEntry$ShelfEntry;->**(**)**
-Lcom/example/frogreader/ui/library/BookCoverKt;
-HSPLcom/example/frogreader/ui/library/BookCoverKt;->**(**)**
-Lcom/example/frogreader/ui/library/HeroBookHeadingKt;
-HSPLcom/example/frogreader/ui/library/HeroBookHeadingKt;->**(**)**
+# Every screen. Without this the first opening of each page runs interpreted and drops frames,
+# most of all after installing an APK directly, where no cloud profile exists.
+Lcom/example/frogreader/ui/**;
+HSPLcom/example/frogreader/ui/**->**(**)**
+Lcom/example/frogreader/data/model/**;
+HSPLcom/example/frogreader/data/model/**->**(**)**
+Lcom/example/frogreader/data/db/**;
+HSPLcom/example/frogreader/data/db/**->**(**)**
+HSPLcom/example/frogreader/data/*;->**(**)**

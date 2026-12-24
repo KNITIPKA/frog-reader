@@ -12,6 +12,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests.isIncludeAndroidResources = true
     sourceSets.getByName("test").kotlin.srcDir("src/sharedTest/java")
     sourceSets.getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
     lint { disable += "RestrictedApi" }

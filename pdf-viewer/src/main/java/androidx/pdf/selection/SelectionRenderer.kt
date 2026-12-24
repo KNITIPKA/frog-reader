@@ -29,6 +29,7 @@ import android.graphics.drawable.Drawable
 import androidx.annotation.VisibleForTesting
 import androidx.pdf.PdfRect
 import androidx.pdf.R
+import androidx.pdf.view.PdfPageColorStyle
 import kotlin.math.roundToInt
 
 /**
@@ -56,9 +57,47 @@ internal class SelectionRenderer(
         }
     },
 ) {
-    private val rightHandle: Drawable by lazy { rightHandleFactory() }
+    private var rightHandleCache: Drawable? = null
+    private var leftHandleCache: Drawable? = null
+    private var darkPageMode: Boolean = false
+    private var darkHandleColor: Int = PdfPageColorStyle.DEFAULT_DARK_HANDLE_COLOR
+    private val darkBoundsPaint =
+        Paint().apply {
+            style = Style.FILL
+            xfermode = PorterDuffXfermode(Mode.SCREEN)
+            color = PdfPageColorStyle.DEFAULT_DARK_SELECTION_COLOR
+            isAntiAlias = true
+            isDither = true
+        }
 
-    private val leftHandle: Drawable by lazy { leftHandleFactory() }
+    private val rightHandle: Drawable
+        get() = rightHandleCache ?: rightHandleFactory().also {
+            applyHandleTint(it)
+            rightHandleCache = it
+        }
+
+    private val leftHandle: Drawable
+        get() = leftHandleCache ?: leftHandleFactory().also {
+            applyHandleTint(it)
+            leftHandleCache = it
+        }
+
+    internal fun setColorStyle(style: PdfPageColorStyle) {
+        val handleChanged = darkPageMode != style.invert ||
+            (style.invert && darkHandleColor != style.selectionHandleColor)
+        darkPageMode = style.invert
+        darkHandleColor = style.selectionHandleColor
+        darkBoundsPaint.color = style.selectionColor
+        if (handleChanged) {
+            rightHandleCache?.let(::applyHandleTint)
+            leftHandleCache?.let(::applyHandleTint)
+        }
+    }
+
+    private fun applyHandleTint(drawable: Drawable) {
+        val tint = if (darkPageMode) darkHandleColor else context.getColor(R.color.pdf_viewer_selection_handles)
+        drawable.colorFilter = PorterDuffColorFilter(tint, Mode.SRC_ATOP)
+    }
 
     fun drawSelectionOnPage(
         model: SelectionModel,
@@ -124,7 +163,7 @@ internal class SelectionRenderer(
     private fun drawBoundsOnPage(canvas: Canvas, bounds: PdfRect, pageLocationInView: RectF) {
         val boundsRect = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
         boundsRect.offset(pageLocationInView.left, pageLocationInView.top)
-        canvas.drawRect(boundsRect, BOUNDS_PAINT)
+        canvas.drawRect(boundsRect, if (darkPageMode) darkBoundsPaint else BOUNDS_PAINT)
     }
 }
 

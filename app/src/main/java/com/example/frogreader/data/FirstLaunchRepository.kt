@@ -33,6 +33,7 @@ internal fun AppSettings.withWelcomeChoices(draft: AppSettings): AppSettings = c
     theme = draft.theme,
     followSystemTheme = draft.followSystemTheme,
     lightThemeDefault = draft.lightThemeDefault,
+    darkThemeDefault = draft.darkThemeDefault,
     dynamicColor = draft.dynamicColor,
 )
 

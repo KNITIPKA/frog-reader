@@ -33,6 +33,9 @@ internal object RustFb2TxtNative {
     external fun parseMarkdownContent(bytes: ByteArray): ByteArray?
 
     @Keep
+    external fun parseMarkdownBundleNote(bytes: ByteArray): ByteArray?
+
+    @Keep
     external fun writeMdFrb(
         sourceBytes: ByteArray,
         destPath: String,

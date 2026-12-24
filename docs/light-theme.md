@@ -3,7 +3,8 @@
 The fixed Light theme is a quiet frame for books. Use clean, slightly cool neutral surfaces,
 white content cards, dark ink, and forest green for actions. Reserve fresh mint for
 selection; do not tint every surface green. The implementation is in
-`app/src/main/java/com/example/frogreader/ui/theme/Theme.kt`.
+`app/src/main/java/com/example/frogreader/ui/theme/` (`ColorSchemes.kt`,
+`SurfaceRoles.kt`, `FrogColors.kt`).
 
 The separate fixed Beige palette follows [beige-theme.md](beige-theme.md).
 
@@ -18,7 +19,7 @@ The separate fixed Beige palette follows [beige-theme.md](beige-theme.md).
 | `surfaceContainerHigh` | `#E9EDEF` | Secondary controls and neutral icon buttons |
 | `surfaceContainerHighest` | `#E1E6E9` | Strongest neutral fill, placeholders |
 | `onSurface` | `#222B27` | Titles and body text |
-| `onSurfaceVariant` | `#58635E` | Captions, metadata and inactive icons |
+| `onSurfaceVariant` | `#525F59` | Captions, metadata and inactive icons |
 | `primary` / `onPrimary` | `#246B50` / `#FFFFFF` | Main action, FAB, selected reader option |
 | `primaryContainer` / `onPrimaryContainer` | `#DDF0E6` / `#20513C` | Selected navigation and tonal selection |
 | `secondaryContainer` / `onSecondaryContainer` | `#EEF2F4` / `#3B5549` | Supporting icon tiles in settings and profile |
@@ -46,14 +47,9 @@ The separate fixed Beige palette follows [beige-theme.md](beige-theme.md).
 5. Settings and profile icon tiles use the same secondary-container pair.
    Backup is a normal destination, not a selected or promoted action.
 6. Use `LocalFrogColors` for the library header, cover badges, shelves, dock,
-   and profile identity card. The header fades from a restrained mint to the
-   canvas. The profile uses a vector landscape: cool mist and forest in Light,
-   warm hills in Beige, and mountains with a crescent in Midnight.
-   Its sky, art, identity foreground and translucent action pairs live in
-   `FrogExtraColors` / `ProfileLandscapeColors`; Material You derives them from
-   the selected system scheme. Keep this decoration scoped to the profile.
-   Light profile action tiles are opaque white with neutral borders and captions;
-   only their icons carry the forest accent, on a neutral grey icon background.
+   and search. Profile cards use `cardSurface` and carry no landscape art; the
+   illustrated card is the reading style on Statistics (`ui/stats/PersonaArt.kt`),
+   whose colors are the same in every theme.
 7. Reader page colors and reader control colors are separate. The Light page
    stays pure white so white-backed book illustrations blend into the page.
    Use `ReaderColors.chrome`, `control`, `controlStrong`, `controlButton`, `track`, `onChrome`,
@@ -74,9 +70,10 @@ The separate fixed Beige palette follows [beige-theme.md](beige-theme.md).
    gold pair: a soft full-row background and readable gold percentages, also
    on cover badges. This semantic accent remains gold with Material You.
 9. Theme-picker swatches come from `colorSchemeFor(theme)`. Material You remains
-   opt-in and owns the complete system scheme. Derive its extra roles from that
-   scheme; never place fixed forest/sage colors in dynamic UI. Beige retains its
-   fixed palette; Light and Midnight can use Material You.
+   opt-in and works only in Light and Midnight (`AppTheme.usesWallpaperColors`).
+   Light takes the complete system scheme; Midnight takes it but stays black.
+   Derive extra roles from that scheme; never place fixed forest/sage colors in
+   dynamic UI. Beige and Dusk always keep their fixed palettes.
 
 ## Verification for future changes
 

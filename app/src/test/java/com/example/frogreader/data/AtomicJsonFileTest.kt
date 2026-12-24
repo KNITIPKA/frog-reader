@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +18,7 @@ import java.io.File
  */
 class AtomicJsonFileTest {
 
-    private val testDir = File("build/tmp/atomic_json_test")
+    private val testDir = testWorkspace("atomic_json_test")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     private fun store(name: String = "stats.json") = AtomicJsonFile(

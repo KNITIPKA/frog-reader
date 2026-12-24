@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.translation
 
+import com.example.frogreader.ui.components.showMessage
+import com.example.frogreader.ui.components.MessageTone
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -70,13 +72,13 @@ fun rememberExternalTextAction(
     fun showFailure(message: String) {
         choosing = true
         pickerRevision++
-        scope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+        scope.launch { snackbar.showMessage(message, MessageTone.PROBLEM, duration = SnackbarDuration.Long) }
     }
 
     fun request(text: String, choice: String? = null) {
         if (busy || text.isBlank()) return
         if (!canSendExternalText(text)) {
-            scope.launch { snackbar.showSnackbar(tooLongMessage, duration = SnackbarDuration.Long) }
+            scope.launch { snackbar.showMessage(tooLongMessage, MessageTone.NOTE, duration = SnackbarDuration.Long) }
             return
         }
         scope.launch {

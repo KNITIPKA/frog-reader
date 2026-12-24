@@ -55,6 +55,10 @@ https://github.com/jni-rs/jni-rs
 https://github.com/dropbox/rust-brotli-decompressor
 https://github.com/dropbox/rust-alloc-no-stdlib
 
+Markdown diagrams use Mermaid 12.4.1 under the MIT License. Its licence and
+bundled notices are in mermaid-MIT.txt and mermaid-third-party-notices.txt.
+https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4012.4.1
+
 AndroidX / Jetpack, Jetpack Compose and Material icons — Apache License 2.0.
 AndroidX PDF viewer 1.0.0-beta01 includes FrogReader modifications (2026) for
 bounded render-ahead, persistent page previews and render request scheduling.

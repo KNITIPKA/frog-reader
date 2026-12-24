@@ -194,6 +194,7 @@ internal class PdfReaderViewModel(
         val pageCount = (_state.value as? PdfReaderState.Ready)?.document?.pageCount ?: return
         currentLocation = PdfCapabilities.normalizeLocation(location, pageCount)
         currentPageOffsetFraction = pageOffsetFraction.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+        observedFraction = PdfCapabilities.progressFraction(location.pageIndex, pageCount, currentPageOffsetFraction)
     }
 
     fun savePosition() {
@@ -208,7 +209,11 @@ internal class PdfReaderViewModel(
         enqueue { repository.saveProgressForReading(bookId, progress, readingId) }
     }
 
+    private var intervalStart: Float? = null
+    private var observedFraction: Float? = null
+
     fun setReadingActive(active: Boolean) {
+        if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
         clock.setRunning(active && !browsing && !_offerReread.value && !_rereadBusy.value && !finishRequested)
         if (!active) flushTime()
     }
@@ -218,11 +223,17 @@ internal class PdfReaderViewModel(
         if (seconds <= 0 || browsing || _offerReread.value || _rereadBusy.value || finishRequested) return
         val date = LocalDate.now()
         val lastRead = System.currentTimeMillis().takeIf { clock.qualifiesAsReading }
+        val end = System.currentTimeMillis()
+        val token = java.util.UUID.randomUUID().toString()
+        val initial = intervalStart
+        val final = observedFraction ?: book.value?.progress?.fraction
+        intervalStart = final
         val currentReadingId = readingId
         enqueue {
             // First-open bookkeeping precedes this interval in the queue; its id may still
             // be unresolved when the visible reader first flushes foreground time.
-            repository.recordReadingTimeForReading(bookId, seconds, currentReadingId ?: readingId, date, lastRead, statsRepository)
+            repository.recordReadingTimeForReading(bookId, seconds, currentReadingId ?: readingId, date, lastRead, statsRepository,
+                end, initial, final, token)
         }
     }
 
@@ -240,6 +251,8 @@ internal class PdfReaderViewModel(
                 finishRequested = false
                 _finished.value = false
                 clock.reset()
+                intervalStart = null
+                observedFraction = null
                 if (!resume) {
                     currentLocation = null
                     currentPageOffsetFraction = 0f
@@ -258,6 +271,7 @@ internal class PdfReaderViewModel(
 
     fun finishReading() {
         if (finishRequested || browsing || _offerReread.value) return
+        observedFraction = 1f
         setReadingActive(false)
         val document = (_state.value as? PdfReaderState.Ready)?.document ?: return
         val location = currentLocation ?: return

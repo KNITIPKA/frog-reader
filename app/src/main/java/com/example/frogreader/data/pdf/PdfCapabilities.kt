@@ -52,6 +52,10 @@ object PdfCapabilities {
         }
 
     /** Opening a page is not completion: the offset within its content contributes separately. */
+    /** The page to open when only the share of the book is known, as after its file was changed for another one. */
+    fun pageAt(fraction: Float, pageCount: Int): Int =
+        if (!fraction.isFinite()) 0 else (fraction * pageCount + .001f).toInt().coerceIn(0, pageCount.coerceAtLeast(1) - 1)
+
     fun progressFraction(pageIndex: Int, pageCount: Int, pageOffsetFraction: Float = 0f): Float {
         if (pageCount <= 0) return 0f
         val page = pageIndex.coerceIn(0, pageCount - 1)

@@ -1,12 +1,27 @@
 package com.example.frogreader.data.translation
 
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.frogreader.data.translation.fixtures.DictionaryFixture
+import com.example.frogreader.data.translation.fixtures.ForaFixture
+import com.example.frogreader.data.translation.fixtures.KiwixFixture
+import com.example.frogreader.data.translation.fixtures.KiwixUriOnlyFixture
+import com.example.frogreader.data.translation.fixtures.PermissionFixture
+import com.example.frogreader.data.translation.fixtures.PrivateFixture
+import com.example.frogreader.data.translation.fixtures.ProcessOnlyFixture
+import com.example.frogreader.data.translation.fixtures.QuickDicFixture
+import com.example.frogreader.data.translation.fixtures.SearchFixture
+import com.example.frogreader.data.translation.fixtures.SearchOnlyFixture
+import com.example.frogreader.data.translation.fixtures.SecondDictionaryFixture
+import com.example.frogreader.data.translation.fixtures.TypedDictionaryFixture
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -15,13 +30,60 @@ import org.junit.runner.RunWith
 class ExternalTextDiscoveryTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-    private val fixturePackage = instrumentation.context.packageName
+    private val testContext = instrumentation.context
+    private val fixturePackage = testContext.packageName
 
-    private fun fixtures(action: ExternalTextAction) = queryExternalTextApps(context, action)
-        .filter { ComponentName.unflattenFromString(it.component)?.packageName == fixturePackage }
+    private val activeFixtureActivities = listOf(
+        ProcessOnlyFixture::class.java,
+        DictionaryFixture::class.java,
+        SecondDictionaryFixture::class.java,
+        QuickDicFixture::class.java,
+        ForaFixture::class.java,
+        TypedDictionaryFixture::class.java,
+        SearchFixture::class.java,
+        SearchOnlyFixture::class.java,
+        KiwixFixture::class.java,
+        KiwixUriOnlyFixture::class.java,
+        PrivateFixture::class.java,
+        PermissionFixture::class.java,
+    )
+
+    @Before
+    fun enableFixtures() {
+        setFixtureState(PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+    }
+
+    @After
+    fun resetFixtures() {
+        setFixtureState(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+    }
+
+    private fun setFixtureState(state: Int) {
+        val manager = testContext.packageManager
+        activeFixtureActivities.forEach { cls ->
+            manager.setComponentEnabledSetting(
+                ComponentName(fixturePackage, cls.name),
+                state,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+
+    private fun fixtures(action: ExternalTextAction) =
+        queryExternalTextApps(context, action, includePackages = setOf(fixturePackage))
+            .filter { ComponentName.unflattenFromString(it.component)?.packageName == fixturePackage }
 
     private fun name(app: ExternalTextApp) = requireNotNull(ComponentName.unflattenFromString(app.component))
         .className.substringAfterLast('.')
+
+    @Test
+    fun publicDiscoveryExcludesInstrumentationTestPackagesEvenWhenEnabled() {
+        ExternalTextAction.entries.forEach { action ->
+            val leaked = queryExternalTextApps(context, action)
+                .filter { ComponentName.unflattenFromString(it.component)?.packageName == fixturePackage }
+            assertTrue("Test package leaked into $action picker: $leaked", leaked.isEmpty())
+        }
+    }
 
     @Test
     fun genericTextProcessorsKeepLegacyTranslatorIdsWithoutBecomingDictionariesOrSearchApps() {
@@ -74,15 +136,11 @@ class ExternalTextDiscoveryTest {
     }
 
     @Test
-    fun searchPrefersWebSearchAndAcceptsNativeSearchOnlyHandlers() {
+    fun searchDiscoversWebSearchAndExcludesGenericLocalSearchOnlyHandlers() {
         val search = fixtures(ExternalTextAction.SEARCH)
-        val dualContract = search.single { name(it) == "SearchFixture" }
-        assertEquals(TextIntentMechanism.WEB_SEARCH, dualContract.mechanism)
-        assertTrue(TextIntentRoute(TextIntentMechanism.SEARCH) in dualContract.alternateContracts)
-        val savedSearch = resolveExternalTextApp(search, "SEARCH:${dualContract.component}")
-        assertEquals(TextIntentMechanism.SEARCH, savedSearch?.mechanism)
-        assertEquals(dualContract.component, savedSearch?.component)
-        assertEquals(TextIntentMechanism.SEARCH, search.single { name(it) == "SearchOnlyFixture" }.mechanism)
+        val webSearch = search.single { name(it) == "SearchFixture" }
+        assertEquals(TextIntentMechanism.WEB_SEARCH, webSearch.mechanism)
+        assertFalse(search.any { name(it) == "SearchOnlyFixture" })
     }
 
     @Test

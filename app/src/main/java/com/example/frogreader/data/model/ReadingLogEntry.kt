@@ -62,6 +62,12 @@ data class ReadingLogEntry(
     val finishedDateOrder: ReadingLogDateOrder? = null,
     /** Last known 0..1 book progress; abandoned readings retain the position where they stopped. */
     val progressFraction: Float? = null,
+    /** Pages in this very edition, as its reader told; the page reached follows from [progressFraction]. */
+    val pageCount: Int? = null,
 ) : Timestamped<ReadingLogEntry> {
     override fun withUpdatedAt(millis: Long) = copy(updatedAtMillis = millis)
+
+    companion object {
+        const val MAX_PAGES = 99_999
+    }
 }

@@ -28,6 +28,8 @@ data class ShelfEntity(
     val updatedAtMillis: Long = 0L,
     @ColumnInfo(name = "sort_mode", defaultValue = "'LAST_READ'")
     val sortMode: String = "LAST_READ",
+    @ColumnInfo(name = "folder_color", defaultValue = "'DEFAULT'")
+    val folderColor: String = "DEFAULT",
 )
 
 /**
@@ -97,6 +99,7 @@ data class BookEntity(
     val activeReadingLogId: String? = null,
     @ColumnInfo(name = "suppress_reading_log")
     val suppressReadingLog: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     @ColumnInfo(name = "review")
     val review: String? = null,
     @ColumnInfo(name = "review_updated_at_millis")
@@ -392,6 +395,8 @@ data class ReadingLogEntity(
     val finishedOrderRank: Int? = null,
     @ColumnInfo(name = "progress_fraction")
     val progressFraction: Float? = null,
+    @ColumnInfo(name = "page_count")
+    val pageCount: Int? = null,
 )
 
 @Entity(tableName = "daily_reading_stats")

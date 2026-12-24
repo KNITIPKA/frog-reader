@@ -171,6 +171,14 @@ android {
             matchingFallbacks += "release"
             buildConfigField("boolean", "GITHUB_UPDATES", "true")
         }
+        // The release build under its own name, to try R8 speed on a phone that also holds the real app.
+        // Signed with the release key like any release: never with the debug one.
+        create("r8Test") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".r8"
+            resValue("string", "welcome_release_label", debugVersionName)
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -190,7 +198,14 @@ android {
     testOptions {
         unitTests {
             isReturnDefaultValues = true
+            isIncludeAndroidResources = true
         }
+    }
+    sourceSets["androidTest"].assets.srcDir("src/test/resources/markdown")
+    sourceSets["r8Test"].apply {
+        java.directories.add("src/release/java")
+        kotlin.directories.add("src/release/java")
+        manifest.srcFile("src/release/AndroidManifest.xml")
     }
 }
 
@@ -199,10 +214,12 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("git
     it.enable = requestedAbis == null && !enableAbiSplits
 }
 
-androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-    variant.outputs.forEach { output ->
-        output.versionCode.set(debugVersionCode)
-        output.versionName.set(debugVersionName)
+listOf("debug", "r8Test").forEach { buildType ->
+    androidComponents.onVariants(androidComponents.selector().withBuildType(buildType)) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(debugVersionCode)
+            output.versionName.set(debugVersionName)
+        }
     }
 }
 
@@ -320,6 +337,19 @@ tasks.withType<Test>().configureEach {
     providers.environmentVariable("FROGREADER_PROFILE_JFR").orNull?.let {
         systemProperty("frogreader.profileJfr", it)
     }
+    // Separate test processes; the suite is about four times faster on a laptop.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+    // Opt-in host rendering of real screens; see docs/ui-verification.md.
+    providers.gradleProperty("screens").orNull?.let {
+        systemProperty("frogreader.screens", it)
+        systemProperty("frogreader.screensDir", layout.buildDirectory.dir("screens").get().asFile.absolutePath)
+        providers.gradleProperty("mockupDir").orNull?.let { value -> systemProperty("frogreader.mockupDir", value) }
+        maxHeapSize = "1536m"
+        // One process per theme: Compose keeps process-wide state between launches.
+        forkEvery = 1
+        maxParallelForks = 3
+        outputs.upToDateWhen { false }
+    }
     if (name == "testDebugUnitTest") {
         providers.gradleProperty("engineBenchmarkReport").orNull?.let {
             systemProperty("frogreader.engineBenchmarkReport", it)
@@ -366,6 +396,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     testImplementation(libs.brotli.dec)
     testImplementation(libs.commonmark)
     testImplementation(libs.commonmark.tables)

@@ -26,7 +26,7 @@ enum class DuplicateMatch {
     SAME_BOOK,
 }
 
-/** A book already in the library that an incoming file appears to be. */
+/** A book already in the library, or one removed from it ([Book.archived]), that an incoming file appears to be. */
 data class DuplicateOf(
     val book: Book,
     val match: DuplicateMatch,
@@ -76,7 +76,10 @@ class StagedImport internal constructor(
     val coverBytes: ByteArray?,
     /** What the library already holds that this looks like, if anything. */
     val duplicateOf: DuplicateOf?,
-)
+) {
+    /** The text of [file], once it was read to look for saved passages. Adding the book reuses it. */
+    @Volatile internal var passages: PassageFinder? = null
+}
 
 /** What to do with a [StagedImport] that turned out to be a duplicate. */
 sealed interface ImportMode {

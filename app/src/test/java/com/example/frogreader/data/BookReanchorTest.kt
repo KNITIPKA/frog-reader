@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.net.Uri
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
@@ -26,13 +27,13 @@ import java.io.InputStream
  */
 class BookReanchorTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
     private val booksDir = File(testDir, "books")
     private val coversDir = File(testDir, "covers")
     private val stagingDir = File(testDir, "staging")
     private val imagesDir = File(testDir, "images")
 
-    private class ImportRepository(private val pick: () -> File) : BookRepository(null) {
+    private class ImportRepository(private val pick: () -> File) : BookRepository(filesRootOverride = testWorkspace("test_files")) {
         override fun openStream(uri: Uri): InputStream = pick().inputStream()
     }
 

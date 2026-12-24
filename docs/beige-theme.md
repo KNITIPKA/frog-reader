@@ -9,7 +9,7 @@ surfaces, espresso text and walnut actions. Insets are neutral warm taupe.
 Warmth must not become a yellow wash on every layer. Dunes belong only to the
 profile identity card. Book covers and publisher artwork remain authored content.
 
-The single palette source is `app/src/main/java/com/example/frogreader/ui/theme/Theme.kt`.
+Palette literals live in `app/src/main/java/com/example/frogreader/ui/theme/`: `ColorSchemes.kt`, `SurfaceRoles.kt` and `FrogColors.kt`.
 Screens consume `MaterialTheme.colorScheme` and `LocalFrogColors`; reader controls
 consume `ReaderColors`. Never copy the hex values below into screen composables.
 
@@ -24,7 +24,7 @@ consume `ReaderColors`. Never copy the hex values below into screen composables.
 | `surfaceContainerHigh` | `#E6DACA` | Neutral icon controls and stronger insets |
 | `surfaceContainerHighest` / `surfaceDim` | `#DCCDB9` | Deepest neutral layer and placeholders |
 | `onSurface` / `onBackground` | `#30291F` | Espresso body text and titles |
-| `onSurfaceVariant` | `#645443` | Full-opacity captions, metadata and inactive icons |
+| `onSurfaceVariant` | `#5F5042` | Full-opacity captions, metadata and inactive icons |
 | `primary` / `onPrimary` | `#745031` / `#FFFFFF` | Walnut actions, selected tabs, switches and active progress |
 | `primaryContainer` / `onPrimaryContainer` | `#EDDDC9` / `#49321F` | Tonal selection and selected navigation |
 | `secondary` / `onSecondary` | `#665746` / `#FFFFFF` | Supporting filled actions |
@@ -90,10 +90,8 @@ components must not inherit default purple fixed roles.
    behind titles, authors and format labels. Completed books use the dedicated
    `completionFill` / `completionInk` gold pair for their full list-row background
    and percentage, with the same gold ink on cover badges.
-7. Profile decoration uses `ProfileLandscapeColors`. Identity text uses
-   `onProfile`; action cards use `action` / `onAction`; their captions use
-   `actionSecondary`; icon tiles use `actionIconBackground` / `actionIcon`.
-   Foregrounds must remain readable over every dune layer. Profile search and
+7. A met goal is green (`goalMet`), a day below the goal is orange (`goalPartial`).
+   Never show both in walnut: the two states become indistinguishable. Profile search and
    settings use the same shared glass controls as the library; tapping the profile
    search bar opens Profile Global Search with semantic ivory-backed category cards.
 8. Reading paper remains `#F3E7D2`, independently of redesigns to app chrome or
@@ -133,4 +131,4 @@ Surface(
 - Phone rendering, touch, brightness, system bars and TalkBack need their own
   runtime checks when those behaviors change. Screenshots cannot prove them.
 
-Evidence and verification status: [beige-theme-qa.md](beige-theme-qa.md).
+Past review evidence: [archive/beige-theme-qa-2026-10.md](archive/beige-theme-qa-2026-10.md).

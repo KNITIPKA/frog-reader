@@ -1,5 +1,6 @@
 package com.example.frogreader.data.search
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.content.Context
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.StoreFixture
@@ -33,7 +34,7 @@ import java.io.File
 
 class SearchRepositoryTest {
 
-    private val workDir = File("build/tmp/search_repo_test")
+    private val workDir = testWorkspace("search_repo_test")
     private val filesRoot = File(workDir, "live")
     private val restoredRoot = File(workDir, "restored")
 

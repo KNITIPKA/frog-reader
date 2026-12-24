@@ -5,8 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -14,23 +14,27 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.frogreader.data.db.DatabaseManager
-import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.BackupMode
+import com.example.frogreader.data.model.BackupSettings
 import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.DarkThemeDefault
+import com.example.frogreader.data.model.GoalHistory
+import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.ProfileSearchCategoryOrderSerializer
 import com.example.frogreader.data.model.ProfileSearchHiddenCategoriesSerializer
 import com.example.frogreader.data.model.ReaderChromeStyle
-import com.example.frogreader.data.model.PdfToolbarAppearance
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,7 +60,7 @@ enum class PageTurnAnimation { SLIDE, CASCADE, PAGE_CURL, NONE }
 
 /** One theme for the whole app (every screen and the reading surface). */
 @kotlinx.serialization.Serializable
-enum class AppTheme { WHITE, SEPIA, OLED }
+enum class AppTheme { WHITE, SEPIA, DUSK, OLED }
 
 /** Which light palette is used while the app follows the system appearance. */
 @kotlinx.serialization.Serializable
@@ -201,7 +205,7 @@ data class ReaderSettings(
     }
 
     companion object {
-        const val MIN_SIDE_MARGIN_DP = 8
+        const val MIN_SIDE_MARGIN_DP = 0
         const val MAX_SIDE_MARGIN_DP = 48
         const val SIDE_MARGIN_STEP_DP = 2
 
@@ -227,6 +231,7 @@ data class AppSettings(
     val theme: AppTheme = AppTheme.WHITE,
     val followSystemTheme: Boolean = true,
     val lightThemeDefault: LightThemeDefault = LightThemeDefault.BEIGE,
+    val darkThemeDefault: DarkThemeDefault = DarkThemeDefault.MIDNIGHT,
     val dynamicColor: Boolean = false,
     val startupDestination: StartupDestination = StartupDestination.LIBRARY,
     val haptics: Boolean = true,
@@ -251,8 +256,11 @@ data class AppSettings(
     val backupMode: BackupMode = BackupMode.DATA,
     /** Automatically invert images when OLED theme is active. */
     val autoInvertImages: Boolean = false,
+    /** Automatically adapt PDF pages to dark themes while preserving chromatic hues. */
+    val autoInvertPdf: Boolean = false,
     /** Daily reading goal in minutes (for the stats screen). */
     val dailyGoalMinutes: Int = 30,
+    val goalHistory: GoalHistory? = null,
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
     val profileName: String = "",
     /** One bounded 512px JPEG, included in existing settings backups. */
@@ -265,12 +273,15 @@ data class AppSettings(
     /** Categories hidden via the eye toggle in Profile Global Search. */
     @kotlinx.serialization.Serializable(with = ProfileSearchHiddenCategoriesSerializer::class)
     val profileSearchHiddenCategories: Set<ProfileSearchCategory> = emptySet(),
+    val compactList: Boolean = false,
+    val libraryColumns: Int = 3,
+    val backgroundTexture: Boolean = true,
 )
 
 /** Resolves the palette that should be visible right now. */
 fun AppSettings.effectiveTheme(systemDark: Boolean): AppTheme {
     if (!followSystemTheme) return theme
-    if (systemDark) return AppTheme.OLED
+    if (systemDark) return darkThemeDefault.theme
     return when (lightThemeDefault) {
         LightThemeDefault.LIGHT -> AppTheme.WHITE
         LightThemeDefault.BEIGE -> AppTheme.SEPIA
@@ -322,8 +333,15 @@ class SettingsRepository(
     @Volatile private var restoreRecoveryChecked = false
     private val restoreJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    /** What was read last, so a screen opening later has its settings in the first frame. Null before the first read. */
+    @Volatile private var latest: Preferences? = null
+
+    val latestAppSettings: AppSettings? get() = latest?.readAppSettings()
+    val latestBackupFrequency: BackupFrequency get() = enumOrDefault(latest?.get(Keys.backupFrequency), BackupFrequency.OFF)
+    val latestBackupAt: Long? get() = latest?.get(Keys.lastBackupAt)
+
     private val recoveredPreferences: Flow<Preferences> =
-        preferences.data.onStart { ensureRestoreRecovered() }
+        preferences.data.onStart { ensureRestoreRecovered() }.onEach { latest = it }
 
     /** Recover the preference half of an interrupted database/settings restore before exposure. */
     internal suspend fun ensureRestoreRecovered() {
@@ -447,6 +465,7 @@ class SettingsRepository(
                 prefs[Keys.appTheme] = selected.theme.name
                 prefs[Keys.followSystemTheme] = selected.followSystemTheme
                 prefs[Keys.lightThemeDefault] = selected.lightThemeDefault.name
+                prefs[Keys.darkThemeDefault] = selected.darkThemeDefault.name
                 prefs[Keys.dynamicColor] = selected.dynamicColor
             }
         }
@@ -486,6 +505,7 @@ class SettingsRepository(
         val appTheme = stringPreferencesKey("app_theme_v2")
         val followSystemTheme = booleanPreferencesKey("follow_system_theme")
         val lightThemeDefault = stringPreferencesKey("light_theme_default")
+        val darkThemeDefault = stringPreferencesKey("dark_theme_default")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val startupDestination = stringPreferencesKey("startup_destination")
         val haptics = booleanPreferencesKey("haptics")
@@ -506,12 +526,17 @@ class SettingsRepository(
         val appLockDelay = stringPreferencesKey("app_lock_delay")
         val backupMode = stringPreferencesKey("backup_scope")
         val autoInvertImages = booleanPreferencesKey("auto_invert_images")
+        val autoInvertPdf = booleanPreferencesKey("auto_invert_pdf")
+        val goalHistory = stringPreferencesKey("goal_history")
         val dailyGoal = androidx.datastore.preferences.core.intPreferencesKey("daily_goal_minutes")
         val profileName = stringPreferencesKey("profile_name")
         val profileAvatar = stringPreferencesKey("profile_avatar")
         val readingLogSort = stringPreferencesKey("reading_log_sort")
         val profileSearchCategoryOrder = stringPreferencesKey("profile_search_category_order")
         val profileSearchHiddenCategories = stringPreferencesKey("profile_search_hidden_categories")
+        val compactList = booleanPreferencesKey("library_compact_list")
+        val libraryColumns = intPreferencesKey("library_columns")
+        val backgroundTexture = booleanPreferencesKey("background_texture")
         val libraryViewMode = stringPreferencesKey("library_view_mode")
         val deviceId = stringPreferencesKey("device_id")
         val backupFolder = stringPreferencesKey("backup_folder_uri")
@@ -619,11 +644,31 @@ class SettingsRepository(
         }
     }
 
+    internal suspend fun startGoalHistory() {
+        ensureRestoreRecovered()
+        if (preferences.data.first()[Keys.goalHistory] != null) return
+        preferences.edit { prefs ->
+            if (prefs[Keys.goalHistory] == null) {
+                val goal = (prefs[Keys.dailyGoal] ?: AppSettings().dailyGoalMinutes).coerceIn(1, 180)
+                prefs[Keys.goalHistory] = Json.encodeToString(GoalHistory(goal, LocalDate.now().toEpochDay()))
+            }
+        }
+    }
+
     suspend fun updateApp(transform: (AppSettings) -> AppSettings) {
         ensureRestoreRecovered()
         var savedMode: LibraryViewMode? = null
         preferences.edit { prefs ->
-            val updated = transform(prefs.readAppSettings())
+            val current = prefs.readAppSettings()
+            val requested = transform(current)
+            val history = if (requested.dailyGoalMinutes == current.dailyGoalMinutes) {
+                current.goalHistory
+            } else {
+                val day = LocalDate.now()
+                val previous = current.goalHistory ?: GoalHistory(current.dailyGoalMinutes, day.toEpochDay())
+                previous.withGoal(day, requested.dailyGoalMinutes)
+            }
+            val updated = requested.copy(goalHistory = history)
             writeAppSettings(prefs, updated)
             savedMode = updated.viewMode
         }
@@ -673,7 +718,9 @@ class SettingsRepository(
         prefs[Keys.appTheme] = updated.theme.name
         prefs[Keys.followSystemTheme] = updated.followSystemTheme
         prefs[Keys.lightThemeDefault] = updated.lightThemeDefault.name
+        prefs[Keys.darkThemeDefault] = updated.darkThemeDefault.name
         prefs[Keys.dynamicColor] = updated.dynamicColor
+        prefs[Keys.backgroundTexture] = updated.backgroundTexture
         prefs[Keys.startupDestination] = updated.startupDestination.name
         prefs[Keys.haptics] = updated.haptics
         prefs[Keys.keepScreenOn] = updated.keepScreenOn
@@ -696,8 +743,13 @@ class SettingsRepository(
         prefs[Keys.appLockDelay] = updated.appLockDelay.name
         prefs[Keys.backupMode] = updated.backupMode.name
         prefs[Keys.autoInvertImages] = updated.autoInvertImages
+        prefs[Keys.autoInvertPdf] = updated.autoInvertPdf
         prefs[Keys.dailyGoal] = updated.dailyGoalMinutes
+        if (updated.goalHistory == null) prefs.remove(Keys.goalHistory)
+        else prefs[Keys.goalHistory] = Json.encodeToString(updated.goalHistory)
         prefs[Keys.libraryViewMode] = updated.viewMode.name
+        prefs[Keys.compactList] = updated.compactList
+        prefs[Keys.libraryColumns] = updated.libraryColumns.coerceIn(3, 5)
         prefs[Keys.profileName] = updated.profileName
         prefs[Keys.readingLogSort] = updated.readingLogSort
         val normalizedOrder = ProfileSearchCategory.normalizeOrder(updated.profileSearchCategoryOrder)
@@ -768,7 +820,9 @@ class SettingsRepository(
                 this[Keys.lightThemeDefault],
                 defaults.lightThemeDefault,
             ),
+            darkThemeDefault = enumOrDefault(this[Keys.darkThemeDefault], defaults.darkThemeDefault),
             dynamicColor = this[Keys.dynamicColor] ?: defaults.dynamicColor,
+            backgroundTexture = this[Keys.backgroundTexture] ?: defaults.backgroundTexture,
             startupDestination = enumOrDefault(
                 this[Keys.startupDestination],
                 defaults.startupDestination,
@@ -791,7 +845,11 @@ class SettingsRepository(
             appLockDelay = enumOrDefault(this[Keys.appLockDelay], defaults.appLockDelay),
             backupMode = enumOrDefault(this[Keys.backupMode], defaults.backupMode),
             autoInvertImages = this[Keys.autoInvertImages] ?: defaults.autoInvertImages,
-            dailyGoalMinutes = this[Keys.dailyGoal] ?: defaults.dailyGoalMinutes,
+            autoInvertPdf = this[Keys.autoInvertPdf] ?: defaults.autoInvertPdf,
+            goalHistory = this[Keys.goalHistory]?.let { restoreJson.decodeFromString<GoalHistory>(it) },
+            dailyGoalMinutes = (this[Keys.dailyGoal] ?: defaults.dailyGoalMinutes).coerceIn(1, 180),
+            compactList = this[Keys.compactList] ?: defaults.compactList,
+            libraryColumns = (this[Keys.libraryColumns] ?: defaults.libraryColumns).coerceIn(3, 5),
             viewMode = enumOrDefault(this[Keys.libraryViewMode], defaults.viewMode),
             profileName = this[Keys.profileName] ?: defaults.profileName,
             profileAvatarBase64 = this[Keys.profileAvatar],

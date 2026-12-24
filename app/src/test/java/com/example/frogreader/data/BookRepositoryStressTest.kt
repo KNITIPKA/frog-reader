@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
@@ -28,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class BookRepositoryStressTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
 
     private fun createSampleBook(id: String = "stress-book-1", title: String = "Stress Test Title"): Book {
         return Book(
@@ -64,7 +65,7 @@ class BookRepositoryStressTest {
         val initialBook = createSampleBook("burst-book", "Burst Read Write Book")
         StoreFixture.seed(testDir, listOf(initialBook))
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val numWriters = 100
         val numReaders = 100
         val readIterationsPerReader = 20
@@ -119,7 +120,7 @@ class BookRepositoryStressTest {
     fun testSqliteTransactionRollbackOnWriteFailure() = runTest {
         val initialBook = createSampleBook("b1", "Initial Book")
         StoreFixture.seed(testDir, listOf(initialBook))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(1, repository.books.value.size)
 
         StoreFixture.blockWrites(testDir)
@@ -155,7 +156,7 @@ class BookRepositoryStressTest {
         val b1 = createSampleBook("b1", "Live Book 1")
         val b2 = createSampleBook("b2", "Live Book 2")
         StoreFixture.seed(testDir, listOf(b1, b2))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("b1", Quote("q1", "Snapshot quote", 0, 1_000L))
 
         val snapshotFile = File(testDir, "snapshot_vacuum.db")
@@ -191,7 +192,7 @@ class BookRepositoryStressTest {
         val corruptedContent = ">>> CORRUPTED SQLITE DATA <<<"
         StoreFixture.corruptDatabase(testDir, corruptedContent)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val loaded = repository.books.value
         assertEquals(0, loaded.size)
 
@@ -210,7 +211,7 @@ class BookRepositoryStressTest {
         val corruptedContent = ">>> CORRUPTED SQLITE HEADER DIRECT <<<"
         StoreFixture.corruptDatabase(testDir, corruptedContent)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         try {
             repository.addReadingSeconds("nonexistent-book", 10)
             fail("Expected LibraryIndexCorruptedException")
@@ -285,7 +286,7 @@ class BookRepositoryStressTest {
 
         StoreFixture.seed(testDir, books = books, readingQueue = queue, readingLog = log)
 
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(bookCount, repository.books.value.size)
         assertEquals(totalQuotes, repository.books.value.sumOf { it.quotes.size })
         assertEquals(bookCount, repository.books.value.sumOf { it.bookmarks.size })

@@ -106,6 +106,13 @@ internal class Page(
             isAntiAlias = true
             isDither = true
         }
+    private val darkHighlightPaint =
+        Paint().apply {
+            style = Style.FILL
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            isAntiAlias = true
+            isDither = true
+        }
     private val highlightRect = RectF()
     private val formWidgetHighlightRect = RectF()
 
@@ -303,12 +310,20 @@ internal class Page(
             }
     }
 
-    fun draw(canvas: Canvas, locationInView: RectF, highlights: List<Highlight>,
-        placeholder: PageLoadingPlaceholder): Boolean {
-        val animating = bitmapFetcher?.draw(canvas, locationInView, placeholder) ?: run {
+    fun draw(
+        canvas: Canvas,
+        locationInView: RectF,
+        highlights: List<Highlight>,
+        placeholder: PageLoadingPlaceholder,
+        bitmapPaint: Paint = BMP_PAINT,
+        blankPaint: Paint = BLANK_PAINT,
+        darkPageMode: Boolean = false,
+    ): Boolean {
+        val animating = bitmapFetcher?.draw(canvas, locationInView, placeholder, bitmapPaint, blankPaint) ?: run {
             placeholder.draw(canvas, locationInView)
             false
         }
+        val activeHighlightPaint = if (darkPageMode) darkHighlightPaint else highlightPaint
         for (highlight in highlights) {
             // Highlight locations are defined in content coordinates, compute their location
             // in View coordinates using locationInView
@@ -319,10 +334,14 @@ internal class Page(
                 highlight.area.bottom,
             )
             highlightRect.offset(locationInView.left, locationInView.top)
-            // Porter-Duff MULTIPLY also multiplies alpha. Fold opacity into the tint
-            // against white first so multiplication preserves page luminance and black ink.
-            highlightPaint.color = ColorUtils.compositeColors(highlight.color, Color.WHITE)
-            canvas.drawRect(highlightRect, highlightPaint)
+            // On light pages, MULTIPLY preserves black ink once alpha is folded over white.
+            // On dark inverted pages, SCREEN preserves light ink once alpha is folded over black.
+            activeHighlightPaint.color = if (darkPageMode) {
+                darkPdfHighlightColor(highlight.color)
+            } else {
+                ColorUtils.compositeColors(highlight.color, Color.WHITE)
+            }
+            canvas.drawRect(highlightRect, activeHighlightPaint)
         }
 
         if (pdfFormFillingConfig.isFormFillingEnabled()) {
@@ -331,10 +350,14 @@ internal class Page(
                 ?.forEach {
                     formWidgetHighlightRect.set(it.widgetRect)
                     formWidgetHighlightRect.offset(locationInView.left, locationInView.top)
-                    highlightPaint.color = ColorUtils.compositeColors(
-                        pdfFormFillingConfig.formFieldsHighlightColor, Color.WHITE,
-                    )
-                    canvas.drawRect(formWidgetHighlightRect, highlightPaint)
+                    activeHighlightPaint.color = if (darkPageMode) {
+                        darkPdfHighlightColor(pdfFormFillingConfig.formFieldsHighlightColor)
+                    } else {
+                        ColorUtils.compositeColors(
+                            pdfFormFillingConfig.formFieldsHighlightColor, Color.WHITE,
+                        )
+                    }
+                    canvas.drawRect(formWidgetHighlightRect, activeHighlightPaint)
                 }
         }
         return animating

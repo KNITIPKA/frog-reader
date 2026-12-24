@@ -9,25 +9,45 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
+import androidx.core.graphics.ColorUtils
 
 /** A light sweep across the viewport, clipped to the outlines of pages awaiting pixels. */
 internal class PageLoadingPlaceholder {
     private val viewport = RectF()
     private val matrix = Matrix()
-    private val gradient = LinearGradient(
-        0f, 0f, 0.25f, 1f,
-        intArrayOf(SHEET_COLOR, 0xfffafafa.toInt(), SHEET_COLOR),
-        null,
-        Shader.TileMode.CLAMP,
-    )
-    private val fill = Paint().apply { color = SHEET_COLOR }
+    private var sheetColor = SHEET_COLOR
+    private var shimmerColor = SHIMMER_COLOR
+    private var gradient = createGradient(sheetColor, shimmerColor)
+    private val fill = Paint().apply { color = sheetColor }
     private val outline = Paint().apply {
-        color = 0xffc8c8c8.toInt()
+        color = OUTLINE_COLOR
         style = Paint.Style.STROKE
     }
     private var prepared = false
     var animating = false
         private set
+
+    fun setColorStyle(style: PdfPageColorStyle) {
+        val nextSheet: Int
+        val nextShimmer: Int
+        val nextOutline: Int
+        if (style.invert) {
+            nextSheet = ColorUtils.blendARGB(style.paperColor, style.inkColor, 0.08f)
+            nextShimmer = ColorUtils.blendARGB(style.paperColor, style.inkColor, 0.16f)
+            nextOutline = ColorUtils.blendARGB(style.paperColor, style.inkColor, 0.18f)
+        } else {
+            nextSheet = SHEET_COLOR
+            nextShimmer = SHIMMER_COLOR
+            nextOutline = OUTLINE_COLOR
+        }
+        if (nextSheet == sheetColor && nextShimmer == shimmerColor && nextOutline == outline.color) return
+        sheetColor = nextSheet
+        shimmerColor = nextShimmer
+        fill.color = sheetColor
+        outline.color = nextOutline
+        gradient = createGradient(sheetColor, shimmerColor)
+        prepared = false
+    }
 
     fun beginFrame(viewport: RectF) {
         this.viewport.set(viewport)
@@ -57,6 +77,15 @@ internal class PageLoadingPlaceholder {
 
     private companion object {
         const val SHEET_COLOR = 0xffe6e6e6.toInt()
+        const val SHIMMER_COLOR = 0xfffafafa.toInt()
+        const val OUTLINE_COLOR = 0xffc8c8c8.toInt()
         const val PERIOD_MS = 1050L
+
+        fun createGradient(sheet: Int, shimmer: Int) = LinearGradient(
+            0f, 0f, 0.25f, 1f,
+            intArrayOf(sheet, shimmer, sheet),
+            null,
+            Shader.TileMode.CLAMP,
+        )
     }
 }

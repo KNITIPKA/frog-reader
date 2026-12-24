@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Disabled by default so an installed test APK never leaks fixture rows into system or app pickers. -->
         <activity android:name="com.example.frogreader.data.translation.fixtures.ProcessOnlyFixture"
-            android:exported="true" android:label="Fixture generic text processor">
+            android:exported="true" android:enabled="false" android:label="Fixture generic text processor">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -10,7 +11,7 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.DictionaryFixture"
-            android:exported="true" android:label="Fixture dictionary">
+            android:exported="true" android:enabled="false" android:label="Fixture dictionary">
             <intent-filter>
                 <action android:name="aard2.lookup" />
                 <action android:name="colordict.intent.action.SEARCH" />
@@ -18,28 +19,28 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.SecondDictionaryFixture"
-            android:exported="true" android:label="Fixture second dictionary activity">
+            android:exported="true" android:enabled="false" android:label="Fixture second dictionary activity">
             <intent-filter>
                 <action android:name="android.intent.action.DEFINE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.QuickDicFixture"
-            android:exported="true" android:label="Fixture QuickDic">
+            android:exported="true" android:enabled="false" android:label="Fixture QuickDic">
             <intent-filter>
                 <action android:name="com.hughes.action.ACTION_SEARCH_DICT" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.ForaFixture"
-            android:exported="true" android:label="Fixture Fora">
+            android:exported="true" android:enabled="false" android:label="Fixture Fora">
             <intent-filter>
                 <action android:name="com.ngc.fora.action.LOOKUP" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.TypedDictionaryFixture"
-            android:exported="true" android:label="Fixture typed dictionary">
+            android:exported="true" android:enabled="false" android:label="Fixture typed dictionary">
             <intent-filter>
                 <action android:name="android.intent.action.DEFINE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -47,7 +48,7 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.SearchFixture"
-            android:exported="true" android:label="Fixture browser">
+            android:exported="true" android:enabled="false" android:label="Fixture browser">
             <intent-filter>
                 <action android:name="android.intent.action.WEB_SEARCH" />
                 <action android:name="android.intent.action.SEARCH" />
@@ -55,14 +56,14 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.SearchOnlyFixture"
-            android:exported="true" android:label="Fixture local search">
+            android:exported="true" android:enabled="false" android:label="Fixture local search">
             <intent-filter>
                 <action android:name="android.intent.action.SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.KiwixFixture"
-            android:exported="true" android:label="Fixture offline reader">
+            android:exported="true" android:enabled="false" android:label="Fixture offline reader">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -76,7 +77,7 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.KiwixUriOnlyFixture"
-            android:exported="true" android:label="Fixture URI without text support">
+            android:exported="true" android:enabled="false" android:label="Fixture URI without text support">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -92,14 +93,14 @@
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.PrivateFixture"
-            android:exported="false">
+            android:exported="false" android:enabled="false">
             <intent-filter>
                 <action android:name="android.intent.action.DEFINE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name="com.example.frogreader.data.translation.fixtures.PermissionFixture"
-            android:exported="true" android:permission="android.permission.MANAGE_USERS">
+            android:exported="true" android:enabled="false" android:permission="android.permission.MANAGE_USERS">
             <intent-filter>
                 <action android:name="android.intent.action.DEFINE" />
                 <category android:name="android.intent.category.DEFAULT" />

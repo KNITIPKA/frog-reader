@@ -36,10 +36,10 @@ class ReaderSideMarginsTest {
     }
 
     @Test
-    fun `out of range restored insets cannot collapse or remove the reading column`() {
+    fun `restored margins allow zero and clamp invalid values`() {
         for ((stored, expected) in listOf(
             Int.MIN_VALUE to ReaderSettings.MIN_SIDE_MARGIN_DP,
-            0 to ReaderSettings.MIN_SIDE_MARGIN_DP,
+            0 to 0,
             100 to ReaderSettings.MAX_SIDE_MARGIN_DP,
             Int.MAX_VALUE to ReaderSettings.MAX_SIDE_MARGIN_DP,
         )) {

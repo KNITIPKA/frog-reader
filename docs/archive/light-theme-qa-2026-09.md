@@ -67,5 +67,5 @@ not access or change the user's backups. Publisher colors, cover art, image expo
 backgrounds, and the system-themed Glance widget are intentionally independent
 of the fixed Light chrome palette.
 
-The maintained color contract is [light-theme.md](light-theme.md), also referenced
+The maintained color contract is [light-theme.md](../light-theme.md), also referenced
 from the repository's `AGENTS.md`.

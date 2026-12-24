@@ -13,6 +13,7 @@ import androidx.pdf.PdfPoint
 import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.PdfViewerState
 import androidx.pdf.view.PdfInitialViewport
+import androidx.pdf.view.PdfPageColorStyle
 import androidx.pdf.view.PdfSharedCacheDocument
 import androidx.pdf.view.PdfView
 import com.example.frogreader.ui.reader.ReaderColors
@@ -134,6 +135,7 @@ internal fun PdfPageViewer(
     colors: ReaderColors,
     size: IntSize,
     modifier: Modifier,
+    pageColorStyle: PdfPageColorStyle = PdfPageColorStyle.Default,
     onUrlLinkClicked: (Uri) -> Boolean,
 ) {
     val root = LocalView.current
@@ -174,6 +176,13 @@ internal fun PdfPageViewer(
         viewport.pageHeight = info.height
         val fit = minOf(size.width.toFloat() / info.width, size.height.toFloat() / info.height)
         viewport.fallbackFitZoom = fit
+        if (!wasResized && native.hasPendingInitialViewport) {
+            // Let PdfView apply its native PdfInitialViewport first so we do not issue a redundant
+            // zoomScroll/scrollToPosition while initial page metadata is still arriving.
+            withTimeoutOrNull(2_000) {
+                while (native.hasPendingInitialViewport) withFrameNanos { }
+            }
+        }
         val explicitZoom = viewport.initialTarget?.zoom
         val needsFit = when {
             wasResized -> true
@@ -187,7 +196,12 @@ internal fun PdfPageViewer(
         viewport.fittedSize = size
         viewport.initialized = true
     }
-    PdfViewerStyle(colors, viewport.document, initialViewport = viewport.initialTarget) { attachDocument ->
+    PdfViewerStyle(
+        colors = colors,
+        document = viewport.document,
+        initialViewport = viewport.initialTarget,
+        pageColorStyle = pageColorStyle,
+    ) { attachDocument ->
         PdfViewer(
             pdfDocument = viewport.document.takeIf { attachDocument }, state = viewport.viewer,
             modifier = modifier,

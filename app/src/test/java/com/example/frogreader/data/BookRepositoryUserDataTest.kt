@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.data.db.DatabaseManager
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
@@ -26,7 +27,7 @@ import java.io.IOException
  */
 class BookRepositoryUserDataTest {
 
-    private val testDir = File("build/tmp/test_files")
+    private val testDir = testWorkspace("test_files")
 
     private fun book(id: String, title: String = "Book $id") = Book(
         id = id,
@@ -48,7 +49,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `overlapping quotes keep their own colors and notes across restart and deletion undo`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val original = Quote(
             "q1", "the entire paragraph", 0, 1_000L,
             startItem = 1, startChar = 0, endItem = 1, endChar = 100, note = "original",
@@ -60,12 +61,12 @@ class BookRepositoryUserDataTest {
         )
         repository.addQuote("a", original)
         repository.addQuote("a", nested)
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(listOf(QuoteColor.DEFAULT, QuoteColor.BLUE), reopened.bookById("a")!!.quotes.map { it.color })
         reopened.removeQuote("a", nested.id)
         assertEquals(listOf(original.id), reopened.bookById("a")!!.quotes.map { it.id })
         reopened.restoreQuote("a", nested)
-        val restored = BookRepository(context = null).bookById("a")!!.quotes
+        val restored = BookRepository(filesRootOverride = testWorkspace("test_files")).bookById("a")!!.quotes
         assertEquals("original", restored.single { it.id == original.id }.note)
         assertEquals(QuoteColor.BLUE, restored.single { it.id == nested.id }.color)
         assertEquals("another thought", restored.single { it.id == nested.id }.note)
@@ -74,7 +75,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `opening a book moves it off the want-to-read list`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.setStatus("a", ReadingStatus.WANT_TO_READ)
 
         repository.markStarted("a")
@@ -85,7 +86,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `reaching the end marks the book finished`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.markStarted("a")
 
         repository.markFinished("a")
@@ -97,7 +98,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `reopening an abandoned book does not quietly un-abandon it`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.setStatus("a", ReadingStatus.ABANDONED)
 
         repository.markStarted("a")
@@ -108,12 +109,12 @@ class BookRepositoryUserDataTest {
     @Test
     fun `ratings are clamped to one through five and survive a restart`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        BookRepository(context = null).apply {
+        BookRepository(filesRootOverride = testWorkspace("test_files")).apply {
             setRating("a", 9)
             setReview("a", "  Worth the time.  ")
         }
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals(5, reopened.bookById("a")?.rating)
         assertEquals("  Worth the time.  ", reopened.bookById("a")?.review)
         assertNotNull(reopened.bookById("a")?.reviewUpdatedAtMillis)
@@ -122,19 +123,19 @@ class BookRepositoryUserDataTest {
     @Test
     fun `a note can be attached to a quote`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("a", Quote("q1", "the line", 0, 1_000L))
 
         repository.setQuoteNote("a", "q1", "why this matters")
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         assertEquals("why this matters", reopened.bookById("a")?.quotes?.first()?.note)
     }
 
     @Test
     fun `undo quote deletion restores thoughts and anchors without reverting later book changes`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val quote = Quote(
             "q1", "the line", 2, 1000, startItem = 12, startChar = 5,
             endItem = 13, endChar = 10, note = "Мої думки", bookId = "a",
@@ -144,7 +145,7 @@ class BookRepositoryUserDataTest {
         repository.setRating("a", 4)
         repository.restoreQuote("a", quote)
         repository.restoreQuote("a", quote)
-        val reopened = BookRepository(context = null).bookById("a")!!
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files")).bookById("a")!!
         assertEquals(4, reopened.rating)
         assertEquals(quote, reopened.quotes.single().copy(updatedAtMillis = 0))
     }
@@ -152,13 +153,13 @@ class BookRepositoryUserDataTest {
     @Test
     fun `undo bookmark deletion is idempotent and never toggles off a new bookmark`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val bookmark = Bookmark("b1", 10, 0, "preview", 1000)
         repository.toggleBookmark("a", bookmark)
         repository.removeBookmark("a", bookmark.id)
         repository.restoreBookmark("a", bookmark)
         repository.restoreBookmark("a", bookmark)
-        assertEquals(listOf("b1"), BookRepository(context = null).bookById("a")!!.bookmarks.map { it.id })
+        assertEquals(listOf("b1"), BookRepository(filesRootOverride = testWorkspace("test_files")).bookById("a")!!.bookmarks.map { it.id })
         repository.removeBookmark("a", "b1")
         repository.toggleBookmark("a", bookmark.copy(id = "b2"))
         repository.restoreBookmark("a", bookmark)
@@ -168,11 +169,11 @@ class BookRepositoryUserDataTest {
     @Test
     fun `clearing thoughts preserves the quote and its location after restart`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val quote = Quote("q1", "the line", 2, 1000, startItem = 12, startChar = 5, note = "draft")
         repository.addQuote("a", quote)
         repository.setQuoteNote("a", "q1", "   ")
-        val restored = BookRepository(context = null).bookById("a")!!.quotes.single()
+        val restored = BookRepository(filesRootOverride = testWorkspace("test_files")).bookById("a")!!.quotes.single()
         assertNull(restored.note)
         assertEquals(12, restored.startItem)
         assertEquals(5, restored.startChar)
@@ -181,17 +182,17 @@ class BookRepositoryUserDataTest {
 
     @Test
     fun `a wanted book can exist with no file at all`() = runTest {
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val wanted = repository.addWishlistBook("Hadji Murat", "Tolstoy")
 
         assertNull(wanted.fileName)
         assertEquals(ReadingStatus.WANT_TO_READ, wanted.status)
-        assertEquals("Hadji Murat", BookRepository(context = null).bookById(wanted.id)?.title)
+        assertEquals("Hadji Murat", BookRepository(filesRootOverride = testWorkspace("test_files")).bookById(wanted.id)?.title)
     }
 
     @Test
     fun `a book with no file can still be annotated and deleted`() = runTest {
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val wanted = repository.addWishlistBook("Hadji Murat")
         repository.setRating(wanted.id, 4)
         repository.addQuote(wanted.id, Quote("q1", "remembered from paper", 0, 1_000L))
@@ -205,7 +206,7 @@ class BookRepositoryUserDataTest {
 
     @Test
     fun `opening a book with no file reports it instead of crashing`() = runTest {
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val wanted = repository.addWishlistBook("Hadji Murat")
 
         try {
@@ -219,7 +220,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `deleting a book cascades quotes bookmarks progress and FTS rows cleanly`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a", "UniqueTitleAlpha"), book("b", "UniqueTitleBeta")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("a", Quote("q1", "uniquequotealpha", 0, 1_000L))
         repository.toggleBookmark("a", Bookmark("m1", 5, 0, "uniquebookmarkalpha", 1_000L))
         repository.saveProgress("a", ReadingProgress(chapterIndex = 3, fraction = 0.5f))
@@ -235,13 +236,13 @@ class BookRepositoryUserDataTest {
         assertTrue(db.searchDao().findBooksByNormalizedSubstring("uniquetitlealpha").isEmpty())
         assertTrue(db.searchDao().findQuotesByNormalizedSubstring("uniquequotealpha").isEmpty())
         assertTrue(db.searchDao().findBookmarksByNormalizedSubstring("uniquebookmarkalpha").isEmpty())
-        assertEquals(listOf("b"), BookRepository(context = null).books.value.map { it.id })
+        assertEquals(listOf("b"), BookRepository(filesRootOverride = testWorkspace("test_files")).books.value.map { it.id })
     }
 
     @Test
     fun `removing a single quote deletes only that quote and its FTS row`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("a", Quote("q1", "alphaquote", 0, 1_000L))
         repository.addQuote("a", Quote("q2", "betaquote", 0, 2_000L))
 
@@ -268,13 +269,13 @@ class BookRepositoryUserDataTest {
             bookmarks = listOf(Bookmark("m1", 10, 0, "preview", 1_000L)),
         )
         StoreFixture.seed(testDir, listOf(original, book("b").copy(quotes = listOf(other))))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val bookStampBefore = StoreFixture.bookEntityOnDisk(testDir, "a")?.updatedAtMillis
         val progressStampBefore = StoreFixture.progressEntityOnDisk(testDir, "a")?.updatedAtMillis
 
         repository.removeQuotes("a", setOf("q1", "q2", "missing", "q4"))
 
-        val reopened = BookRepository(context = null)
+        val reopened = BookRepository(filesRootOverride = testWorkspace("test_files"))
         val result = requireNotNull(reopened.bookById("a"))
         assertEquals(listOf("q3"), result.quotes.map { it.id })
         assertEquals(kept.note, result.quotes.single().note)
@@ -290,7 +291,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `an id that comes back via restore is cleanly re-inserted`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.deleteBook("a")
         assertNull(StoreFixture.bookEntityOnDisk(testDir, "a"))
 
@@ -302,7 +303,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `a record is stamped when it changes and left alone when it does not`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a"), book("b")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
 
         repository.setRating("a", 4)
         val stampA = StoreFixture.bookEntityOnDisk(testDir, "a")?.updatedAtMillis
@@ -317,7 +318,7 @@ class BookRepositoryUserDataTest {
     @Test
     fun `a page turn stamps the position and not the quotes`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
-        val repository = BookRepository(context = null)
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
         repository.addQuote("a", Quote("q1", "the line", 0, 1_000L))
         val quoteStamp = StoreFixture.quotesOnDisk(testDir, "a").first().updatedAtMillis
 

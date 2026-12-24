@@ -36,9 +36,10 @@ local.properties
 .claude/
 .aider*
 AGENTS.md
+CLAUDE.md
 
 # Local session notes and unpublished review evidence
-/docs/epub-engine-next-session.md
+/docs/plans/epub-engine-next-session.md
 
 # Rebuildable Rust outputs; Cargo.lock is checked in for reproducible builds.
 /rust/target/
