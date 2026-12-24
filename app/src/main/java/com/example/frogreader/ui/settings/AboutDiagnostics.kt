@@ -13,6 +13,7 @@ import com.example.frogreader.data.ReaderFont
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.diagnostics.ReaderDiagnosticSnapshot
 import com.example.frogreader.data.effectiveTheme
+import com.example.frogreader.ui.theme.usesWallpaperColors
 import com.example.frogreader.data.model.Book
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -183,8 +184,11 @@ internal fun formatAppDiagnosticInfo(data: AboutDiagnosticData): String = buildS
     line("Current app theme", appearance.effectiveTheme(device.systemDark).name)
     line("Follow system theme", yesNo(appearance.followSystemTheme))
     line("Default light style", appearance.lightThemeDefault.name)
+    line("Default dark style", appearance.darkThemeDefault.name)
     line("Material You colours requested", yesNo(appearance.dynamicColor))
+    line("Material You colours in use", yesNo(appearance.effectiveTheme(device.systemDark).usesWallpaperColors(appearance.dynamicColor)))
     line("Automatic image inversion", yesNo(appearance.autoInvertImages))
+    line("Automatic PDF inversion", yesNo(appearance.autoInvertPdf))
     line("Volume key paging", yesNo(appearance.volumeKeyPaging))
     line("Keep screen on", yesNo(appearance.keepScreenOn))
     appendLine()

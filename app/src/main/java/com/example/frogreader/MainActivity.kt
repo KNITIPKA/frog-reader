@@ -1,6 +1,5 @@
 package com.example.frogreader
 
-import com.example.frogreader.ui.theme.floatingSurface
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -8,83 +7,38 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.view.KeyEvent
 import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -95,53 +49,29 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.constrainHeight
-import com.example.frogreader.ui.theme.LocalFrogColors
-import com.example.frogreader.ui.components.rememberPagerPillInteraction
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toDrawable
-import androidx.activity.compose.LocalActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -149,101 +79,102 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppTheme
+import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
-import com.example.frogreader.data.LightThemeDefault
-import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.BookRepository
+import com.example.frogreader.data.LightThemeDefault
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StartupDestination
 import com.example.frogreader.data.effectiveTheme
-import com.example.frogreader.data.parser.BookParsers
+import com.example.frogreader.data.model.DarkThemeDefault
 import com.example.frogreader.data.model.GitHubUpdate
-import com.example.frogreader.ui.reader.ReaderUpdateNotice
+import com.example.frogreader.data.model.ReaderChromeStyle
+import com.example.frogreader.data.parser.BookParsers
 import com.example.frogreader.data.update.GitHubUpdates
 import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateTransfer
-import com.example.frogreader.ui.onboarding.WelcomeScreen
-import com.example.frogreader.ui.library.DuplicateBookDialog
-import com.example.frogreader.ui.library.ImportPreviewScreen
-import com.example.frogreader.ui.library.BookMetadataScreen
-import com.example.frogreader.ui.nav.BookMetadataRoute
-import com.example.frogreader.ui.nav.BookInfoRoute
+import com.example.frogreader.ui.dock.DockHost
+import com.example.frogreader.ui.dock.DockPage
 import com.example.frogreader.ui.library.BookInfoScreen
+import com.example.frogreader.ui.library.BookMetadataScreen
+import com.example.frogreader.ui.library.BookFileSheet
+import com.example.frogreader.ui.library.ImportPreviewScreen
+import com.example.frogreader.ui.library.LibraryHero
 import com.example.frogreader.ui.library.LibraryScreen
-import com.example.frogreader.ui.library.ScanFolderScreen
 import com.example.frogreader.ui.library.LibraryViewModel
+import com.example.frogreader.ui.library.ScanFolderScreen
 import com.example.frogreader.ui.library.buildEntries
+import com.example.frogreader.ui.library.libraryHeaderCorner
 import com.example.frogreader.ui.library.prepareLibraryCovers
 import com.example.frogreader.ui.library.welcomeCoverBooks
 import com.example.frogreader.ui.lock.LockScreen
 import com.example.frogreader.ui.lock.LockViewModel
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.motion.PagerBackHandler
+import com.example.frogreader.ui.motion.TickOnSwipe
+import com.example.frogreader.ui.motion.rememberFrogHaptics
+import com.example.frogreader.ui.nav.AppPages
+import com.example.frogreader.ui.nav.BookInfoRoute
+import com.example.frogreader.ui.nav.BookMetadataRoute
+import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.ui.nav.LibraryRoute
 import com.example.frogreader.ui.nav.NavTab
-import com.example.frogreader.ui.nav.TabSwitchController
-import com.example.frogreader.ui.nav.ReaderRoute
-import com.example.frogreader.ui.nav.SettingsRoute
-import com.example.frogreader.ui.nav.UpdatesRoute
 import com.example.frogreader.ui.nav.ProfileRoute
 import com.example.frogreader.ui.nav.ProfileSearchRoute
 import com.example.frogreader.ui.nav.QuotesAndBookmarksRoute
-import com.example.frogreader.ui.nav.FrogAddFab
-import com.example.frogreader.ui.nav.FrogDockContentPadding
-import com.example.frogreader.ui.nav.FrogDockMinHeight
-import com.example.frogreader.ui.nav.ReadingQueueFabState
-import com.example.frogreader.ui.profile.ReadingQueueScreen
-import com.example.frogreader.ui.nav.ReadingQueueRoute
-import com.example.frogreader.ui.nav.ReadingLogRoute
-import com.example.frogreader.ui.nav.ReadingLogInfoRoute
+import com.example.frogreader.ui.nav.ReaderRoute
 import com.example.frogreader.ui.nav.ReadingLogCameraRoute
-import com.example.frogreader.ui.profile.ReadingLogScreen
-import com.example.frogreader.ui.profile.readingLogPageEnter
-import com.example.frogreader.ui.profile.readingLogPageExit
-import com.example.frogreader.ui.profile.ReadingLogPageEnterMillis
-import com.example.frogreader.ui.profile.ReadingLogPageExitMillis
-import com.example.frogreader.ui.profile.ReadingLogCameraScreen
+import com.example.frogreader.ui.nav.ReadingLogInfoRoute
+import com.example.frogreader.ui.nav.ReadingLogRoute
+import com.example.frogreader.ui.nav.ReadingQueueRoute
+import com.example.frogreader.ui.nav.SettingsRoute
 import com.example.frogreader.ui.nav.StatsRoute
+import com.example.frogreader.ui.nav.TabSwitchAnimation
+import com.example.frogreader.ui.nav.TabSwitchController
 import com.example.frogreader.ui.nav.TrackerRoute
+import com.example.frogreader.ui.nav.UpdatesRoute
+import com.example.frogreader.ui.nav.hasDock
+import com.example.frogreader.ui.nav.isTopLevel
+import com.example.frogreader.ui.nav.open
+import com.example.frogreader.ui.onboarding.WelcomeScreen
+import com.example.frogreader.ui.profile.ProfileScreen
+import com.example.frogreader.ui.profile.ProfileSearchScreen
+import com.example.frogreader.ui.profile.ReadingLogCameraScreen
+import com.example.frogreader.ui.profile.ReadingLogScreen
+import com.example.frogreader.ui.profile.ReadingQueueScreen
 import com.example.frogreader.ui.reader.ReaderScreen
+import com.example.frogreader.ui.reader.ReaderUpdateNotice
 import com.example.frogreader.ui.settings.LibraryUpdateBanner
 import com.example.frogreader.ui.settings.SettingsScreen
 import com.example.frogreader.ui.settings.UpdateSettingsPage
 import com.example.frogreader.ui.settings.rememberInstallUpdate
-import com.example.frogreader.ui.profile.ProfileScreen
-import com.example.frogreader.ui.profile.ProfileSearchScreen
-import com.example.frogreader.ui.profile.ProfileSectionScreen
 import com.example.frogreader.ui.stats.StatsScreen
 import com.example.frogreader.ui.theme.FrogReaderTheme
-import com.example.frogreader.ui.theme.colorSchemeFor
+import com.example.frogreader.ui.theme.MaterialTypography
+import com.example.frogreader.ui.theme.appColorScheme
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.tracker.TrackerScreen
 import com.example.frogreader.widget.ContinueReadingWidget
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.ui.unit.Dp
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
 
 /**
  * The root of the device's own storage, for the picker to open at.
@@ -326,15 +257,7 @@ class MainActivity : ComponentActivity() {
         // own background for a frame — grey on a Midnight install.
         val bootTheme = SettingsRepository.bootTheme(this)
         val bootDynamicColor = SettingsRepository.bootDynamicColor(this)
-        val bootScheme = if (
-            bootDynamicColor &&
-            bootTheme != AppTheme.SEPIA &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        ) {
-            if (bootTheme.isDark()) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-        } else {
-            colorSchemeFor(bootTheme)
-        }
+        val bootScheme = appColorScheme(this, bootTheme, bootDynamicColor)
         window.setBackgroundDrawable(bootScheme.surface.toArgb().toDrawable())
 
         // Start checking first-launch state on IO immediately, in parallel with
@@ -360,6 +283,8 @@ class MainActivity : ComponentActivity() {
             SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         }
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
+        // Never trade the display's full refresh rate for power while something moves. A still screen draws nothing anyway.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) window.isFrameRatePowerSavingsBalanced = false
         // A file/widget intent remains queued while welcome or app lock is on screen.
         // An explicit saved null also prevents replaying an already consumed launch intent.
         @Suppress("DEPRECATION")
@@ -415,6 +340,7 @@ class MainActivity : ComponentActivity() {
             var draftTheme by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftFollowSystem by rememberSaveable(welcomeLaunch) { mutableStateOf<Boolean?>(null) }
             var draftLightDefault by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
+            var draftDarkDefault by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftDynamicColor by rememberSaveable(welcomeLaunch) { mutableStateOf<Boolean?>(null) }
             val welcomeDraft = settings?.copy(
                 readerChromeStyle = draftChrome?.let(ReaderChromeStyle::valueOf)
@@ -425,6 +351,8 @@ class MainActivity : ComponentActivity() {
                 followSystemTheme = draftFollowSystem ?: settings.followSystemTheme,
                 lightThemeDefault = draftLightDefault?.let(LightThemeDefault::valueOf)
                     ?: settings.lightThemeDefault,
+                darkThemeDefault = draftDarkDefault?.let(DarkThemeDefault::valueOf)
+                    ?: settings.darkThemeDefault,
                 dynamicColor = draftDynamicColor ?: settings.dynamicColor,
             )
             LaunchedEffect(welcomeLaunch) {
@@ -578,6 +506,7 @@ class MainActivity : ComponentActivity() {
 
             FrogReaderTheme(
                 theme = theme,
+                backgroundTexture = appearance?.backgroundTexture == true,
                 dynamicColor = dynamicColor,
             ) {
                 val lockViewModel: LockViewModel = viewModel()
@@ -611,7 +540,10 @@ class MainActivity : ComponentActivity() {
 
                 val haptics =
                     if (settings?.haptics == false) NoOpHapticFeedback else LocalHapticFeedback.current
-                CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                CompositionLocalProvider(
+                    LocalHapticFeedback provides haptics,
+                    LocalFrogHaptics provides rememberFrogHaptics(settings?.haptics == true),
+                ) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -622,12 +554,11 @@ class MainActivity : ComponentActivity() {
                             // the screen, so this is never actually seen.
                             settings == null || welcomeRequired == null -> Unit
 
-                            settings.appLock && !lockViewModel.unlocked ->
-                                LockScreen(onUnlocked = { lockViewModel.unlocked = true })
-
                             else -> {
                                 val showingWelcome = welcomeRequired == true
-                                if (effectiveStartupResolved && (!showingWelcome || preparingNavigation)) {
+                                val locked = settings.appLock && !lockViewModel.unlocked
+                                // Nothing of the library exists behind the lock until it opens.
+                                if (!locked && effectiveStartupResolved && (!showingWelcome || preparingNavigation)) {
                                     Box(
                                         if (showingWelcome) Modifier.clearAndSetSemantics { }
                                         else Modifier,
@@ -635,6 +566,9 @@ class MainActivity : ComponentActivity() {
                                         AppNavigation(
                                             navController = navController,
                                             startupReaderBookId = startupReaderBookId,
+                                            compactList = settings.compactList,
+                                            libraryColumns = settings.libraryColumns.coerceIn(3, 5),
+                                            searchCorner = libraryHeaderCorner(settings.viewMode, settings.libraryColumns),
                                             theme = theme,
                                             active = !showingWelcome,
                                             onNavigationLaidOut = { navigationLaidOut.complete(Unit) },
@@ -644,14 +578,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 AnimatedVisibility(
-                                    visible = showingWelcome,
+                                    visible = showingWelcome && !locked,
                                     enter = EnterTransition.None,
-                                    exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) +
-                                        scaleOut(
-                                            tween(220, easing = FastOutSlowInEasing),
-                                            targetScale = 1.03f,
-                                            transformOrigin = TransformOrigin.Center,
-                                        ),
+                                    exit = FrogMotion.zoomOut(),
                                 ) {
                                     WelcomeScreen(
                                         settings = welcomeDraft ?: settings,
@@ -662,6 +591,7 @@ class MainActivity : ComponentActivity() {
                                                 draftTheme = selected.theme.name
                                                 draftFollowSystem = selected.followSystemTheme
                                                 draftLightDefault = selected.lightThemeDefault.name
+                                                draftDarkDefault = selected.darkThemeDefault.name
                                                 draftDynamicColor = selected.dynamicColor
                                                 welcomeError = null
                                             }
@@ -673,7 +603,12 @@ class MainActivity : ComponentActivity() {
                                         errorMessage = welcomeError,
                                     )
                                 }
-                                if (showingWelcome) {
+                                AnimatedVisibility(
+                                    visible = locked,
+                                    enter = EnterTransition.None,
+                                    exit = FrogMotion.zoomOut(),
+                                ) { LockScreen(onUnlocked = { lockViewModel.unlocked = true }) }
+                                if (showingWelcome && !locked) {
                                     // Hidden navigation must not respond to Back while the
                                     // welcome screen owns interaction, especially during save.
                                     BackHandler { if (!savingWelcome) finish() }
@@ -747,6 +682,9 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AppNavigation(
+        compactList: Boolean,
+        libraryColumns: Int,
+        searchCorner: Dp,
         navController: NavHostController,
         startupReaderBookId: String?,
         theme: AppTheme,
@@ -763,6 +701,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        TickOnSwipe(pagerState)
+
         val backStackEntry by navController.currentBackStackEntryAsState()
         val destination = backStackEntry?.destination
         var navigationHasLayout by remember { mutableStateOf(false) }
@@ -777,9 +717,14 @@ class MainActivity : ComponentActivity() {
         // over a reader-first launch.
         val startsInLibrary = startupReaderBookId == null
         val onTopLevel = destination?.isTopLevel() ?: startsInLibrary
-        val onReadingQueue = destination?.hasRoute<ReadingQueueRoute>() == true
-        val onReadingLog = destination?.hasRoute<ReadingLogRoute>() == true
-        var readingQueueFab by remember { mutableStateOf<Pair<String, ReadingQueueFabState>?>(null) }
+        val dockHost = remember { DockHost() }
+        fun openReading(logId: String) {
+            val repository = (application as FrogReaderApp).bookRepository
+            val linked = repository.readingLog.value.firstOrNull { it.id == logId }?.linkedBookId
+            if (linked != null && repository.booksIncludingArchived.value.any { it.id == linked }) {
+                navController.open(BookInfoRoute(linked, readingTab = true, passId = logId))
+            } else navController.open(ReadingLogInfoRoute(logId))
+        }
         var deletedLogReading by remember { mutableStateOf<com.example.frogreader.data.ReadingLogDeletion?>(null) }
 
         // Defer LibraryViewModel creation on reader-first (LAST_BOOK) cold starts
@@ -852,18 +797,20 @@ class MainActivity : ComponentActivity() {
 
         var scanningFolder by remember { mutableStateOf<Uri?>(null) }
         var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+        var libraryHero by remember { mutableStateOf<LibraryHero?>(null) }
         var libraryDockVisible by remember { mutableStateOf(true) }
         var libraryTabSwipeEnabled by remember { mutableStateOf(true) }
 
         BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
         // Back gesture on Profile tab returns to Library tab:
-        BackHandler(enabled = onTopLevel && !fabMenuExpanded && backReturnsToLibrary) {
-            tabSwitch.select(0)
-        }
+        PagerBackHandler(pagerState, enabled = onTopLevel && !fabMenuExpanded && backReturnsToLibrary) { tabSwitch.select(it) }
 
-        // Import is available on both tabs, but not over a reader or detail page.
+        // Horizontal paging must not reset the library's vertical scroll intent.
         LaunchedEffect(onTopLevel) {
-            if (!onTopLevel) fabMenuExpanded = false
+            if (!onTopLevel) {
+                fabMenuExpanded = false
+                libraryDockVisible = true
+            }
         }
 
         val onTabSelected: (NavTab) -> Unit = { tab ->
@@ -1010,16 +957,15 @@ class MainActivity : ComponentActivity() {
             }
 
         FrogMainScaffold(
-            readingQueueActive = onReadingQueue || onReadingLog,
-            readingEntryFlowActive = onReadingQueue || onReadingLog ||
-                destination?.hasRoute<ReadingLogInfoRoute>() == true || destination?.hasRoute<ReadingLogCameraRoute>() == true,
-            readingQueueFab = readingQueueFab?.takeIf { it.first == backStackEntry?.id }?.second,
-            navigationVisible = onTopLevel,
-            dockVisible = !onLibrary || libraryDockVisible,
+            dockHost = dockHost,
+            screen = backStackEntry?.id,
+            screenHasDock = destination?.hasDock() == true,
+            topLevel = onTopLevel,
+            hero = libraryHero,
+            dockVisible = libraryDockVisible,
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
             tabProgress = tabProgress,
-            importVisible = onTopLevel,
             importing = isImportingBook,
             importExpanded = fabMenuExpanded,
             onImportExpandedChange = { fabMenuExpanded = it },
@@ -1033,48 +979,32 @@ class MainActivity : ComponentActivity() {
                 onTabSelected(NavTab.LIBRARY)
                 libraryViewModel?.createShelf()
             },
+            onAddToQueue = {
+                navController.open(ReadingQueueRoute)
+                navController.currentBackStackEntry?.savedStateHandle?.set("readingQueueAdd", true)
+            },
+            onLogBook = {
+                navController.open(ReadingLogRoute)
+                navController.currentBackStackEntry?.savedStateHandle?.set("readingLogAdd", true)
+            },
         ) { innerPadding ->
             // NOT padded by innerPadding: a screen that resizes the
             // moment the route changes re-measures itself in the middle
             // of its own transition. The screens that need clearance
             // take it as content padding instead, so their scrolling
             // content clears the bar while their background does not.
-            NavHost(
+            AppPages(
                 navController = navController,
                 startDestination = startupReaderBookId?.let { ReaderRoute(it) } ?: LibraryRoute,
                 modifier = Modifier.fillMaxSize().onGloballyPositioned {
                     navigationHasLayout = it.size.width > 0 && it.size.height > 0
                 },
-                enterTransition = {
-                    when {
-                        !active -> EnterTransition.None
-                        switchingTabs -> tabEnter()
-                        initialState.destination.hasRoute<ReaderRoute>() &&
-                            targetState.destination.hasRoute<LibraryRoute>() -> readerReturnEnter()
-                        else -> pushEnter()
-                    }
-                },
-                exitTransition = {
-                    when {
-                        switchingTabs -> tabExit()
-                        targetState.destination.hasRoute<ReadingLogInfoRoute>() ->
-                            fadeOut(tween(ReadingLogPageEnterMillis, easing = FastOutSlowInEasing))
-                        else -> fadeOut(NavFade)
-                    }
-                },
-                popEnterTransition = { appPopEnter() },
-                popExitTransition = { appPopExit() },
-                // Navigation 2.10 resolves gesture transitions independently
-                // of ordinary pop transitions. Share the policy so a gesture
-                // can seek/cancel the same motion as the Back button.
-                predictivePopEnterTransition = { _ -> appPopEnter() },
-                predictivePopExitTransition = { _ -> appPopExit() },
+                animate = active,
             ) {
-                composable<LibraryRoute> {
-                    // Keep beyondViewportPageCount = 0 until the user actually drags or
-                    // switches tabs so background ProfileScreen composition never drops
-                    // a frame while scrolling Library. Once visited/dragged, keep both
-                    // tabs mounted so subsequent switches stay instant.
+                page<LibraryRoute> {
+                    // Profile is built in the first quiet moment after the library is up, so the first
+                    // swipe to it has nothing left to do. Never while the books are moving: that would
+                    // cost the scroll frames. Once built, both tabs stay mounted.
                     var keepOffscreenTab by rememberSaveable { mutableStateOf(false) }
                     val needOffscreenTab by remember(pagerState) {
                         derivedStateOf {
@@ -1084,87 +1014,106 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(needOffscreenTab) {
                         if (needOffscreenTab) keepOffscreenTab = true
                     }
+                    val libraryTouch = remember { LastScroll() }
+                    LaunchedEffect(active) {
+                        if (!active || keepOffscreenTab) return@LaunchedEffect
+                        (application as FrogReaderApp).bookRepository.isLoaded.first { it }
+                        do delay(QuietMillis) while (SystemClock.uptimeMillis() - libraryTouch.at < QuietMillis)
+                        keepOffscreenTab = true
+                    }
                     val activeLibraryViewModel = libraryViewModel
                         ?: viewModel(viewModelStoreOwner = this@MainActivity, factory = LibraryViewModel.Factory)
                     HorizontalPager(
                         state = pagerState,
                         beyondViewportPageCount = if (needOffscreenTab) 1 else 0,
                         userScrollEnabled = onTopLevel && !fabMenuExpanded && (!onLibrary || libraryTabSwipeEnabled),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().nestedScroll(libraryTouch),
                         key = { page -> if (page == 0) "library" else "profile" },
                     ) { page ->
                         when (page) {
                             0 -> LibraryScreen(
+                                compactList = compactList,
+                                columns = libraryColumns,
+                                onHeroChange = { libraryHero = it },
                                 onDockVisible = { libraryDockVisible = it },
+                                dockVisible = libraryDockVisible,
                                 onTabSwipeEnabled = { libraryTabSwipeEnabled = it },
-                                dockScrollEnabled = onTopLevel && onLibrary && !fabMenuExpanded,
+                                dockScrollEnabled = true,
+                                profileProgress = tabProgress,
                                 viewModel = activeLibraryViewModel,
                                 contentPadding = innerPadding,
                                 onOpenBook = { book ->
-                                    navController.navigate(ReaderRoute(book.id))
+                                    navController.open(ReaderRoute(book.id))
                                 },
-                                onOpenSettings = { navController.navigate(SettingsRoute) },
-                                onEditBook = { navController.navigate(BookInfoRoute(it.id, editRequested = true)) },
-                                onBookInfo = { navController.navigate(BookInfoRoute(it.id)) },
+                                onOpenMarkdownNote = { book, path, returnCanvasTarget ->
+                                    navController.navigate(
+                                        ReaderRoute(
+                                            bookId = book.id,
+                                            notePath = path,
+                                            returnCanvasTarget = returnCanvasTarget,
+                                        ),
+                                    )
+                                },
+                                onOpenSettings = { navController.open(SettingsRoute) },
+                                onEditBook = { navController.open(BookInfoRoute(it.id, editRequested = true)) },
+                                onBookInfo = { navController.open(BookInfoRoute(it.id)) },
+                                onMyReading = { navController.open(BookInfoRoute(it.id, readingTab = true)) },
+                                onPassages = {
+                                    navController.open(QuotesAndBookmarksRoute)
+                                    navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", it.id)
+                                },
                                 settingsHasBadge = settingsHasBadge,
                                 updateBanner = libraryUpdateBanner,
                             )
                             1 -> ProfileScreen(
                                 contentPadding = innerPadding,
                                 isActive = active && onTopLevel && !onLibrary,
-                                onOpenSettings = { navController.navigate(SettingsRoute) },
-                                onOpenSearch = { navController.navigate(ProfileSearchRoute) { launchSingleTop = true } },
-                                onOpenQuotesAndBookmarks = { navController.navigate(QuotesAndBookmarksRoute) { launchSingleTop = true } },
-                                onOpenStats = { navController.navigate(StatsRoute) { launchSingleTop = true } },
-                                onOpenReadingQueue = { navController.navigate(ReadingQueueRoute) { launchSingleTop = true } },
-                                onOpenReadingLog = { navController.navigate(ReadingLogRoute) { launchSingleTop = true } },
+                                onOpenSettings = { navController.open(SettingsRoute) },
+                                onOpenSearch = { navController.open(ProfileSearchRoute) },
+                                onOpenQuotesAndBookmarks = { navController.open(QuotesAndBookmarksRoute) },
+                                onOpenStats = { navController.open(StatsRoute) },
+                                onOpenReadingQueue = { navController.open(ReadingQueueRoute) },
+                                onOpenReadingLog = { navController.open(ReadingLogRoute) },
                                 settingsHasBadge = settingsHasBadge,
                             )
                         }
                     }
                 }
 
-                composable<BookMetadataRoute>(
-                    enterTransition = {
-                        if (initialState.destination.hasRoute<BookInfoRoute>()) {
-                            slideInHorizontally(NavSlide) { it } + fadeIn(NavFade)
-                        } else {
-                            pushEnter()
-                        }
-                    },
-                    // Back is resolved by the shared NavHost policy rather
-                    // than implicitly inheriting this forward transition.
-                    popEnterTransition = null,
-                ) { entry ->
+                page<BookMetadataRoute> { entry ->
                     BookMetadataScreen(entry.toRoute<BookMetadataRoute>().bookId, onBack = { navController.popBackStack() })
                 }
 
-                composable<BookInfoRoute>(
-                    exitTransition = {
-                        when {
-                            targetState.destination.hasRoute<BookMetadataRoute>() ->
-                                slideOutHorizontally(NavSlide) { -it } + fadeOut(NavFade)
-                            targetState.destination.hasRoute<ReadingLogInfoRoute>() ->
-                                fadeOut(tween(ReadingLogPageEnterMillis, easing = FastOutSlowInEasing))
-                            else -> fadeOut(NavFade)
-                        }
-                    },
-                    popExitTransition = null,
-                ) { entry ->
+                page<BookInfoRoute> { entry ->
                     val info = entry.toRoute<BookInfoRoute>()
                     val id = info.bookId
                     BookInfoScreen(id, onBack = { navController.popBackStack() },
                         reviewRequested = info.reviewRequested,
                         editRequested = info.editRequested,
-                        onOpenBook = { navController.navigate(ReaderRoute(id)) },
-                        onEditReadingLog = { logId ->
-                            navController.navigate(ReadingLogRoute) { launchSingleTop = true }
-                            navController.currentBackStackEntry?.savedStateHandle?.set("readingLogEditId", logId)
+                        startReadingTab = info.readingTab,
+                        initialPassId = info.passId,
+                        onReadingLogDeleted = { deletion ->
+                            deletedLogReading = deletion
+                            if (!navController.popBackStack(ReadingLogRoute, inclusive = false)) {
+                                navController.popBackStack()
+                                navController.open(ReadingLogRoute)
+                            }
                         },
-                        onOpenReadingLog = { navController.navigate(ReadingLogInfoRoute(it)) })
+                        onPassages = {
+                            navController.open(QuotesAndBookmarksRoute)
+                            navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", id)
+                        },
+                        onOpenBook = { navController.open(ReaderRoute(id)) },
+                        onOpenMarkdownNote = { path -> navController.open(ReaderRoute(id, notePath = path)) },
+                        onEditReadingLog = { logId ->
+                            if (info.passId == null || !navController.popBackStack(ReadingLogRoute, inclusive = false)) {
+                                navController.open(ReadingLogRoute)
+                            }
+                            navController.currentBackStackEntry?.savedStateHandle?.set("readingLogEditId", logId)
+                        })
                 }
 
-                composable<ProfileRoute> {
+                page<ProfileRoute> {
                     LaunchedEffect(Unit) {
                         pagerState.scrollToPage(1)
                         navController.navigate(LibraryRoute) {
@@ -1175,111 +1124,98 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                composable<ProfileSearchRoute> {
+                page<ProfileSearchRoute> {
                     ProfileSearchScreen(
+                        searchCorner = searchCorner,
                         onBack = { navController.popBackStack() },
                         onOpenQuote = { hit ->
                             if (hit.hasBookFile) {
-                                navController.navigate(ReaderRoute(hit.bookId, quoteId = hit.quoteId))
+                                navController.open(ReaderRoute(hit.bookId, quoteId = hit.quoteId))
                             } else {
-                                navController.navigate(BookInfoRoute(hit.bookId))
+                                navController.open(QuotesAndBookmarksRoute)
+                                navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", hit.bookId)
                             }
                         },
                         onOpenBookmark = { hit ->
                             if (hit.hasBookFile) {
-                                navController.navigate(ReaderRoute(hit.bookId, bookmarkId = hit.bookmarkId))
+                                navController.open(ReaderRoute(hit.bookId, bookmarkId = hit.bookmarkId))
                             } else {
-                                navController.navigate(BookInfoRoute(hit.bookId))
+                                navController.open(QuotesAndBookmarksRoute)
+                                navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", hit.bookId)
                             }
                         },
                         onOpenReadingQueue = {
-                            navController.navigate(ReadingQueueRoute) { launchSingleTop = true }
+                            navController.open(ReadingQueueRoute)
                         },
                         onOpenReadingLog = { hit ->
-                            navController.navigate(ReadingLogInfoRoute(hit.entryId))
+                            openReading(hit.entryId)
                         },
                     )
                 }
 
-                composable<QuotesAndBookmarksRoute> {
+                page<QuotesAndBookmarksRoute> { entry ->
                     com.example.frogreader.ui.profile.QuotesAndBookmarksScreen(
+                        initialBookId = remember(entry) { entry.savedStateHandle.remove<String>("showPassages") },
                         onBack = { navController.popBackStack() },
                         onOpenQuoteOrBookmark = { bookId, quoteId, bookmarkId ->
-                            navController.navigate(ReaderRoute(bookId, quoteId, bookmarkId))
+                            navController.open(ReaderRoute(bookId, quoteId, bookmarkId))
                         },
-                        onBookInfo = { navController.navigate(BookInfoRoute(it)) },
+                        onBookInfo = { navController.open(BookInfoRoute(it)) },
                     )
                 }
-                composable<ReadingQueueRoute> { entry ->
+                page<ReadingQueueRoute> { entry ->
+                    val addReq by entry.savedStateHandle.getStateFlow("readingQueueAdd", false).collectAsStateWithLifecycle()
                     ReadingQueueScreen(onBack = { navController.popBackStack() },
-                        onOpenBook = { navController.navigate(ReaderRoute(it)) },
-                        onFabStateChange = { state ->
-                            if (state != null) readingQueueFab = entry.id to state
-                            else if (readingQueueFab?.first == entry.id) readingQueueFab = null
-                        })
+                        onOpenBook = { navController.open(ReaderRoute(it)) },
+                        addRequested = addReq,
+                        onAddRequestConsumed = { entry.savedStateHandle["readingQueueAdd"] = false })
                 }
-                composable<ReadingLogRoute> { entry ->
+                page<ReadingLogRoute> { entry ->
                     val captured by entry.savedStateHandle.getStateFlow<String?>("readingLogCoverUri", null).collectAsStateWithLifecycle()
                     val editId by entry.savedStateHandle.getStateFlow<String?>("readingLogEditId", null).collectAsStateWithLifecycle()
+                    val addReq by entry.savedStateHandle.getStateFlow("readingLogAdd", false).collectAsStateWithLifecycle()
                     ReadingLogScreen(onBack = { navController.popBackStack() },
-                        onOpenEntry = { navController.navigate(ReadingLogInfoRoute(it)) },
-                        onFabStateChange = { state ->
-                            if (state != null) readingQueueFab = entry.id to state
-                            else if (readingQueueFab?.first == entry.id) readingQueueFab = null
-                        },
-                        onCaptureCover = { navController.navigate(ReadingLogCameraRoute) },
+                        onOpenEntry = { openReading(it) },
+                        onCaptureCover = { navController.open(ReadingLogCameraRoute) },
                         capturedCoverUri = captured?.let(Uri::parse),
                         onCapturedCoverConsumed = { entry.savedStateHandle["readingLogCoverUri"] = null },
                         editEntryId = editId,
                         onEditRequestConsumed = { entry.savedStateHandle["readingLogEditId"] = null },
+                        addRequested = addReq,
+                        onAddRequestConsumed = { entry.savedStateHandle["readingLogAdd"] = false },
                         deletedReading = deletedLogReading,
                         onDeletedReadingConsumed = { deletedLogReading = null })
                 }
-                composable<ReadingLogInfoRoute>(
-                    enterTransition = { readingLogPageEnter() },
-                    exitTransition = { fadeOut(tween(ReadingLogPageEnterMillis, easing = FastOutSlowInEasing)) },
-                    popEnterTransition = { fadeIn(tween(ReadingLogPageExitMillis, easing = FastOutSlowInEasing)) },
-                    popExitTransition = { readingLogPageExit() },
-                ) { entry ->
+                page<ReadingLogInfoRoute> { entry ->
                     val id = entry.toRoute<ReadingLogInfoRoute>().entryId
                     BookInfoScreen("", onBack = { navController.popBackStack() }, readingLogId = id,
                         onEditReadingLog = { logId ->
-                            if (!navController.popBackStack(ReadingLogRoute, inclusive = false)) navController.navigate(ReadingLogRoute)
+                            if (!navController.popBackStack(ReadingLogRoute, inclusive = false)) navController.open(ReadingLogRoute)
                             navController.currentBackStackEntry?.savedStateHandle?.set("readingLogEditId", logId)
                         },
-                        onOpenReadingLog = { navController.navigate(ReadingLogInfoRoute(it)) },
                         onReadingLogDeleted = { deletion ->
                             deletedLogReading = deletion
                             if (!navController.popBackStack(ReadingLogRoute, inclusive = false)) {
                                 navController.popBackStack()
-                                navController.navigate(ReadingLogRoute) { launchSingleTop = true }
+                                navController.open(ReadingLogRoute)
                             }
                         })
                 }
-                composable<ReadingLogCameraRoute> {
+                page<ReadingLogCameraRoute> {
                     ReadingLogCameraScreen(onBack = { navController.popBackStack() }, onCaptured = { uri ->
                         navController.previousBackStackEntry?.savedStateHandle?.set("readingLogCoverUri", uri.toString())
                         navController.popBackStack()
                     })
                 }
 
-                composable<TrackerRoute> {
+                page<TrackerRoute> {
                     TrackerScreen(
-                        onOpenSettings = { navController.navigate(SettingsRoute) },
-                        onOpenStats = { navController.navigate(StatsRoute) },
+                        onOpenSettings = { navController.open(SettingsRoute) },
+                        onOpenStats = { navController.open(StatsRoute) },
                     )
                 }
 
-                composable<ReaderRoute>(
-                    exitTransition = {
-                        if (targetState.destination.hasRoute<LibraryRoute>()) {
-                            readerCloseExit()
-                        } else {
-                            fadeOut(NavFade)
-                        }
-                    },
-                    popExitTransition = null,
-                ) { entry ->
+                page<ReaderRoute> { entry ->
                     val route = entry.toRoute<ReaderRoute>()
                     val openLibrary: () -> Unit = {
                         if (!navController.popBackStack<LibraryRoute>(inclusive = false)) {
@@ -1351,28 +1287,30 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> null
                     }
-                    ReaderScreen(
-                        bookId = route.bookId,
-                        initialQuoteId = route.quoteId,
-                        initialBookmarkId = route.bookmarkId,
-                        onBack = {
-                            if (!navController.popBackStack()) openLibrary()
-                        },
-                        onExitToLibrary = openLibrary,
-                        contentMotion = Modifier.animateEnterExit(
-                            enter = EnterTransition.None,
-                            exit = scaleOut(
-                                ReaderCloseMotion,
-                                targetScale = 0.86f,
-                                transformOrigin = TransformOrigin.Center,
-                            ),
-                        ),
-                        updateNotice = notice,
-                    )
+                    // The reader keeps its own type and motion.
+                    MaterialExpressiveTheme(typography = MaterialTypography, motionScheme = MotionScheme.expressive()) {
+                        ReaderScreen(
+                            bookId = route.bookId,
+                            initialQuoteId = route.quoteId,
+                            initialBookmarkId = route.bookmarkId,
+                            initialNotePath = route.notePath,
+                            initialMarkdownFragment = route.markdownFragment,
+                            initialReturnCanvasTarget = route.returnCanvasTarget,
+                            onOpenLinkedBook = { id, fragment ->
+                                navController.navigate(ReaderRoute(id, markdownFragment = fragment))
+                            },
+                            onBack = {
+                                if (!navController.popBackStack()) openLibrary()
+                            },
+                            onExitToLibrary = openLibrary,
+                            contentMotion = closingMotion,
+                            updateNotice = notice,
+                        )
+                    }
                 }
 
 
-                composable<SettingsRoute> {
+                page<SettingsRoute> {
                     val transfer = updateState?.transfer ?: UpdateTransfer.Idle
                     val updateSubtitle = if (updates != null && updateState != null) {
                         when (transfer) {
@@ -1430,10 +1368,15 @@ class MainActivity : ComponentActivity() {
                         updateBadgeLabel = updateBadgeLabel,
                         updateBanner = settingsUpdateBanner,
                         onDismissUpdateBanner = { settingsMinimizedAssetId = null },
+                        onOpenReading = { navController.open(BookInfoRoute(it, readingTab = true)) },
+                        onOpenPassages = {
+                            navController.open(QuotesAndBookmarksRoute)
+                            navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", it)
+                        },
                     )
                 }
 
-                if (updates != null) composable<UpdatesRoute> {
+                if (updates != null) page<UpdatesRoute> {
                     val state by updates.state.collectAsStateWithLifecycle()
                     UpdateSettingsPage(
                         state = state,
@@ -1462,11 +1405,41 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                composable<StatsRoute> {
-                    StatsScreen(onBack = { navController.popBackStack() })
+                page<StatsRoute> {
+                    StatsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenBookReading = { bookId, readingId ->
+                            navController.navigate(
+                                BookInfoRoute(
+                                    bookId = bookId,
+                                    readingTab = true,
+                                    passId = readingId,
+                                ),
+                            )
+                        },
+                    )
                 }
             }
 
+            // Above every screen: a book opened from another app can arrive while the reader is open.
+            DockPage(stringResource(R.string.preview_add), offered, onBack = { libraryViewModel?.answerOffer(false) }) { staged ->
+                ImportPreviewScreen(
+                    staged = staged,
+                    onCancel = { libraryViewModel?.answerOffer(false) },
+                    onAdd = { libraryViewModel?.answerOffer(true) },
+                )
+            }
+            DockPage(stringResource(R.string.fab_scan_folder_short), scanningFolder, onBack = { scanningFolder = null }) { folder ->
+                ScanFolderScreen(
+                    treeUri = folder,
+                    onDismiss = { scanningFolder = null },
+                    onPickAnotherFolder = { folderPicker.launch(storageRootUri()) },
+                    onFinished = { added, failed ->
+                        if (added > 0 || failed > 0) onTabSelected(NavTab.LIBRARY)
+                        libraryViewModel?.reportBatchImport(added, failed)
+                    },
+                )
+            }
         }
 
         // Hosted here rather than inside the library screen: a book
@@ -1475,33 +1448,13 @@ class MainActivity : ComponentActivity() {
         // composed is a question nobody ever gets asked.
         libraryViewModel?.let { vm ->
             conflict?.let { pending ->
-                DuplicateBookDialog(
+                BookFileSheet(
                     conflict = pending,
                     onChoice = { choice, applyToRest ->
                         vm.answerConflict(choice, applyToRest)
                     },
                 )
             }
-
-            offered?.let { staged ->
-                ImportPreviewScreen(
-                    staged = staged,
-                    onCancel = { vm.answerOffer(false) },
-                    onAdd = { vm.answerOffer(true) },
-                )
-            }
-        }
-
-        scanningFolder?.let { folder ->
-            ScanFolderScreen(
-                treeUri = folder,
-                onDismiss = { scanningFolder = null },
-                onPickAnotherFolder = { folderPicker.launch(storageRootUri()) },
-                onFinished = { added, failed ->
-                    if (added > 0 || failed > 0) onTabSelected(NavTab.LIBRARY)
-                    libraryViewModel?.reportBatchImport(added, failed)
-                },
-            )
         }
     }
 
@@ -1611,633 +1564,19 @@ class MainActivity : ComponentActivity() {
 }
 
 /** How long the splash takes to lift away, and how far it grows doing it. */
+/** Remembers when the library last moved under a finger. */
+private class LastScroll : NestedScrollConnection {
+    var at = 0L
+        private set
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        at = SystemClock.uptimeMillis()
+        return Offset.Zero
+    }
+}
+
+private const val QuietMillis = 700L
+
 private const val SplashExitMillis = 260L
+
 private const val SplashExitScale = 1.08f
-
-/**
- * Flag to control the visibility of the bottom navigation bar (Library & Profile tabs).
- */
-private const val ShowBottomBar = true
-private val ImportButtonGap = 12.dp
-private val DockSidePadding = 16.dp
-private const val DockSelectedWidth = 0.66f
-
-// ------------------------------------------------------------------ chrome
-
-/** Shared chrome: the import button sits beside navigation, not over books. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun FrogMainScaffold(
-    navigationVisible: Boolean,
-    dockVisible: Boolean = true,
-    selectedTab: NavTab,
-    onTabSelected: (NavTab) -> Unit,
-    tabProgress: () -> Float = { if (selectedTab == NavTab.PROFILE) 1f else 0f },
-    importVisible: Boolean,
-    importing: Boolean,
-    importExpanded: Boolean,
-    onImportExpandedChange: (Boolean) -> Unit,
-    onAddBook: () -> Unit,
-    onScanFolder: () -> Unit,
-    onNewShelf: () -> Unit,
-    readingQueueActive: Boolean = false,
-    readingEntryFlowActive: Boolean = readingQueueActive,
-    readingQueueFab: ReadingQueueFabState? = null,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    val density = LocalDensity.current
-    val labelLineHeight = MaterialTheme.typography.labelLarge.lineHeight
-    // Estimate the initial dock height from the current font scale so the first
-    // Scaffold pass already matches the measured bar height without triggering a
-    // second full-screen layout pass on cold start.
-    val estimatedDockHeight = remember(density, labelLineHeight) {
-        val textLineDp = with(density) { labelLineHeight.toDp() }
-        val itemHeight = maxOf(48.dp, textLineDp + 8.dp)
-        maxOf(FrogDockMinHeight, itemHeight + FrogDockContentPadding * 2)
-    }
-    var dockHeight by remember(estimatedDockHeight) { mutableStateOf(estimatedDockHeight) }
-    val fabSize = dockHeight
-    val controlsVisible = (navigationVisible && dockVisible) || importExpanded
-    val fabContainerVisible = controlsVisible || readingEntryFlowActive
-    val hidden = animateFloatAsState(
-        targetValue = if (controlsVisible) 0f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "bottomDockHidden",
-    )
-    val fabHidden = animateFloatAsState(
-        targetValue = if (fabContainerVisible) 0f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "sharedFabHidden",
-    )
-    val fabMounted by remember { derivedStateOf { fabHidden.value < 0.999f } }
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                // Keep content clearance constant throughout the slide. Menu
-                // expansion and hiding must never reflow the book grid.
-                if (ShowBottomBar) {
-                    Spacer(Modifier.fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility
-                            .only(WindowInsetsSides.Bottom))
-                        .height(dockHeight + 16.dp))
-                }
-            },
-            content = content,
-        )
-        FabMenuScrim(importExpanded, { onImportExpandedChange(false) }, Modifier.fillMaxSize())
-        // The dock keeps its own slide. The FAB follows the same motion on main
-        // screens, but stays anchored when it becomes the Reading Queue action.
-        Box(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .graphicsLayer { translationY = size.height * hidden.value }
-                .then(if (controlsVisible) Modifier else Modifier.clearAndSetSemantics {}),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            if (ShowBottomBar) {
-                FrogNavigationBar(
-                    visible = controlsVisible && !importExpanded,
-                    selectedTab = selectedTab,
-                    onTabSelected = onTabSelected,
-                    tabProgress = tabProgress,
-                    importButtonSize = fabSize,
-                    onDockHeightChanged = { measured ->
-                        val measuredPx = with(density) { measured.roundToPx() }
-                        val currentPx = with(density) { dockHeight.roundToPx() }
-                        // Ignore 1px sub-dp rounding jitter across non-integer densities
-                        // so cold start does not trigger a redundant Scaffold relayout pass.
-                        if (abs(measuredPx - currentPx) > 1) {
-                            dockHeight = measured
-                        }
-                    },
-                )
-            }
-        }
-        if (fabContainerVisible || fabMounted) {
-            Box(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .graphicsLayer { translationY = size.height * fabHidden.value }
-                    .then(if (fabContainerVisible) Modifier else Modifier.clearAndSetSemantics {})
-                    .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    .padding(horizontal = DockSidePadding, vertical = 8.dp)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.BottomEnd,
-            ) {
-                ImportFabMenu(
-                    buttonSize = fabSize,
-                    // While sliding off-screen via fabHidden, keep FrogAddFab's own
-                    // opacity/scale steady to avoid double hide animations; fade/scale
-                    // in place only when the container stays anchored.
-                    visible = when {
-                        readingQueueActive -> readingQueueFab?.visible == true
-                        !fabContainerVisible -> true
-                        else -> importVisible && !readingEntryFlowActive
-                    },
-                    interactive = fabContainerVisible,
-                    readingQueueActive = readingQueueActive,
-                    keepExpanded = readingEntryFlowActive,
-                    readingQueueFab = readingQueueFab,
-                    importing = importing && !readingQueueActive,
-                    expanded = importExpanded && !readingQueueActive,
-                    onExpandedChange = onImportExpandedChange,
-                    onAddBook = onAddBook,
-                    onScanFolder = onScanFolder,
-                    onNewShelf = onNewShelf,
-                )
-            }
-        }
-    }
-}
-
-/** The floating two-tab capsule; its parent owns dock movement and content clearance. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FrogNavigationBar(
-    visible: Boolean,
-    selectedTab: NavTab,
-    onTabSelected: (NavTab) -> Unit,
-    tabProgress: () -> Float,
-    importButtonSize: Dp,
-    onDockHeightChanged: (Dp) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = LocalFrogColors.current.dock
-    val density = LocalDensity.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val pillInteraction = rememberPagerPillInteraction(
-        selectedIndex = if (selectedTab == NavTab.PROFILE) 1 else 0,
-        selectedWidthFraction = DockSelectedWidth,
-        pagerProgress = tabProgress,
-        enabled = visible,
-        onSelect = { onTabSelected(if (it == 1) NavTab.PROFILE else NavTab.LIBRARY) },
-    )
-    val progress = pillInteraction.progress
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(
-                scheme.surface.copy(alpha = 0f),
-                scheme.surface.copy(alpha = 0.92f),
-                scheme.surface,
-            )))
-            // Keep the dock anchored while the system bar returns from the reader.
-            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(horizontal = DockSidePadding, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .onSizeChanged { onDockHeightChanged(with(density) { it.height.toDp() }) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = CircleShape,
-                color = colors.container,
-                shadowElevation = 3.dp,
-            ) {
-                Layout(
-                    modifier = Modifier.padding(FrogDockContentPadding)
-                        .then(pillInteraction.modifier)
-                        .selectableGroup()
-                        .drawBehind {
-                            val pillWidth = (size.width * DockSelectedWidth).roundToInt().toFloat()
-                            val offset = if (isRtl) 1f - progress() else progress()
-                            drawRoundRect(
-                                color = colors.selection,
-                                topLeft = Offset((size.width - pillWidth) * offset, 0f),
-                                size = Size(pillWidth, size.height),
-                                cornerRadius = CornerRadius(size.height / 2f),
-                            )
-                        },
-                    content = {
-                        FrogNavigationItem(
-                            selected = selectedTab == NavTab.LIBRARY,
-                            selectionProgress = { 1f - progress() },
-                            enabled = visible,
-                            onClick = { pillInteraction.select(0) },
-                            icon = painterResource(R.drawable.ic_dock_library),
-                            label = stringResource(R.string.nav_library),
-                        )
-                        FrogNavigationItem(
-                            selected = selectedTab == NavTab.PROFILE,
-                            selectionProgress = progress,
-                            enabled = visible,
-                            onClick = { pillInteraction.select(1) },
-                            icon = painterResource(R.drawable.ic_dock_profile),
-                            label = stringResource(R.string.nav_profile),
-                        )
-                    },
-                ) { measurables, constraints ->
-                    val width = constraints.maxWidth
-                    val selectedWidth = (width * DockSelectedWidth).roundToInt()
-                    val libraryWidth = (selectedWidth + (width - 2 * selectedWidth) * progress()).roundToInt()
-                    val library = measurables[0].measure(constraints.copy(minWidth = libraryWidth, maxWidth = libraryWidth))
-                    val profileWidth = width - libraryWidth
-                    val profile = measurables[1].measure(constraints.copy(minWidth = profileWidth, maxWidth = profileWidth))
-                    val height = constraints.constrainHeight(maxOf(library.height, profile.height))
-                    layout(width, height) {
-                        library.placeRelative(0, (height - library.height) / 2)
-                        profile.placeRelative(libraryWidth, (height - profile.height) / 2)
-                    }
-                }
-            }
-            Spacer(Modifier.width(importButtonSize + ImportButtonGap))
-        }
-    }
-}
-
-@Composable
-private fun FrogNavigationItem(
-    selected: Boolean,
-    selectionProgress: () -> Float,
-    enabled: Boolean,
-    icon: Painter,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalFrogColors.current.dock
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale = animateFloatAsState(
-        if (pressed) 0.94f else 1f,
-        animationSpec = tween(100),
-        label = "tabPressScale",
-    )
-    val labelProgress = { (selectionProgress() * 2f - 1f).coerceIn(0f, 1f) }
-    Row(
-        modifier = Modifier.clip(CircleShape)
-            .selectable(
-                selected = selected, enabled = enabled, role = Role.Tab,
-                interactionSource = interactionSource, indication = null, onClick = onClick,
-            )
-            .semantics { contentDescription = label }
-            .heightIn(min = 48.dp)
-            .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(20.dp)) {
-            // The icon is covered before the tab is halfway selected because the pill is wider.
-            val covered = ((selectionProgress() - (1f - DockSelectedWidth)) / 0.12f + 0.5f).coerceIn(0f, 1f)
-            val tint = lerp(colors.content, colors.onSelection, covered)
-            with(icon) { draw(size, colorFilter = ColorFilter.tint(tint)) }
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = colors.onSelection,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clearAndSetSemantics {}
-                .clipToBounds()
-                .layout { measurable, constraints ->
-                    val caption = measurable.measure(constraints)
-                    val width = (caption.width * labelProgress()).roundToInt()
-                    layout(width, caption.height) { caption.placeRelative(0, 0) }
-                }
-                .graphicsLayer { alpha = labelProgress() }
-                .padding(start = 8.dp),
-        )
-    }
-}
-
-/**
- * Add-a-book button and the import actions that rise out of it.
- *
- * Rendered over the dock in a separate overlay. The navigation row reserves
- * its width; the menu can grow upwards without moving the grid or the button.
- *
- * Moves with the navigation capsule through the shared dock parent. Its own
- * layout and scale remain constant when scrolling hides the controls.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ImportFabMenu(
-    buttonSize: Dp,
-    visible: Boolean,
-    interactive: Boolean,
-    readingQueueActive: Boolean,
-    keepExpanded: Boolean,
-    readingQueueFab: ReadingQueueFabState?,
-    importing: Boolean,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onAddBook: () -> Unit,
-    onScanFolder: () -> Unit,
-    onNewShelf: () -> Unit,
-) {
-    // Hand-rolled rather than FloatingActionButtonMenu. That component staggers
-    // its items by animating an INTEGER — the count of visible ones — with a
-    // spring, and reveals them as `index >= itemCount - value`. Across six
-    // items that reads as a cascade. Across two it steps 2 → 1 → 0, so each
-    // item switches off in a discrete jump and the pair leaves at visibly
-    // different moments. One shared pair of springs instead: all items rise
-    // and fade as one thing, and stay uncomposed while the menu is closed.
-    val rise = animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "fabItemRise",
-    )
-    val fade = animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "fabItemFade",
-    )
-    val menuVisible by remember {
-        derivedStateOf { fade.value > 0.001f || rise.value > 0.001f }
-    }
-
-    Column(
-        // Bottom anchored by the overlay: items expand upwards while the
-        // rounded-square toggle stays level with the navigation capsule.
-        horizontalAlignment = Alignment.End,
-    ) {
-        if (expanded || menuVisible) {
-            FabMenuItem(
-                icon = Icons.Rounded.FileOpen,
-                label = stringResource(R.string.fab_add_book),
-                visible = expanded,
-                rise = { rise.value },
-                fade = { fade.value },
-                collapsedOffset = 56.dp,
-                onClick = {
-                    onExpandedChange(false)
-                    onAddBook()
-                },
-            )
-            Spacer(Modifier.height(10.dp))
-            FabMenuItem(
-                icon = Icons.Rounded.FolderOpen,
-                label = stringResource(R.string.fab_scan_folder),
-                visible = expanded,
-                rise = { rise.value },
-                fade = { fade.value },
-                collapsedOffset = 46.dp,
-                onClick = {
-                    onExpandedChange(false)
-                    onScanFolder()
-                },
-            )
-            Spacer(Modifier.height(10.dp))
-            FabMenuItem(
-                icon = Icons.Rounded.CreateNewFolder,
-                label = stringResource(R.string.fab_new_shelf),
-                visible = expanded,
-                rise = { rise.value },
-                fade = { fade.value },
-                collapsedOffset = 36.dp,
-                onClick = {
-                    onExpandedChange(false)
-                    onNewShelf()
-                },
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-
-        FrogAddFab(
-            // Log details/camera keep the hidden FAB's geometry and anchor. Only opacity/scale
-            // change, so returning does not collapse and re-expand Add a book mid-flight.
-            expanded = keepExpanded,
-            visible = visible,
-            enabled = if (readingQueueActive) {
-                readingQueueFab?.enabled == true
-            } else {
-                interactive && (visible || expanded)
-            },
-            importing = importing,
-            menuExpanded = expanded,
-            buttonSize = buttonSize,
-            onClick = {
-                if (readingQueueActive) readingQueueFab?.onClick?.invoke()
-                else onExpandedChange(!expanded)
-            },
-        )
-    }
-}
-
-/**
- * One choice above the add button.
- *
- * Only composed while the menu is expanding, open, or fading out, so closed
- * cold starts pay zero composition or measurement cost for hidden menu items.
- * Disabled while closing so a fading pill cannot be tapped.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun FabMenuItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    visible: Boolean,
-    rise: () -> Float,
-    fade: () -> Float,
-    collapsedOffset: Dp,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val endOriginX = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 0f else 1f
-
-    Surface(
-        onClick = onClick,
-        enabled = visible,
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.floatingSurface,
-        contentColor = scheme.onSurface,
-        shadowElevation = 3.dp,
-        modifier = Modifier
-            .graphicsLayer {
-                val r = rise()
-                alpha = fade().coerceIn(0f, 1f)
-                val scale = 0.82f + 0.18f * r
-                scaleX = scale
-                scaleY = scale
-                translationY = (1f - r) * collapsedOffset.toPx()
-                // Grows out of the button rather than from its own middle.
-                transformOrigin = TransformOrigin(endOriginX, 1f)
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .height(56.dp)
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = scheme.primary)
-            Spacer(Modifier.size(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * The dim behind an open FAB menu.
- *
- * Drawn above the entire Scaffold so both content and navigation dim together.
- * The import overlay is drawn afterwards, keeping its actions lit and tappable.
- *
- * Not composed at all once it has faded out, so an invisible sheet of glass is
- * never left over the library swallowing taps.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun FabMenuScrim(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val alphaState = animateFloatAsState(
-        targetValue = if (visible) FabScrimAlpha else 0f,
-        // The menu items rise on the motion scheme's fast springs; the dim
-        // behind them has to arrive on the same kind of curve or it reads as a
-        // separate, slower thing happening.
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "fabMenuScrim",
-    )
-    val mounted by remember { derivedStateOf { alphaState.value > 0.001f } }
-    if (!visible && !mounted) return
-
-    val scrim = MaterialTheme.colorScheme.scrim
-    Box(
-        modifier = modifier
-            .drawWithContent {
-                val a = alphaState.value.coerceIn(0f, 1f)
-                if (a > 0f) drawRect(scrim.copy(alpha = a))
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = visible,
-                onClick = onDismiss,
-            ),
-    )
-}
-
-// -------------------------------------------------------------- transitions
-
-/** How dark the library goes behind an open FAB menu. */
-private const val FabScrimAlpha = 0.32f
-
-// Shared by tab taps and Back. Direct drags retain the pager's native fling.
-private val TabSwitchAnimation = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow,
-    visibilityThreshold = 0.25f,
-)
-
-private val NavFade = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow,
-    visibilityThreshold = 0.001f,
-)
-
-private val NavScale = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow,
-    visibilityThreshold = 0.001f,
-)
-
-/**
- * A screen-wide slide needs its visibility threshold spelled out. Without it
- * the spring settles to a hundredth of a PIXEL, so the transition — and both
- * destinations composed inside it — stays alive long after the motion is over.
- */
-private val NavSlide = spring(
-    stiffness = Spring.StiffnessMediumLow,
-    visibilityThreshold = IntOffset.VisibilityThreshold,
-)
-
-private fun NavDestination?.isTopLevel(): Boolean {
-    val destination = this ?: return false
-    return destination.hasRoute<LibraryRoute>() || destination.hasRoute<ProfileRoute>()
-}
-
-/** Tab to tab: sideways. Anything else is a push, and zooms. */
-private val AnimatedContentTransitionScope<NavBackStackEntry>.switchingTabs: Boolean
-    get() = initialState.destination.isTopLevel() && targetState.destination.isTopLevel()
-
-private val AnimatedContentTransitionScope<NavBackStackEntry>.towardsProfile: Boolean
-    get() = targetState.destination.hasRoute<ProfileRoute>()
-
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterTransition {
-    val fromRight = towardsProfile
-    return slideInHorizontally(NavSlide) { width -> if (fromRight) width else -width } +
-        fadeIn(animationSpec = NavFade)
-}
-
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTransition {
-    val fromRight = towardsProfile
-    return slideOutHorizontally(NavSlide) { width -> if (fromRight) -width else width } +
-        fadeOut(animationSpec = NavFade)
-}
-
-private fun pushEnter(): EnterTransition =
-    fadeIn(NavFade) + scaleIn(NavScale, initialScale = 0.92f, transformOrigin = TransformOrigin.Center)
-
-private fun popEnter(): EnterTransition =
-    fadeIn(NavFade)
-
-private fun popExit(): ExitTransition =
-    fadeOut(NavFade) + scaleOut(NavScale, targetScale = 0.94f)
-
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.appPopEnter(): EnterTransition =
-    when {
-        (initialState.destination.hasRoute<ReadingLogInfoRoute>() ||
-            targetState.destination.hasRoute<ReadingLogInfoRoute>()) ->
-            fadeIn(tween(ReadingLogPageExitMillis, easing = FastOutSlowInEasing))
-        switchingTabs -> tabEnter()
-        targetState.destination.hasRoute<BookMetadataRoute>() ->
-            if (initialState.destination.hasRoute<BookInfoRoute>()) {
-                slideInHorizontally(NavSlide) { it } + fadeIn(NavFade)
-            } else {
-                popEnter()
-            }
-        initialState.destination.hasRoute<ReaderRoute>() -> readerReturnEnter()
-        initialState.destination.hasRoute<BookMetadataRoute>() &&
-            targetState.destination.hasRoute<BookInfoRoute>() ->
-            slideInHorizontally(NavSlide) { -it } + fadeIn(NavFade)
-        else -> popEnter()
-    }
-
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.appPopExit(): ExitTransition =
-    when {
-        initialState.destination.hasRoute<ReadingLogInfoRoute>() -> readingLogPageExit()
-        switchingTabs -> tabExit()
-        initialState.destination.hasRoute<ReaderRoute>() -> readerCloseExit()
-        initialState.destination.hasRoute<BookMetadataRoute>() &&
-            targetState.destination.hasRoute<BookInfoRoute>() ->
-            slideOutHorizontally(NavSlide) { it } + fadeOut(NavFade)
-        initialState.destination.hasRoute<BookInfoRoute>() ->
-            if (targetState.destination.hasRoute<BookMetadataRoute>()) {
-                slideOutHorizontally(NavSlide) { -it } + fadeOut(NavFade)
-            } else {
-                popExit()
-            }
-        else -> popExit()
-    }
-
-// Reader closing uses a bounded, non-overshooting curve for both layers.
-// Navigation owns it, so Back gestures can seek and cancel the same transition.
-private val ReaderCloseMotion = tween<Float>(durationMillis = 220, easing = LinearOutSlowInEasing)
-
-private fun readerCloseExit(): ExitTransition =
-    fadeOut(ReaderCloseMotion)
-
-private fun readerReturnEnter(): EnterTransition =
-    fadeIn(ReaderCloseMotion) +
-        scaleIn(ReaderCloseMotion, initialScale = 0.97f, transformOrigin = TransformOrigin.Center)

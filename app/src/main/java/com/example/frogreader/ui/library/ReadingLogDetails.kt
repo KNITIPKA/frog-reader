@@ -1,175 +1,62 @@
 package com.example.frogreader.ui.library
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
+import androidx.compose.foundation.text.selection.SelectionContainer
+import com.example.frogreader.ui.components.FrogMenu
+import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.motion.progressFill
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
-import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogSource
 import com.example.frogreader.data.model.ReadingLogStatus
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.profile.*
 import com.example.frogreader.ui.theme.LocalFrogColors
-import java.io.File
+import com.example.frogreader.ui.theme.cardInsetSurface
+import com.example.frogreader.ui.theme.cardSurface
 import java.time.temporal.ChronoUnit
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ReadingLogHeroHeader(
-    entry: ReadingLogEntry,
-    cover: Any?,
-    progressPercent: Int?,
-    format: String? = null,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    val largeText = LocalDensity.current.fontScale > 1.25f
-    val coverWidth = if (largeText) 64.dp else 76.dp
-    val book = remember(entry.id, entry.title, entry.author, entry.bookFormat) {
-        Book(
-            id = entry.linkedBookId ?: entry.id,
-            title = entry.title,
-            author = entry.author,
-            format = entry.bookFormat ?: BookFormat.EPUB,
-            addedAtMillis = entry.createdAtMillis,
-        )
-    }
-
-    ReadingLogSection(modifier) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val stacked = maxWidth < 260.dp && largeText
-            val coverNode: @Composable () -> Unit = {
-                Box(
-                    modifier = Modifier
-                        .width(coverWidth)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, logColors.noteBorder, RoundedCornerShape(10.dp)),
-                ) {
-                    if (cover != null && cover !is File) {
-                        AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        BookCover(book, cover as? File, 11.sp, 6.dp)
-                    }
-                }
-            }
-            val metaNode: @Composable ColumnScope.() -> Unit = {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                )
-                if (entry.author.isNotBlank()) {
-                    Text(
-                        text = entry.author,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                if (entry.series.isNotBlank()) {
-                    Text(
-                        text = entry.series,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ReadingLogStatusSplitPill(entry.status, progressPercent)
-                    entry.ratingHalfStars?.let { ReadingLogVerdictBadge(it) }
-                    val sourceText = buildString {
-                        append(stringResource(sourceLabel(entry.source)))
-                        format?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = logColors.noteContainer,
-                        border = BorderStroke(1.dp, logColors.noteBorder),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = sourceText,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            if (stacked) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    coverNode()
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = metaNode)
-                }
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    coverNode()
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        content = metaNode,
-                    )
-                }
-            }
-        }
-    }
-}
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadingLogDetails(
     entry: ReadingLogEntry,
     onEdit: () -> Unit,
-    format: String? = null,
     progressPercent: Int? = readingLogProgressPercent(entry),
     onRate: ((Int?) -> Unit)? = null,
-    onEditReview: (() -> Unit)? = onEdit,
+    onEditReview: () -> Unit = onEdit,
+    sessions: (@Composable () -> Unit)? = null,
+    hasSessionsBelow: Boolean = false,
+    book: Book? = null,
+    readingHistory: List<ReadingLogEntry> = emptyList(),
+    onChoosePass: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
+    val frog = LocalFrogColors.current
     val end = readingLogEndDate(entry)
     val startText = formatReadingLogDate(entry.startedOn)
     val endText = formatReadingLogDate(end)
@@ -190,84 +77,373 @@ internal fun ReadingLogDetails(
             else -> null
         }
     } else null
-    val activeDuration = if (entry.source == ReadingLogSource.FROGREADER) {
-        val hours = entry.readingSeconds / 3600
-        val minutes = entry.readingSeconds % 3600 / 60
-        if (hours > 0) stringResource(R.string.details_time_hm, hours, minutes)
-        else stringResource(R.string.details_time_m, minutes)
+    val activeDuration = if (entry.source == ReadingLogSource.FROGREADER && entry.readingSeconds > 0) {
+        com.example.frogreader.ui.stats.readingTime(entry.readingSeconds)
     } else null
 
-    val stats = buildList {
-        calendarDuration?.let { add(stringResource(R.string.reading_log_calendar_time) to it) }
-        activeDuration?.let { add(stringResource(R.string.reading_log_active_time) to it) }
-        progressPercent?.let {
-            add(stringResource(R.string.reading_log_progress_label) to stringResource(R.string.reading_log_progress_percent, it))
+    val orderedHistory = remember(readingHistory) { readingHistory.sortedBy { it.createdAtMillis } }
+    val multiRead = orderedHistory.size > 1 && onChoosePass != null
+    var passMenuOpen by remember { mutableStateOf(false) }
+
+    // A paper book or one read in another app says so: nothing else on the page would.
+    val statusText = listOfNotNull(
+        stringResource(if (entry.status == ReadingLogStatus.IN_PROGRESS) R.string.book_info_currently_reading else statusLabel(entry.status)),
+        stringResource(sourceLabel(entry.source)).takeIf { entry.source != ReadingLogSource.FROGREADER },
+    ).joinToString(" · ")
+    val statusColor = when (entry.status) {
+        ReadingLogStatus.FINISHED -> frog.completionInk
+        ReadingLogStatus.ABANDONED -> colors.onSurfaceVariant
+        ReadingLogStatus.IN_PROGRESS -> colors.primary
+    }
+
+    val pct = when {
+        entry.status == ReadingLogStatus.FINISHED -> 100
+        else -> progressPercent
+    }
+    val isActiveBookReading = book != null && entry.id == book.activeReadingLogId && entry.status == ReadingLogStatus.IN_PROGRESS
+    val chapterTitle = if (isActiveBookReading && (pct ?: 0) in 1..99) {
+        chapterLine(book).takeIf { it.isNotBlank() && !it.startsWith("Page ") }
+    } else null
+    val pageSubtitle = if (isActiveBookReading && book.progress.totalPages > 0 && (pct ?: 0) in 1..99) {
+        val pdfPage = (book.progress.documentLocation as? DocumentLocation.Pdf)?.let { it.pageIndex + 1 }
+        val curPage = (pdfPage ?: (book.progress.totalPages * ((pct ?: 0) / 100f)).roundToInt()).coerceIn(1, book.progress.totalPages)
+        stringResource(R.string.book_info_page_of, curPage, book.progress.totalPages)
+    } else readingLogPage(entry.progressFraction, entry.pageCount)?.takeIf { it > 0 && entry.status != ReadingLogStatus.FINISHED }
+        ?.let { stringResource(R.string.book_info_page_of, it, entry.pageCount!!) }
+    val secondaryPositionLine = listOfNotNull(
+        pageSubtitle,
+        activeDuration.takeIf { !hasSessionsBelow },
+    ).joinToString(" · ")
+
+    val dateColumns = buildList {
+        if (startText != null) add(Triple(stringResource(R.string.reading_log_started), startText, false))
+        if (endText != null && (startText == null || endText != startText || entry.status != ReadingLogStatus.FINISHED)) {
+            add(Triple(endLabel, endText, false))
+        }
+        val durationVal = calendarDuration ?: activeDuration.takeIf { hasSessionsBelow }
+        if (durationVal != null && size >= 1) {
+            add(Triple(stringResource(R.string.book_info_duration_label), durationVal, true))
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ReadingLogSection {
-            ReadingLogDatePair(
-                startLabel = stringResource(R.string.reading_log_started),
-                start = startText,
-                endLabel = endLabel,
-                end = endText,
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // Unified Playthrough Overview Card
+            val overviewBottomRadius = if (hasSessionsBelow) 6.dp else 24.dp
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = overviewBottomRadius,
+                    bottomEnd = overviewBottomRadius,
+                ),
+                color = colors.cardSurface,
+                tonalElevation = 0.dp,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    // Header row: Read X of Y pill (or status eyebrow) + Edit link
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (multiRead) {
+                            val passIndex = (orderedHistory.indexOfFirst { it.id == entry.id } + 1).coerceAtLeast(1)
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.cardInsetSurface)
+                                        .clickable(role = Role.Button) { passMenuOpen = true }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(frogIcon(R.drawable.ic_fr_history), null, Modifier.size(15.dp), tint = colors.primary)
+                                    Text(
+                                        stringResource(R.string.fr_pass, passIndex, orderedHistory.size),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    )
+                                    Icon(frogIcon(R.drawable.ic_fr_chevron_down), null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                                }
+                                FrogMenu(passMenuOpen, { passMenuOpen = false }) {
+                                    orderedHistory.forEachIndexed { i, item ->
+                                        FrogMenuItem(R.drawable.ic_fr_history, stringResource(R.string.fr_pass, i + 1, orderedHistory.size),
+                                            { passMenuOpen = false; onChoosePass(item.id) },
+                                            selected = item.id == entry.id, detail = readingLogDateRange(item))
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                statusText,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = statusColor,
+                            )
+                        }
 
-            if (stats.isNotEmpty()) {
-                HorizontalDivider(color = logColors.noteBorder)
-                val largeText = LocalDensity.current.fontScale > 1.25f
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (largeText || (stats.size > 2 && maxWidth < 300.dp)) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button, onClick = onEdit)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            stats.forEach { (label, value) ->
-                                ReadingLogStatTile(label = label, value = value)
+                            Icon(frogIcon(R.drawable.ic_fr_pencil), null, Modifier.size(15.dp), tint = colors.primary)
+                            Text(
+                                stringResource(R.string.reading_log_edit_short),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+
+                    // Position & percentage hero row
+                    val showHeroRow = multiRead || chapterTitle != null || secondaryPositionLine.isNotEmpty() || (pct != null && pct < 100)
+                    if (showHeroRow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (multiRead) {
+                                Text(
+                                    statusText,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = statusColor,
+                                )
+                            }
+                            if (chapterTitle != null || secondaryPositionLine.isNotEmpty() || (pct != null && pct < 100)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        if (chapterTitle != null) {
+                                            Text(
+                                                chapterTitle,
+                                                fontSize = 16.5.sp,
+                                                lineHeight = 21.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (secondaryPositionLine.isNotEmpty()) {
+                                            Text(
+                                                secondaryPositionLine,
+                                                fontSize = 13.sp,
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            )
+                                        }
+                                    }
+                                    if (pct != null && pct < 100) ReadingPercent(pct)
+                                }
+                            }
+                            if (!hasSessionsBelow && pct != null && pct in 1..99) {
+                                Spacer(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .height(6.dp)
+                                        .progressFill(pct / 100f, colors.primary, colors.cardInsetSurface, least = .02f),
+                                )
                             }
                         }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            stats.forEach { (label, value) ->
-                                ReadingLogStatTile(label = label, value = value, modifier = Modifier.weight(1f))
+                    }
+
+                    // Borderless 3-column date/duration metadata row
+                    if (dateColumns.isNotEmpty()) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                        val largeText = LocalDensity.current.fontScale > 1.3f
+                        if (largeText) {
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                dateColumns.forEach { (lbl, value, _) ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(lbl, fontSize = 11.5.sp, color = colors.onSurfaceVariant)
+                                        Text(
+                                            value,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                dateColumns.forEach { (lbl, value, alignEnd) ->
+                                    Column(
+                                        modifier = if (alignEnd) Modifier.wrapContentWidth() else Modifier.weight(1f),
+                                        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            value,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+
+            sessions?.invoke()
         }
 
-        ReadingLogSection {
+        RatingAndReviewCard(entry.ratingHalfStars, entry.review, onRate, onEditReview)
+    }
+}
+
+/** My reading of a book that has no reading of its own yet. */
+@Composable
+internal fun NoReadingYet(book: Book, onRate: ((Int?) -> Unit)?, onEditReview: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val finished = book.hasFinishedReading
+    val pct = (book.libraryProgressFraction * 100).roundToInt()
+    val begun = finished || pct > 0
+    val detail = if (!begun) stringResource(R.string.book_info_not_started_hint) else listOfNotNull(
+        chapterLine(book).takeIf { pct in 1..99 },
+        com.example.frogreader.ui.stats.readingTime(book.readingSeconds).takeIf { book.readingSeconds > 0 },
+    ).joinToString(" · ")
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.cardSurface, tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            stringResource(when {
+                                finished -> R.string.reading_log_finished
+                                begun -> R.string.book_info_currently_reading
+                                else -> R.string.folder_menu_not_started
+                            }),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                finished -> LocalFrogColors.current.completionInk
+                                begun -> colors.primary
+                                else -> colors.onSurfaceVariant
+                            },
+                        )
+                        if (detail.isNotEmpty()) Text(detail, fontSize = 14.sp, lineHeight = 20.sp, color = colors.onSurfaceVariant)
+                    }
+                    if (pct in 1..99) ReadingPercent(pct)
+                }
+                if (pct in 1..99) Spacer(Modifier.fillMaxWidth().height(6.dp)
+                    .progressFill(pct / 100f, colors.primary, colors.cardInsetSurface, least = .02f))
+            }
+        }
+        RatingAndReviewCard(book.effectiveRatingHalfStars, book.review.orEmpty(), onRate, onEditReview, book.readingQueueNote)
+    }
+}
+
+@Composable
+private fun ReadingPercent(percent: Int) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.Bottom) {
+        Text(
+            percent.toString(),
+            fontSize = 31.sp,
+            lineHeight = 32.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.primary,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+        )
+        Text(
+            "%",
+            fontSize = 17.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.primary,
+            modifier = Modifier.padding(bottom = 2.dp, start = 1.dp),
+        )
+    }
+}
+
+/** [queueNote] is why the book was put in the queue. */
+@Composable
+private fun RatingAndReviewCard(
+    rating: Int?, review: String, onRate: ((Int?) -> Unit)?, onEditReview: () -> Unit, queueNote: String? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.cardSurface,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             ReadingLogRatingEditor(
-                rating = entry.ratingHalfStars,
+                rating = rating,
                 change = { onRate?.invoke(it) },
                 enabled = true,
                 editable = onRate != null,
                 compact = true,
             )
-            HorizontalDivider(color = logColors.noteBorder)
-            if (entry.review.isNotBlank()) {
-                ReadingLogReviewPreview(entry.review, onEditReview)
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+            Swap(review.takeIf { it.isNotBlank() }, contentKey = { it != null }) { written ->
+            if (written != null) {
+                ReadingLogReviewPreview(written, onEditReview)
             } else {
+                val press = remember { MutableInteractionSource() }
                 Surface(
-                    onClick = onEditReview ?: onEdit,
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onEditReview,
+                    modifier = Modifier.fillMaxWidth().pressScale(press),
+                    interactionSource = press,
                     shape = RoundedCornerShape(14.dp),
-                    color = logColors.noteContainer,
-                    border = BorderStroke(1.dp, logColors.noteBorder),
+                    color = colors.cardInsetSurface,
                     tonalElevation = 0.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.EditNote,
+                            imageVector = frogIcon(R.drawable.ic_fr_notebook_pen),
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             tint = colors.primary,
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -284,12 +460,20 @@ internal fun ReadingLogDetails(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
+                            imageVector = frogIcon(R.drawable.ic_fr_chevron_right),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = colors.onSurfaceVariant,
                         )
                     }
+                }
+            }
+            }
+            if (!queueNote.isNullOrBlank()) {
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.reading_queue_saved_note), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    SelectionContainer { Text(queueNote, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface) }
                 }
             }
         }
@@ -297,11 +481,10 @@ internal fun ReadingLogDetails(
 }
 
 @Composable
-internal fun ReadingLogReviewPreview(review: String, onEdit: (() -> Unit)?, previewLines: Int = 5) {
+private fun ReadingLogReviewPreview(review: String, onEdit: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable(review) { mutableStateOf(false) }
-    var hasOverflow by remember(review) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(R.string.reading_log_review),
@@ -309,262 +492,46 @@ internal fun ReadingLogReviewPreview(review: String, onEdit: (() -> Unit)?, prev
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
             )
-            onEdit?.let { edit ->
-                IconButton(onClick = edit, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.reading_log_edit_review),
-                        modifier = Modifier.size(17.dp),
-                        tint = colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth().animateContentSize(tween(200))) {
-            SelectionContainer {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onEdit)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = frogIcon(R.drawable.ic_fr_pencil),
+                    contentDescription = stringResource(R.string.reading_log_edit_review),
+                    modifier = Modifier.size(15.dp),
+                    tint = colors.primary,
+                )
                 Text(
-                    text = review,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface,
-                    maxLines = if (expanded) Int.MAX_VALUE else previewLines,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!expanded) hasOverflow = it.hasVisualOverflow },
+                    stringResource(R.string.reading_log_edit_short),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
                 )
             }
-            if (hasOverflow || expanded) {
-                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+        }
+        UnfoldingText(
+            text = review,
+            foldedLines = 5,
+            expanded = expanded,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+            color = colors.onSurface,
+            modifier = Modifier.fillMaxWidth(),
+            gap = 0.dp,
+        ) {
+            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                Swap(expanded, alignment = Alignment.CenterStart) { open ->
                     Text(
-                        text = stringResource(if (expanded) R.string.reading_log_note_collapse else R.string.reading_log_full_review),
+                        text = stringResource(if (open) R.string.reading_log_note_collapse else R.string.reading_log_full_review),
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(16.dp))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadingLogDatePair(startLabel: String, start: String?, endLabel: String, end: String?) {
-    val logColors = LocalFrogColors.current.readingLog
-    val largeText = LocalDensity.current.fontScale > 1.3f
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = logColors.noteContainer,
-        border = BorderStroke(1.dp, logColors.noteBorder),
-        tonalElevation = 0.dp,
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth < 220.dp || (largeText && maxWidth < 320.dp)) {
-                Column(Modifier.fillMaxWidth()) {
-                    ReadingLogDateValue(startLabel, start, Modifier.fillMaxWidth())
-                    HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = logColors.noteBorder)
-                    ReadingLogDateValue(endLabel, end, Modifier.fillMaxWidth())
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    ReadingLogDateValue(startLabel, start, Modifier.weight(1f))
-                    VerticalDivider(Modifier.padding(vertical = 10.dp), color = logColors.noteBorder)
-                    ReadingLogDateValue(endLabel, end, Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadingLogDateValue(label: String, date: String?, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = date ?: stringResource(R.string.reading_log_date_not_set),
-            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold,
-            color = if (date != null) colors.onSurface else colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ReadingLogStatTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = logColors.noteContainer,
-        border = BorderStroke(1.dp, logColors.noteBorder),
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun BookReadingReview(
-    ratingHalfStars: Int?,
-    review: String?,
-    onEdit: (() -> Unit)? = null,
-    editing: Boolean = false,
-    enabled: Boolean = true,
-    onChange: (Int?, String) -> Unit = { _, _ -> },
-    compact: Boolean = false,
-) {
-    if (compact) {
-        CompactReadingReview(ratingHalfStars, review, onEdit, editing, enabled, onChange)
-        return
-    }
-    BookDetailSection(
-        stringResource(R.string.book_details_your_reading),
-        action = if (!editing && onEdit != null) {
-            {
-                IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.Edit, stringResource(R.string.reading_log_review_action))
-                }
-            }
-        } else null,
-    ) {
-        ReadingLogRatingEditor(ratingHalfStars, { onChange(it, review.orEmpty()) }, enabled, editable = editing)
-        BookDetailField(
-            review.orEmpty(),
-            label = stringResource(R.string.reading_log_review),
-            placeholder = stringResource(if (editing) R.string.reading_log_review_hint else R.string.reading_log_no_review),
-            onChange = if (editing) { { onChange(ratingHalfStars, it.take(20000)) } } else null,
-            enabled = enabled,
-            minLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun CompactReadingReview(
-    rating: Int?,
-    review: String?,
-    onEdit: (() -> Unit)?,
-    editing: Boolean,
-    enabled: Boolean,
-    onChange: (Int?, String) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var hasOverflow by remember(review) { mutableStateOf(false) }
-    ReadingLogSection {
-        ReadingLogRatingEditor(rating, { onChange(it, review.orEmpty()) }, enabled, editable = editing, compact = true)
-        HorizontalDivider(color = logColors.noteBorder)
-        if (editing) {
-            Text(
-                text = stringResource(R.string.reading_log_review),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = review.orEmpty(),
-                onValueChange = { onChange(rating, it.take(20000)) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                placeholder = { Text(stringResource(R.string.reading_log_review_hint)) },
-                minLines = 3,
-                maxLines = 8,
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = logColors.noteContainer,
-                    unfocusedContainerColor = logColors.noteContainer,
-                    disabledContainerColor = logColors.noteContainer,
-                    focusedBorderColor = colors.primary,
-                    unfocusedBorderColor = logColors.noteBorder,
-                    disabledBorderColor = logColors.noteBorder,
-                ),
-            )
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.reading_log_review),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-                onEdit?.let { edit ->
-                    IconButton(onClick = edit, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Rounded.Edit, stringResource(R.string.reading_log_review_action), Modifier.size(20.dp))
-                    }
-                }
-            }
-            val text = review?.takeIf { it.isNotBlank() } ?: stringResource(R.string.reading_log_no_review)
-            Column(Modifier.animateContentSize(tween(200))) {
-                SelectionContainer {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (expanded) Int.MAX_VALUE else 4,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (review.isNullOrBlank()) colors.onSurfaceVariant else colors.onSurface,
-                        onTextLayout = { result ->
-                            if (!expanded) hasOverflow = result.hasVisualOverflow
-                        },
-                    )
-                }
-                if (hasOverflow || expanded) {
-                    TextButton(
-                        onClick = { expanded = !expanded },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                    ) {
-                        Text(stringResource(if (expanded) R.string.reading_log_note_collapse else R.string.reading_log_full_review))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ReadingLogHistory(entries: List<ReadingLogEntry>, onOpen: (String) -> Unit) {
-    BookDetailSection(stringResource(R.string.reading_log_history)) {
-        sortedReadingLog(entries, ReadingLogSort.FINISHED_NEWEST).forEach { entry ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(stringResource(statusLabel(entry.status)), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(readingLogDateRange(entry), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    entry.ratingHalfStars?.let { ReadingLogStars(it, iconSize = 16.dp, showValue = true) }
-                }
-                IconButton(onClick = { onOpen(entry.id) }) { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.reading_log_open_reading)) }
+                Spacer(Modifier.width(4.dp))
+                Icon(frogIcon(R.drawable.ic_fr_chevron_down), null, Modifier.size(15.dp).turnedWhen(expanded))
             }
         }
     }

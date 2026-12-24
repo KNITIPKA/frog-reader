@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.profile
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -10,22 +11,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.LocalFrogColors
-import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** Five actual buttons. Tap again for a half star, or drag across the stars. */
 @Composable
@@ -35,10 +39,13 @@ internal fun ReadingLogRatingEditor(
     enabled: Boolean = true,
     editable: Boolean = true,
     compact: Boolean = false,
+    /** The editor's own look: the verdict in words and a hint about half stars. */
+    detailed: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val starGold = LocalFrogColors.current.completionInk
     val label = stringResource(R.string.reading_log_rating)
+    val haptic = LocalFrogHaptics.current
     val currentChange by rememberUpdatedState(change)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drag = starRatingDrag(rating, editable && enabled, rtl, change)
@@ -60,19 +67,26 @@ internal fun ReadingLogRatingEditor(
             Text(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
+                style = if (detailed) MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
+                    else MaterialTheme.typography.labelMedium,
+                color = if (detailed) colors.onSurface else colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (displayedRating != null) {
-                Text(
-                    text = "${ratingText(displayedRating)} / 5",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                ReadingLogVerdictBadge(displayedRating)
+            val shownRating = rememberLast(displayedRating)
+            Popping(displayedRating != null) {
+                if (shownRating != null && detailed) Swapping(shownRating, alignment = Alignment.CenterEnd) {
+                    Text("${ratingText(it)}/5 · ${stringResource(verdictLabel(readingLogRatingVerdict(it)))}", fontSize = 13.5.sp, lineHeight = 18.sp,
+                        letterSpacing = 0.sp, fontWeight = FontWeight.Bold, color = starGold, maxLines = 1)
+                } else if (shownRating != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${ratingText(shownRating)} / 5",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Swapping(shownRating, alignment = Alignment.CenterEnd, key = ::readingLogRatingVerdict) { ReadingLogVerdictBadge(it) }
+                }
             }
         }
         val ratingSemantics = if (!editable || !enabled) Modifier else Modifier.semantics {
@@ -101,13 +115,16 @@ internal fun ReadingLogRatingEditor(
                     (displayedRating ?: 0) == full - 1 -> Icons.AutoMirrored.Rounded.StarHalf
                     else -> Icons.Rounded.StarOutline
                 }
-                val tint = if ((displayedRating ?: 0) >= full - 1) starGold else colors.onSurfaceVariant
+                val lit = (displayedRating ?: 0) >= full - 1
+                val tint by animateColorAsState(if (lit) starGold else colors.onSurfaceVariant, FrogMotion.fade(), label = "star")
+                val landing = rememberLanding(icon, from = if (lit) .7f else 1f)
+                val look = Modifier.size(if (detailed) 30.dp else if (compact) 32.dp else 42.dp).graphicsLayer { scaleX = landing(); scaleY = scaleX }
                 if (editable) {
                     val next = if (rating == full) half else full
                     val tapLabel = stringResource(R.string.reading_log_set_rating, ratingText(next))
                     val halfLabel = stringResource(R.string.reading_log_set_rating, ratingText(half))
                     IconButton(
-                        onClick = { change(next) },
+                        onClick = { if (next != rating) haptic.tick(); change(next) },
                         enabled = enabled,
                         modifier = Modifier
                             .weight(1f)
@@ -122,15 +139,17 @@ internal fun ReadingLogRatingEditor(
                                 }
                             },
                     ) {
-                        Icon(icon, null, Modifier.size(if (compact) 32.dp else 42.dp), tint = tint)
+                        Icon(icon, null, look, tint = tint)
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(if (compact) 32.dp else 42.dp), tint = tint)
+                        Icon(icon, null, look, tint = tint)
                     }
                 }
             }
         }
+        if (detailed) Text(stringResource(R.string.reading_log_half_star_hint), Modifier.align(Alignment.CenterHorizontally),
+            fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -140,7 +159,7 @@ internal data class StarRatingDrag(val displayedRating: Int?, val modifier: Modi
 internal fun starRatingDrag(rating: Int?, enabled: Boolean, rtl: Boolean, onChange: (Int?) -> Unit): StarRatingDrag {
     var preview by remember { mutableStateOf<Int?>(null) }
     var pending by remember { mutableStateOf<Int?>(null) }
-    val haptic = LocalHapticFeedback.current
+    val haptic = LocalFrogHaptics.current
     val currentRating by rememberUpdatedState(rating)
     val currentChange by rememberUpdatedState(onChange)
     LaunchedEffect(pending, rating) {
@@ -155,7 +174,7 @@ internal fun starRatingDrag(rating: Int?, enabled: Boolean, rtl: Boolean, onChan
             val towardStart = if (rtl) dragAmount > 0f else dragAmount < 0f
             if (next == 0 && !towardStart && preview != 0) return
             if (next != (preview ?: pending ?: currentRating ?: 0)) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptic.detent()
             }
             preview = next
         }

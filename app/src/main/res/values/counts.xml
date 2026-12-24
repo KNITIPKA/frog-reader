@@ -40,10 +40,6 @@
         <item quantity="one">It took you %1$d day</item>
         <item quantity="other">It took you %1$d days</item>
     </plurals>
-    <plurals name="stats_streak_hint">
-        <item quantity="one">Days with at least %1$d minute of reading</item>
-        <item quantity="other">Days with at least %1$d minutes of reading</item>
-    </plurals>
     <plurals name="profile_today_reading">
         <item quantity="one">Today: %1$d minute read, %2$d minute goal</item>
         <item quantity="other">Today: %1$d minutes read, %2$d minute goal</item>

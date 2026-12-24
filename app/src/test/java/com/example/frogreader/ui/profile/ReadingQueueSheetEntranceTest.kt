@@ -62,19 +62,19 @@ class ReadingQueueSheetEntranceTest {
         entrance.reveal()
         assertTrue(entrance.visible)
         assertTrue(entrance.finished)
-        assertTrue(entrance.alpha == 1f)
+        assertTrue(entrance.below == 0f)
     }
 
-    @Test fun fallbackFadeStartsTransparentRevealsPanelAndAnimatesToOpaque() {
+    @Test fun withoutAKeyboardThePanelComesUpFromBelow() {
         val entrance = ReadingQueueSheetEntrance()
-        entrance.revealWithFade()
+        entrance.revealFromBelow()
         assertTrue(entrance.visible)
         assertTrue(entrance.finished)
-        assertTrue(entrance.alpha == 0f)
-        entrance.updateAlpha(0.5f)
-        assertTrue(entrance.alpha == 0.5f)
-        entrance.updateAlpha(1.5f)
-        assertTrue(entrance.alpha == 1f)
+        assertTrue(entrance.below == 1f)
+        entrance.rise(0.5f)
+        assertTrue(entrance.below == 0.5f)
+        entrance.rise(-0.5f)
+        assertTrue(entrance.below == 0f)
     }
 
 }

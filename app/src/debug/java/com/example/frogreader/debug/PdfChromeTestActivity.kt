@@ -64,9 +64,11 @@ import com.example.frogreader.ui.reader.pdf.locationAtCenter
 import com.example.frogreader.ui.reader.pdf.pageAtCenter
 import com.example.frogreader.ui.reader.pdf.pdfChromeTapObserver
 import com.example.frogreader.ui.reader.pdf.pdfChromeSource
+import com.example.frogreader.ui.reader.pdf.pdfPageColorStyle
 import com.example.frogreader.ui.reader.pdf.rememberPdfChromeBackdrop
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
+import com.example.frogreader.ui.theme.isDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -206,7 +208,10 @@ class PdfChromeTestActivity : ComponentActivity() {
                     latestChromeMotionFrame = frame
                     if (captureMotion && capturedMotion.size < 2_000) capturedMotion += frame
                 }) {
-                    PdfViewerStyle(colors) { attachDocument ->
+                    val pageColorStyle = remember(colors, appearance.autoInvertPdf, theme) {
+                        pdfPageColorStyle(colors, invert = appearance.autoInvertPdf && theme.isDark())
+                    }
+                    PdfViewerStyle(colors, pageColorStyle = pageColorStyle) { attachDocument ->
                         PdfViewer(
                             pdfDocument = document.takeIf { attachDocument },
                             state = state,

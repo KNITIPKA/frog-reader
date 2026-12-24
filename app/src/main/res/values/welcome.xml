@@ -10,6 +10,4 @@
     <string name="welcome_continue">Continue</string>
     <string name="welcome_saving">Saving…</string>
     <string name="welcome_save_error">Couldn’t save your preferences. Please try again.</string>
-    <string name="welcome_load_error">Couldn’t load your preferences. Please try again.</string>
-    <string name="welcome_retry">Try again</string>
 </resources>

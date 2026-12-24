@@ -4,8 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -16,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.example.frogreader.R
+import com.example.frogreader.ui.components.frogIcon
 
 /** Navigation shell; each section will get its own content in later steps. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,7 +26,7 @@ fun ProfileSectionScreen(@StringRes title: Int, onBack: () -> Unit) {
                 title = { Text(stringResource(title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.reader_back))
+                        Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.reader_back))
                     }
                 },
             )

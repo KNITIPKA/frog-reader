@@ -3,11 +3,10 @@ package com.example.frogreader.ui.profile
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.core.net.toUri
 import android.net.Uri
 import android.provider.Settings
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,13 +20,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.FlashOff
-import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,10 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.frogreader.R
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,6 +55,7 @@ fun ReadingLogCameraScreen(onBack: () -> Unit, onCaptured: (Uri) -> Unit) {
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scheme = MaterialTheme.colorScheme
+    val haptics = LocalFrogHaptics.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -122,10 +122,12 @@ fun ReadingLogCameraScreen(onBack: () -> Unit, onCaptured: (Uri) -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(scheme.surface).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !capturing) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.metadata_back)) }
+            IconButton(onClick = { if (!capturing) onBack() }) { Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.metadata_back)) }
             Text(stringResource(R.string.reading_log_camera_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = { flash = !flash }, enabled = granted && !error && !capturing) {
-                Icon(if (flash) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.reading_log_camera_flash), tint = if (flash) scheme.primary else scheme.onSurfaceVariant)
+            IconButton(onClick = { flash = !flash; haptics.toggle(flash) }, enabled = granted && !error && !capturing) {
+                Swapping(flash) { on ->
+                    Icon(if (on) frogIcon(R.drawable.ic_fr_zap) else frogIcon(R.drawable.ic_fr_zap_off), stringResource(R.string.reading_log_camera_flash), tint = if (on) scheme.primary else scheme.onSurfaceVariant)
+                }
             }
         }
         Text(stringResource(R.string.reading_log_camera_hint), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
@@ -133,8 +135,9 @@ fun ReadingLogCameraScreen(onBack: () -> Unit, onCaptured: (Uri) -> Unit) {
             val width = minOf(maxWidth, maxHeight * (2f / 3f))
             val frameLabel = stringResource(R.string.reading_log_camera_frame)
             Box(Modifier.width(width).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainer).border(2.dp, scheme.primary, RoundedCornerShape(12.dp)).semantics { contentDescription = frameLabel }, contentAlignment = Alignment.Center) {
-                if (granted && !error && controller != null) {
-                    AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+                val live = granted && !error && controller != null
+                Swapping(live to error, Modifier.fillMaxSize(), Alignment.Center) { (camera, failed) -> if (camera) Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    key(preview) { AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize()) }
                     val guide = scheme.primary.copy(alpha = .55f)
                     Canvas(Modifier.fillMaxSize()) {
                         for (part in 1..2) {
@@ -142,22 +145,22 @@ fun ReadingLogCameraScreen(onBack: () -> Unit, onCaptured: (Uri) -> Unit) {
                             drawLine(guide, Offset(0f, size.height * part / 3f), Offset(size.width, size.height * part / 3f), 1.dp.toPx())
                         }
                     }
-                    if (!streaming) CircularProgressIndicator()
+                    Fading(!streaming) { SlowSpinner() }
                 } else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(Icons.Rounded.CameraAlt, null, Modifier.size(40.dp), tint = scheme.primary)
-                    Text(stringResource(if (error) R.string.reading_log_camera_error else R.string.reading_log_camera_permission), style = MaterialTheme.typography.bodyMedium)
+                    Icon(frogIcon(R.drawable.ic_fr_camera), null, Modifier.size(40.dp), tint = scheme.primary)
+                    Text(stringResource(if (failed) R.string.reading_log_camera_error else R.string.reading_log_camera_permission), style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = {
                         if (error) { attempt++; error = false }
                         else if (asked && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)) context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
                         else permission.launch(Manifest.permission.CAMERA)
-                    }) { Text(stringResource(if (error) R.string.reading_log_camera_retry else if (asked && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)) R.string.reading_log_camera_settings else R.string.reading_log_camera_allow)) }
-                }
+                    }) { Text(stringResource(if (failed) R.string.reading_log_camera_retry else if (asked && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)) R.string.reading_log_camera_settings else R.string.reading_log_camera_allow)) }
+                } }
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(onClick = {
-                val camera = controller ?: return@Button
-                if (capturing) return@Button
+            FrogButton(onClick = {
+                val camera = controller ?: return@FrogButton
+                if (capturing) return@FrogButton
                 capturing = true
                 var pendingPhoto: File? = null
                 try {
@@ -167,14 +170,18 @@ fun ReadingLogCameraScreen(onBack: () -> Unit, onCaptured: (Uri) -> Unit) {
                     camera.takePicture(ImageCapture.OutputFileOptions.Builder(photo).build(), ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
                         override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                             capturing = false
+                            if (alive) haptics.confirm()
                             if (alive) currentCapture(Uri.fromFile(photo)) else photo.delete()
                         }
-                        override fun onError(exception: ImageCaptureException) { photo.delete(); capturing = false; error = true }
+                        override fun onError(exception: ImageCaptureException) { photo.delete(); capturing = false; error = true; haptics.reject() }
                     })
                 } catch (_: Exception) { pendingPhoto?.delete(); capturing = false; error = true }
-            }, enabled = granted && streaming && !error && !capturing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                if (capturing) CircularProgressIndicator(Modifier.size(20.dp), color = scheme.onPrimary, strokeWidth = 2.dp)
-                else Icon(Icons.Rounded.CameraAlt, null, Modifier.size(20.dp))
+            }, enabled = granted && streaming && !error && !capturing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+) {
+                Swapping(capturing) {
+                    if (it) CircularProgressIndicator(Modifier.size(20.dp), color = scheme.onPrimary, strokeWidth = 2.dp)
+                    else Icon(frogIcon(R.drawable.ic_fr_camera), null, Modifier.size(20.dp))
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.reading_log_camera_capture))
             }

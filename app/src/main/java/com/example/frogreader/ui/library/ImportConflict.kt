@@ -3,6 +3,7 @@ package com.example.frogreader.ui.library
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.DuplicateOf
+import com.example.frogreader.data.PassagesFound
 import com.example.frogreader.data.StagedImport
 import com.example.frogreader.data.model.Book
 import kotlinx.coroutines.CompletableDeferred
@@ -33,14 +34,8 @@ data class ImportConflict(
     val existingSizeBytes: Long,
     val incoming: StagedImport,
     val match: DuplicateMatch,
-    /**
-     * True when replacing would put a different picture on the shelf.
-     *
-     * Worked out up front, off the main thread, because the answer needs the
-     * cover file's bytes and the dialog has no business reading a file while
-     * it lays itself out.
-     */
-    val coverDiffers: Boolean,
+    /** What of the saved is really in the picked file. Null when it is the same file, or its text cannot be read. */
+    val found: PassagesFound? = null,
     /** Files still queued behind this one; 0 for a single import. */
     val remaining: Int = 0,
 )
@@ -48,9 +43,9 @@ data class ImportConflict(
 /**
  * Assembles the question to put to the user about [staged].
  *
- * Shared by the single-file import and the folder batch. Both need the same
- * awkward details — a size the record may be too old to know, and a cover
- * comparison that touches the disk — and two copies of that would drift.
+ * Shared by the single-file import, the folder batch and Removed books. All need the same
+ * details: a size the record may be too old to know, and a look for the saved passages in the
+ * new text, which means reading the whole file.
  */
 internal suspend fun BookRepository.conflictFor(
     staged: StagedImport,
@@ -58,32 +53,16 @@ internal suspend fun BookRepository.conflictFor(
     remaining: Int,
 ): ImportConflict = withContext(Dispatchers.IO) {
     val existing = duplicate.book
-    val cover = coverFileFor(existing)
     ImportConflict(
         existing = existing,
-        existingCover = cover,
+        existingCover = coverFileFor(existing),
         existingSizeBytes = existing.sizeBytes.takeIf { it != 0L }
             ?: bookFileFor(existing)?.length() ?: 0L,
         incoming = staged,
         match = duplicate.match,
-        coverDiffers = coversDiffer(cover, staged.coverBytes),
+        found = if (duplicate.match == DuplicateMatch.SAME_FILE) null else passagesIn(staged, existing),
         remaining = remaining,
     )
-}
-
-/** Compares raw and display-optimized cover bytes so unchanged re-imports never look different. */
-internal fun coversDiffer(existing: File?, incoming: ByteArray?): Boolean = when {
-    existing == null && incoming == null -> false
-    existing == null || incoming == null -> true
-    else -> runCatching {
-        val existingBytes = existing.readBytes()
-        if (existingBytes.contentEquals(incoming)) {
-            false
-        } else {
-            val optimized = com.example.frogreader.data.BookCoverOptimizer.optimize(incoming)
-            !existingBytes.contentEquals(optimized)
-        }
-    }.getOrDefault(true)
 }
 
 /**
@@ -145,7 +124,8 @@ class ConflictPrompt {
     val current: StateFlow<ImportConflict?> = _current.asStateFlow()
 
     private var pending: CompletableDeferred<Answer>? = null
-    private var sticky: ConflictChoice? = null
+    /** Bringing back a removed book and replacing a file in the library are different answers. */
+    private val sticky = HashMap<Boolean, ConflictChoice>()
 
     private data class Answer(val choice: ConflictChoice, val applyToRest: Boolean)
 
@@ -155,13 +135,13 @@ class ConflictPrompt {
      * does not mean thirty dialogs.
      */
     suspend fun ask(conflict: ImportConflict): ConflictChoice {
-        sticky?.let { return it }
+        sticky[conflict.existing.archived]?.let { return it }
         val answer = CompletableDeferred<Answer>()
         pending = answer
         _current.value = conflict
         try {
             val decided = answer.await()
-            if (decided.applyToRest) sticky = decided.choice
+            if (decided.applyToRest) sticky[conflict.existing.archived] = decided.choice
             return decided.choice
         } finally {
             pending = null
@@ -178,7 +158,7 @@ class ConflictPrompt {
      * would otherwise be stuck for good if the screen went away mid-question.
      */
     fun reset() {
-        sticky = null
+        sticky.clear()
         pending?.complete(Answer(ConflictChoice.CANCEL, applyToRest = false))
     }
 }

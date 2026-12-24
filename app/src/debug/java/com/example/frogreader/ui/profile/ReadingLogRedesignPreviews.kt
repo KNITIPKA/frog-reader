@@ -127,7 +127,7 @@ private val redesignedLog = listOf(
 @Composable fun LogRedesignSort() {
     FrogReaderTheme(AppTheme.OLED) {
         Surface(color = MaterialTheme.colorScheme.floatingSurface) {
-            ReadingLogSortOptions(ReadingLogSort.STARTED_NEWEST, true, {})
+            ReadingLogSortOptions(ReadingLogSort.STARTED_NEWEST) {}
         }
     }
 }
@@ -136,7 +136,7 @@ private val redesignedLog = listOf(
 @Composable fun LogRedesignSortLarge() {
     FrogReaderTheme(AppTheme.SEPIA) {
         Surface(color = MaterialTheme.colorScheme.floatingSurface) {
-            ReadingLogSortOptions(ReadingLogSort.MANUAL, true, {})
+            ReadingLogSortOptions(ReadingLogSort.MANUAL) {}
         }
     }
 }

@@ -1,9 +1,11 @@
 package com.example.frogreader.ui.profile
 
+import com.example.frogreader.data.model.ReadingLogDate
 import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingStatus
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -53,16 +55,24 @@ internal fun readingLogMoveTarget(
 }
 
 /** Shorten only exact dates: a remembered month or year must keep its real precision. */
-internal fun compactReadingLogPeriod(entry: ReadingLogEntry, locale: Locale = readingLogUiLocale()): String? {
+/** Dates for a log card. The year is left out while it is the current one. */
+internal fun compactReadingLogPeriod(
+    entry: ReadingLogEntry,
+    locale: Locale = readingLogUiLocale(),
+    currentYear: Int = LocalDate.now().year,
+): String? {
     val start = entry.startedOn?.takeIf { it.isValid() }
     val end = readingLogEndDate(entry)?.takeIf { it.isValid() }
     val summary = readingLogDateSummary(entry, locale)
-    if (start == null) return summary.end
-    if (end == null || start == end) return summary.start
+    fun ReadingLogDate.short(full: String?) =
+        if (day != null && year == currentYear) toLocalDate().format(readingLogDateFormatter("d LLL", locale)) else full
+    if (start == null) return end?.short(summary.end)
+    if (end == null || start == end) return start.short(summary.start)
     if (start.day != null && end.day != null && start.year == end.year) {
         val first = if (start.month == end.month) start.day.toString()
             else start.toLocalDate().format(readingLogDateFormatter("d LLL", locale))
-        return "$first–${summary.end}"
+        val separator = if (start.month == end.month) "–" else " – "
+        return "$first$separator${end.short(summary.end)}"
     }
     return "${summary.start} – ${summary.end}"
 }

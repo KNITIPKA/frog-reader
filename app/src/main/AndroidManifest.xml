@@ -4,6 +4,8 @@
 
     <!-- Unlocking the app. A normal permission: granted at install, never asked for. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Touch feedback on modern motors. Also normal, and silent when vibration is off in Settings. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Cover capture is optional; CAMERA permission must not imply required hardware. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -44,9 +46,6 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.WEB_SEARCH" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.SEARCH" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />

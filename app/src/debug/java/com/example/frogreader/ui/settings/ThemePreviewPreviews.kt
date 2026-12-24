@@ -23,6 +23,11 @@ private fun LightThemePickerPreview() = InteractiveThemePage(AppTheme.WHITE)
 @Composable
 private fun BeigeThemePickerPreview() = InteractiveThemePage(AppTheme.SEPIA)
 
+@Preview(name = "Themes · Dusk", widthDp = 393, heightDp = 852, showSystemUi = true)
+@Preview(name = "Themes · Dusk · large text", widthDp = 360, heightDp = 800, fontScale = 1.5f)
+@Composable
+private fun DuskThemePickerPreview() = InteractiveThemePage(AppTheme.DUSK)
+
 @Preview(name = "Themes · Midnight", widthDp = 393, heightDp = 852, showSystemUi = true)
 @Preview(name = "Themes · Midnight · large text", widthDp = 360, heightDp = 800, fontScale = 1.5f)
 @Composable

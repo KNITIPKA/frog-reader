@@ -2,9 +2,6 @@ package com.example.frogreader.ui.library
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -16,6 +13,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.EditableBookMetadata
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.problemSurface
 
 /** Compatibility destination for restored navigation: both modes now use BookInfoScreen. */
 @Composable
@@ -37,11 +36,11 @@ internal data class BookDetailsEditActions(
 @Composable
 internal fun MetadataErrorCard(action: MetadataErrorAction, onDetails: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(18.dp), color = colors.errorContainer, contentColor = colors.onErrorContainer) {
+    Surface(shape = RoundedCornerShape(18.dp), color = colors.problemSurface, contentColor = colors.onSurface) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(22.dp))
+            Icon(frogIcon(R.drawable.ic_fr_circle_alert), null, Modifier.size(22.dp), tint = colors.error)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(stringResource(when (action) {
                     MetadataErrorAction.LOAD -> R.string.metadata_load_error
@@ -51,7 +50,7 @@ internal fun MetadataErrorCard(action: MetadataErrorAction, onDetails: () -> Uni
                 Text(stringResource(if (action == MetadataErrorAction.SAVE) R.string.metadata_edits_kept else R.string.metadata_try_again_hint),
                     style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = onDetails) { Icon(Icons.Rounded.Info, stringResource(R.string.metadata_error_details)) }
+            IconButton(onClick = onDetails) { Icon(frogIcon(R.drawable.ic_fr_info), stringResource(R.string.metadata_error_details)) }
         }
     }
 }

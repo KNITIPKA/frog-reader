@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.profile
 
+import com.example.frogreader.testfixtures.testWorkspace
 import androidx.lifecycle.SavedStateHandle
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.StoreFixture
@@ -27,10 +28,10 @@ class ReadingQueueStateTest {
 
     @Test fun `editor draft survives recreation and retains original values for discard`() {
         val handle = SavedStateHandle()
-        val vm = ReadingQueueViewModel(BookRepository(), handle)
+        val vm = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), handle)
         vm.edit(ReadingQueueEntry("id", "Original", "Author", "Note"))
         vm.change(title = "New title", note = "Unfinished 🐸")
-        val restored = ReadingQueueViewModel(BookRepository(), SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
+        val restored = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
         assertEquals("id", restored.editor.value!!.id)
         assertEquals("New title", restored.editor.value!!.title)
         assertEquals("Author", restored.editor.value!!.author)
@@ -39,6 +40,37 @@ class ReadingQueueStateTest {
         assertTrue(restored.editor.value!!.dirty)
         restored.dismissEditor()
         assertNull(restored.editor.value)
+    }
+
+    @Test fun `detaching stays a draft through recreation until explicitly saved`() {
+        val handle = SavedStateHandle()
+        val file = Book("file", "Title", "Author", BookFormat.EPUB, "book.epub", addedAtMillis = 1)
+        val entry = ReadingQueueEntry("id", "Title", attachment = file)
+        val vm = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), handle)
+        vm.edit(entry)
+        vm.removeDraftFile()
+        val restored = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")),
+            SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
+        val draft = requireNotNull(restored.editor.value)
+        assertNull(draft.attachment)
+        assertEquals(file, draft.originalAttachment)
+        assertTrue(draft.dirty)
+        restored.dismissEditor()
+        restored.edit(entry)
+        assertEquals(file, restored.editor.value?.attachment)
+    }
+
+    @Test fun `positions after each other book match the committed order in both directions`() {
+        val queue = (1..20).map { ReadingQueueEntry("$it", "Book $it") }
+        for (entry in queue) {
+            val others = queue.filterNot { it.id == entry.id }
+            for (position in queue.indices) {
+                val result = moveReadingQueueEntry(queue, entry.id, position)
+                assertEquals(entry, result[position])
+                assertEquals(others.getOrNull(position - 1), result.getOrNull(position - 1))
+                assertEquals(others, result.filterNot { it.id == entry.id })
+            }
+        }
     }
 
     @Test fun `drag first to last and back preserves identity and notes`() {
@@ -51,11 +83,11 @@ class ReadingQueueStateTest {
         assertSame(entries, moveReadingQueueEntry(entries, "1", -1))
     }
     @Test fun `undo works while draft is open and preserves unsaved text`() = runTest(dispatcher) {
-        val directory = File("build/tmp/test_files")
+        val directory = testWorkspace("test_files")
         directory.mkdirs()
         StoreFixture.clear(directory)
         try {
-            val repository = BookRepository()
+            val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
             repository.saveReadingQueueEntry(null, "Deleted book", "Author", "Keep my note")
             val deleted = repository.readingQueue.value.single()
             repository.deleteReadingQueueEntry(deleted.id)
@@ -73,10 +105,10 @@ class ReadingQueueStateTest {
     @Test fun `attached file metadata survives draft recreation`() {
         val handle = SavedStateHandle()
         val file = Book("attachment", "File title", "Author", BookFormat.EPUB, "private.epub", addedAtMillis = 1)
-        val vm = ReadingQueueViewModel(BookRepository(), handle)
+        val vm = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), handle)
         vm.edit(ReadingQueueEntry("entry", "Chosen title", "Author", "Note", attachment = file))
         vm.change(note = "Edited draft")
-        val restored = ReadingQueueViewModel(BookRepository(), SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
+        val restored = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
         assertEquals(file, restored.editor.value!!.attachment)
         assertEquals(file, restored.editor.value!!.originalAttachment)
         assertEquals("Edited draft", restored.editor.value!!.note)
@@ -84,11 +116,11 @@ class ReadingQueueStateTest {
     }
 
     @Test fun `successful addition scroll target survives recreation and edits never trigger another scroll`() = runTest(dispatcher) {
-        val directory = File("build/tmp/test_files")
+        val directory = testWorkspace("test_files")
         directory.mkdirs()
         StoreFixture.clear(directory)
         try {
-            val repository = BookRepository()
+            val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
             repository.saveReadingQueueEntry(null, "Existing", "", "")
             val handle = SavedStateHandle()
             val vm = ReadingQueueViewModel(repository, handle)
@@ -116,11 +148,11 @@ class ReadingQueueStateTest {
     }
 
     @Test fun `failed addition keeps draft and does not request a scroll`() = runTest(dispatcher) {
-        val directory = File("build/tmp/test_files")
+        val directory = testWorkspace("test_files")
         directory.mkdirs()
         StoreFixture.clear(directory)
         try {
-            val vm = ReadingQueueViewModel(BookRepository(), SavedStateHandle())
+            val vm = ReadingQueueViewModel(BookRepository(filesRootOverride = testWorkspace("test_files")), SavedStateHandle())
             vm.ready.first { it }
             vm.edit()
             vm.change(title = "Keep this draft", note = "Unsaved note")

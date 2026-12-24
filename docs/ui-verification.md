@@ -1,0 +1,32 @@
+# Checking screens without a phone
+
+`scripts/screens.sh` starts the real app on the computer, fills it with a sample library, walks through the screens and saves PNGs.
+
+```sh
+scripts/screens.sh all             # every screen, Midnight
+scripts/screens.sh stats,log       # chosen scenarios
+scripts/screens.sh book all        # one scenario, four themes in parallel
+```
+
+Images go to `app/build/screens/<OLED|WHITE|SEPIA|DUSK>/`. Scenarios: `library`, `grid4`, `folder`, `menus`, `list`, `profile`, `avatar`, `avatar-wide`, `dropdowns`, `dropdowns-reading`, `windows`, `windows-parts`, `quotes`, `stats`, `queue`, `queue-motion`, `far-drag`, `back-gesture`, `back-follows`, `my-reading`, `back-dock`, `stats-swipe`, `log-order`, `log`, `log-edit`, `log-pages`, `vaults`, `book`, `dock-motion`, `dock-add`, `dock-stats`, `dock-library`, `dock-pages`, `file`, `theme`, `message`, `personas`, `settings-pages` (every settings page), `corners` (folder as a list, sessions, queue panels, lock, first launch), and films of movement: `motion-nav`, `motion-dock`, `motion-library`, `motion-vault`, `motion-profile`, `motion-book`, `motion-settings`, `log-motion`, `log-calendar`, `log-filter`.
+
+## How it works
+
+The code is in `app/src/testDebug/java/com/example/frogreader/screens/`.
+
+- `SampleLibrary` writes the mockup's demo data through the real repositories. Covers are read from the mockup folder at run time; they are third-party artwork and must never be committed. Without that folder the app shows its fallback covers.
+- `AppDriver` runs `MainActivity` under Robolectric with native graphics on virtual time and finds controls by their accessibility labels. If a scenario cannot find a button, check that its label still exists: a screen reader would miss it too.
+- `ScreenGallery` lists the scenarios. Add a line there when you add a screen. Each theme needs its own process because Compose keeps process-wide state.
+
+Motion can be checked frame by frame: `drag(...)` sends real touch events, `film(...)` saves a picture every 48 ms. See the `motion-*`, `queue-motion` and `dock-*` scenarios. Rules for what the frames should show are in [motion.md](motion.md). `click(..., settleMillis = 0)` and `back(0)` leave a transition at its first frame. Look for jumps between neighbouring frames, doubled covers and cut text.
+
+## Limits
+
+- Semi-bold text (600) looks lighter than on a phone, because the host fonts have no such weight. Do not make text bolder to compensate.
+- Sample books are not real files, so Edit book shows a file error and chapter names are missing.
+- A row leaving a lazy list disappears at once in the pictures; its fade-out is probably only drawn by a real screen.
+- Smoothness, vibration, system bars, the keyboard and TalkBack need a phone.
+
+## Comparing with the mockup
+
+Take a fresh screenshot of the mockup at the same content width. The images in its `screenshots/` folder may be older than its code. Compare spacing, weight, color and radius side by side, then the longest title, the empty state and large text.

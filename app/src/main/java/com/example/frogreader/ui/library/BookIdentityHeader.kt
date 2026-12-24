@@ -7,12 +7,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,7 +24,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.example.frogreader.R
-import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.components.FrogMenu
+import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.cardSurface
 
 /** Identity is shown once. Its text becomes editable without changing its visual hierarchy. */
 @Composable
@@ -65,23 +62,18 @@ internal fun BookIdentityHeader(
                 .semantics { if (onChangeCover != null) contentDescription = changeLabel }) {
                 if (cover != null) AsyncImage(cover, stringResource(R.string.metadata_cover_preview),
                     Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                else Icon(Icons.Rounded.AutoStories, stringResource(R.string.metadata_cover_preview),
+                else Icon(frogIcon(R.drawable.ic_fr_book_open), stringResource(R.string.metadata_cover_preview),
                     Modifier.align(Alignment.Center).size(32.dp), tint = colors.onSurfaceVariant)
                 if (onChangeCover != null) Surface(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(28.dp),
                     shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)) }
+                    Box(contentAlignment = Alignment.Center) { Icon(frogIcon(R.drawable.ic_fr_pencil), null, Modifier.size(16.dp)) }
                 }
             }
-            DropdownMenu(menu && enabled, { menu = false }, shape = RoundedCornerShape(20.dp),
-                containerColor = colors.floatingSurface, tonalElevation = 0.dp) {
-                onPhotographCover?.let { photograph -> DropdownMenuItem(text = { Text(stringResource(R.string.reading_log_camera)) },
-                    leadingIcon = { Icon(Icons.Rounded.CameraAlt, null) }, onClick = { menu = false; photograph() }) }
-                onChangeCover?.let { change -> DropdownMenuItem(text = { Text(changeLabel) },
-                    leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; change() }) }
-                onRemoveCover?.let { remove -> DropdownMenuItem(text = { Text(stringResource(R.string.metadata_remove_cover)) },
-                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) }, onClick = { menu = false; remove() }) }
-                onRestoreCover?.let { restore -> DropdownMenuItem(text = { Text(stringResource(R.string.metadata_restore_cover)) },
-                    leadingIcon = { Icon(Icons.Rounded.Restore, null) }, onClick = { menu = false; restore() }) }
+            FrogMenu(menu && enabled, { menu = false }) {
+                onPhotographCover?.let { FrogMenuItem(R.drawable.ic_fr_camera, stringResource(R.string.reading_log_camera), { menu = false; it() }) }
+                onChangeCover?.let { FrogMenuItem(R.drawable.ic_fr_image, changeLabel, { menu = false; it() }) }
+                onRestoreCover?.let { FrogMenuItem(R.drawable.ic_fr_rotate_ccw, stringResource(R.string.metadata_restore_cover), { menu = false; it() }) }
+                onRemoveCover?.let { FrogMenuItem(R.drawable.ic_fr_trash_2, stringResource(R.string.metadata_remove_cover), { menu = false; it() }, danger = true) }
             }
         }
     }
@@ -103,7 +95,7 @@ internal fun BookIdentityHeader(
         if (!series.isNullOrBlank()) Text(series, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         footer?.invoke()
     }
-    Surface(shape = RoundedCornerShape(if (compact) 20.dp else 24.dp), color = colors.surfaceContainerLowest,
+    Surface(shape = RoundedCornerShape(if (compact) 20.dp else 24.dp), color = colors.cardSurface,
         contentColor = colors.onSurface, tonalElevation = 0.dp) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(if (compact) 12.dp else 20.dp)) {
             if (maxWidth < (if (compact) 240.dp else 300.dp) && largeText) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,11 +1,10 @@
 package com.example.frogreader.ui.library
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,53 +13,57 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.theme.LocalFrogColors
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.PlatformTextStyle
 
 /**
  * The controls the library is built out of, shared with every screen that has
@@ -71,15 +74,6 @@ import androidx.compose.ui.text.PlatformTextStyle
  * subtly wrong in ten places at once — a border here, a stock Material shape
  * there — and the app stops reading as one thing.
  */
-
-/** Shared geometry keeps the two top-level screens aligned when switching tabs. */
-internal val FrogHeroCorner = 28.dp
-internal val FrogHeroPadding = 14.dp
-internal val FrogHeroContentHeight = 147.dp
-
-@Composable
-internal fun frogHeroHeight() = FrogHeroPadding * 2 +
-    FrogHeroContentHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,17 +87,22 @@ internal fun FrogHeaderContent(
     onSearchClick: (() -> Unit)? = null,
     controlColor: Color? = null,
     settingsHasBadge: Boolean = false,
+    searchShape: Shape = CircleShape,
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = WindowInsets.systemBarsIgnoringVisibility
+        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier.fillMaxWidth()
-            .padding(WindowInsets.systemBarsIgnoringVisibility
-                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues())
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(contentPadding)
+            .padding(start = 16.dp, end = 16.dp, top = if (controlColor != null) 4.dp else 10.dp,
+                bottom = if (controlColor != null) 0.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (controlColor != null) 12.dp else 16.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = if (controlColor != null) Modifier.clip(searchShape).background(controlColor)
+                .padding(end = 4.dp).height(48.dp) else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(if (controlColor != null) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FrogSearchField(
@@ -115,8 +114,11 @@ internal fun FrogHeaderContent(
                 containerColor = controlColor,
                 modifier = Modifier.weight(1f),
             )
+            if (controlColor != null) {
+                Box(Modifier.size(1.dp, 20.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.26f)))
+            }
             GlassIconButton(
-                icon = Icons.Rounded.Settings,
+                icon = if (controlColor != null) frogIcon(R.drawable.ic_fr_settings) else frogIcon(R.drawable.ic_fr_settings),
                 contentDescription = stringResource(R.string.settings_title),
                 onClick = onOpenSettings,
                 containerColor = controlColor,
@@ -130,8 +132,8 @@ internal fun FrogHeaderContent(
 /**
  * A button whose corners tighten when pressed.
  *
- * The press feedback in this app is the SHAPE, not a ripple: the corner radius
- * springs from 20dp to 10dp and back with a little bounce.
+ * The press feedback here is the SHAPE, not a ripple: the corner radius
+ * springs from 20dp to 10dp and back.
  */
 @Composable
 internal fun MorphingButton(
@@ -145,15 +147,13 @@ internal fun MorphingButton(
     val pressed by interaction.collectIsPressedAsState()
     val corner = animateFloatAsState(
         targetValue = if (pressed) 10f else 20f,
-        animationSpec = spring(
-            stiffness = Spring.StiffnessMediumLow,
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-        ),
+        animationSpec = FrogMotion.quick(.05f),
         label = "buttonCorner",
     )
 
     Box(
         modifier = modifier
+            .pressScale(interaction)
             .graphicsLayer {
                 shape = RoundedCornerShape(corner.value.coerceAtLeast(0f).dp)
                 clip = true
@@ -185,8 +185,18 @@ internal fun FrogSearchField(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     containerColor: Color? = null,
+    focusRequester: FocusRequester? = null,
+    corner: androidx.compose.ui.unit.Dp = 22.dp,
 ) {
     val frog = LocalFrogColors.current
+    val scheme = MaterialTheme.colorScheme
+    val mutedInk = if (containerColor != null) scheme.onSurfaceVariant else frog.ink2
+    val primaryInk = if (containerColor != null) scheme.onSurface else frog.ink
+
+    // Composed only while there is something to clear, so an empty field keeps its full width.
+    val clearing = remember { MutableTransitionState(enabled && query.isNotEmpty()) }
+    clearing.targetState = enabled && query.isNotEmpty()
+    val clearable = clearing.currentState || clearing.targetState
 
     val interactionModifier = when {
         enabled -> Modifier
@@ -200,27 +210,31 @@ internal fun FrogSearchField(
     Row(
         modifier = modifier
             .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(corner))
             .background(containerColor ?: frog.glass)
             .then(interactionModifier)
-            .padding(horizontal = 14.dp),
+            .padding(
+                start = if (containerColor != null) 17.dp else 14.dp,
+                end = if (containerColor != null && clearable) 6.dp else if (containerColor != null) 17.dp else 14.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (containerColor != null) 11.dp else 9.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Search,
+            imageVector = if (containerColor != null) frogIcon(R.drawable.ic_fr_search) else frogIcon(R.drawable.ic_fr_search),
             contentDescription = null,
-            tint = frog.ink2,
-            modifier = Modifier.size(19.dp),
+            tint = mutedInk,
+            modifier = Modifier.size(if (containerColor != null) 21.dp else 19.dp),
         )
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
                     text = hint,
-                    fontSize = 14.sp,
+                    fontSize = if (containerColor != null) 15.sp else 14.sp,
+                    letterSpacing = 0.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Normal,
-                    color = frog.ink2,
+                    color = mutedInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -230,24 +244,45 @@ internal fun FrogSearchField(
                 onValueChange = onQueryChange,
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 14.sp,
+                    fontSize = if (containerColor != null) 15.sp else 14.sp,
+                    letterSpacing = 0.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Normal,
-                    color = frog.ink,
+                    color = primaryInk,
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
+                cursorBrush = SolidColor(scheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             )
         }
-        if (enabled && query.isNotEmpty()) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.library_search_clear),
-                tint = frog.ink2,
-                modifier = Modifier
-                    .size(19.dp)
-                    .clickable { onQueryChange("") },
-            )
+        if (clearable) AnimatedVisibility(clearing, enter = FrogMotion.appear(), exit = FrogMotion.vanish()) {
+            if (containerColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .clickable { onQueryChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = frogIcon(R.drawable.ic_fr_x),
+                        contentDescription = stringResource(R.string.library_search_clear),
+                        tint = mutedInk,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = frogIcon(R.drawable.ic_fr_x),
+                    contentDescription = stringResource(R.string.library_search_clear),
+                    tint = mutedInk,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable { onQueryChange("") },
+                )
+            }
         }
     }
 }
@@ -265,6 +300,8 @@ internal fun GlassIconButton(
     val frog = LocalFrogColors.current
     val badgeColor = MaterialTheme.colorScheme.primary
     val badgeState = if (hasBadge) stringResource(R.string.updates_available) else null
+    val badge = animateFloatAsState(if (hasBadge) 1f else 0f, FrogMotion.pop(.002f), label = "badge")
+    val badged by remember { derivedStateOf { badge.value > 0f } }
     Box(
         modifier = modifier
             .size(42.dp)
@@ -286,7 +323,7 @@ internal fun GlassIconButton(
             modifier = Modifier
                 .size(27.dp)
                 .then(
-                    if (hasBadge) {
+                    if (hasBadge || badged) {
                         Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     } else {
                         Modifier
@@ -297,10 +334,10 @@ internal fun GlassIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = frog.ink2,
+                tint = if (containerColor != null) MaterialTheme.colorScheme.onSurface else frog.ink2,
                 modifier = Modifier.size(21.dp),
             )
-            if (hasBadge) {
+            if (hasBadge || badged) {
                 Canvas(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -309,12 +346,12 @@ internal fun GlassIconButton(
                     // Punch a 1.5dp ring through the icon glyph so the button surface shows around the dot.
                     drawCircle(
                         color = Color.Transparent,
-                        radius = size.minDimension / 2f,
+                        radius = size.minDimension / 2f * badge.value,
                         blendMode = BlendMode.Clear,
                     )
                     drawCircle(
                         color = badgeColor,
-                        radius = 4.25.dp.toPx(),
+                        radius = 4.25.dp.toPx() * badge.value,
                     )
                 }
             }
@@ -415,32 +452,42 @@ internal fun SelectionCheck(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val frog = LocalFrogColors.current
     val scheme = MaterialTheme.colorScheme
     val alpha = if (enabled) 1f else 0.4f
+    val empty = LocalFrogColors.current.chip.copy(alpha = alpha)
+    val filled = scheme.primary.copy(alpha = alpha)
+    val rim = LocalFrogColors.current.ink2.copy(alpha = 0.35f * alpha)
+    val tick = animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (selected) FrogMotion.pop(.002f) else FrogMotion.quick(.002f),
+        label = "selectionTick",
+    )
+    val ticked by remember { derivedStateOf { tick.value > 0f } }
 
     Box(
         modifier = modifier
             .size(SelectionCheckDiameter)
-            .clip(CircleShape)
-            .background(
-                if (selected) scheme.primary.copy(alpha = alpha) else frog.chip.copy(alpha = alpha),
-            )
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.border(1.5.dp, frog.ink2.copy(alpha = 0.35f * alpha), CircleShape)
-                },
-            ),
+            .drawBehind {
+                val amount = tick.value.coerceIn(0f, 1f)
+                drawCircle(lerp(empty, filled, amount))
+                if (amount < 1f) {
+                    val stroke = 1.5.dp.toPx()
+                    drawCircle(rim, (size.minDimension - stroke) / 2f, alpha = 1f - amount, style = Stroke(stroke))
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
+        if (selected || ticked) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = frogIcon(R.drawable.ic_fr_check),
                 contentDescription = null,
                 tint = scheme.onPrimary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(16.dp).graphicsLayer {
+                    val amount = tick.value.coerceAtLeast(0f)
+                    this.alpha = amount.coerceAtMost(1f)
+                    scaleX = amount
+                    scaleY = amount
+                },
             )
         }
     }

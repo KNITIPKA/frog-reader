@@ -10,12 +10,21 @@ import java.util.Locale
 
 class ReadingLogPresentationTest {
     private fun period(start: ReadingLogDate?, end: ReadingLogDate?) = compactReadingLogPeriod(
-        ReadingLogEntry("reading", "A book", startedOn = start, finishedOn = end), Locale.ENGLISH)
+        ReadingLogEntry("reading", "A book", startedOn = start, finishedOn = end), Locale.ENGLISH, currentYear = 2030)
 
     @Test fun `exact dates share a month and year only when those match`() {
         assertEquals("7–8 Oct 2026", period(ReadingLogDate(2026, 10, 7), ReadingLogDate(2026, 10, 8)))
-        assertEquals("30 Sep–8 Oct 2026", period(ReadingLogDate(2026, 9, 30), ReadingLogDate(2026, 10, 8)))
+        assertEquals("30 Sep – 8 Oct 2026", period(ReadingLogDate(2026, 9, 30), ReadingLogDate(2026, 10, 8)))
         assertEquals("30 Dec 2025 – 8 Jan 2026", period(ReadingLogDate(2025, 12, 30), ReadingLogDate(2026, 1, 8)))
+    }
+
+    @Test fun `the current year stays implicit on cards`() {
+        fun now(start: ReadingLogDate, end: ReadingLogDate) = compactReadingLogPeriod(
+            ReadingLogEntry("reading", "A book", startedOn = start, finishedOn = end), Locale.ENGLISH, currentYear = 2026)
+        assertEquals("7–8 Oct", now(ReadingLogDate(2026, 10, 7), ReadingLogDate(2026, 10, 8)))
+        assertEquals("30 Sep – 8 Oct", now(ReadingLogDate(2026, 9, 30), ReadingLogDate(2026, 10, 8)))
+        assertEquals("8 Oct", now(ReadingLogDate(2026, 10, 8), ReadingLogDate(2026, 10, 8)))
+        assertEquals("Oct 2026", now(ReadingLogDate(2026, 10), ReadingLogDate(2026, 10)))
     }
 
     @Test fun `remembered periods never acquire invented days`() {

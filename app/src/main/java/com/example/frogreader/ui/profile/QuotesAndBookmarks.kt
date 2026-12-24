@@ -48,15 +48,16 @@ private fun Quote.matches(query: String) =
     text.contains(query, ignoreCase = true) || note.orEmpty().contains(query, ignoreCase = true)
 
 /** No selected book means no detail content, never a fallback to the whole library. */
-internal fun bookQuotesAndBookmarks(books: List<Book>, bookId: String?, search: String, newestFirst: Boolean): BookQuotesAndBookmarks? {
+internal fun bookQuotesAndBookmarks(books: List<Book>, bookId: String?, search: String, newestFirst: Boolean,
+    bookmarksNewestFirst: Boolean = true): BookQuotesAndBookmarks? {
     val book = books.firstOrNull { it.id == bookId } ?: return null
     val query = search.trim()
     val identityMatches = query.isEmpty() || book.matchesIdentity(query)
     return BookQuotesAndBookmarks(
         book = book,
         quotes = sortedQuotes(book.quotes.filter { identityMatches || it.matches(query) }, newestFirst),
-        bookmarks = book.bookmarks.filter { identityMatches || it.preview.contains(query, ignoreCase = true) }
-            .sortedWith(compareByDescending<Bookmark> { it.createdAtMillis }.thenBy { it.id })
+        bookmarks = sortedBookmarks(book.bookmarks.filter { identityMatches || it.preview.contains(query, ignoreCase = true) },
+            bookmarksNewestFirst)
             .map { SavedBookmark(book, it) },
     )
 }
@@ -80,6 +81,23 @@ internal fun sortedQuotes(quotes: List<Quote>, newestFirst: Boolean): List<Quote
             is DocumentLocation.Pdf -> location.x.toDouble().takeIf { value -> value.isFinite() } ?: Double.MAX_VALUE
             is DocumentLocation.Reflowable -> location.charOffset.toDouble()
             null -> it.startChar.toDouble()
+        }
+    }.thenBy { it.createdAtMillis }.thenBy { it.id })
+
+internal fun sortedBookmarks(bookmarks: List<Bookmark>, newestFirst: Boolean): List<Bookmark> =
+    if (newestFirst) bookmarks.sortedWith(compareByDescending<Bookmark> { it.createdAtMillis }.thenBy { it.id })
+    else bookmarks.sortedWith(compareBy<Bookmark> {
+        // A place lost with a replaced file has no order in the book any more.
+        if (it.orphaned) Int.MAX_VALUE else when (val location = it.documentLocation) {
+            is DocumentLocation.Pdf -> location.pageIndex
+            is DocumentLocation.Reflowable -> location.chapterIndex
+            null -> it.chapterIndex
+        }.takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
+    }.thenBy {
+        when (val location = it.documentLocation) {
+            is DocumentLocation.Pdf -> location.y.toDouble().takeIf { value -> value.isFinite() } ?: Double.MAX_VALUE
+            is DocumentLocation.Reflowable -> location.elementIndex.toDouble()
+            null -> it.flatIndex.toDouble().takeIf { index -> index >= 0 } ?: Double.MAX_VALUE
         }
     }.thenBy { it.createdAtMillis }.thenBy { it.id })
 

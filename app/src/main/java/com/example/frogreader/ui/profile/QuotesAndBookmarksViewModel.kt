@@ -55,23 +55,28 @@ internal class QuotesAndBookmarksViewModel(
     private val repository: BookRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    val books = repository.books
+    val books = repository.booksIncludingArchived
     val selectedBookId = savedState.getStateFlow<String?>("selectedBookId", null)
     val libraryQuery = savedState.getStateFlow("libraryQuery", "")
     val bookQuery = savedState.getStateFlow("bookQuery", "")
     val newestFirst = savedState.getStateFlow("newestFirst", false)
+    val bookmarksNewestFirst = savedState.getStateFlow("bookmarksNewestFirst", true)
     val collectionState: StateFlow<QuotesCollectionUiState> = combine(books, libraryQuery) { allBooks, query ->
         QuotesCollectionUiState(booksWithQuotesAndBookmarks(allBooks, query), ready = true)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), QuotesCollectionUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000),
+        // The library is normally loaded by now: the first frame already shows the shelf.
+        if (repository.isLoaded.value) QuotesCollectionUiState(booksWithQuotesAndBookmarks(books.value, libraryQuery.value), ready = true)
+        else QuotesCollectionUiState())
     val annotationsState: StateFlow<BookAnnotationsUiState> = combine(
         books,
         selectedBookId,
         bookQuery,
         newestFirst,
-    ) { allBooks, bookId, query, newest ->
+        bookmarksNewestFirst,
+    ) { allBooks, bookId, query, newest, newestBookmarks ->
         BookAnnotationsUiState(
             bookId = bookId,
-            annotations = if (bookId == null) null else bookQuotesAndBookmarks(allBooks, bookId, query, newest),
+            annotations = if (bookId == null) null else bookQuotesAndBookmarks(allBooks, bookId, query, newest, newestBookmarks),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BookAnnotationsUiState())
     private val _editor = MutableStateFlow(restoreEditor())
@@ -92,7 +97,8 @@ internal class QuotesAndBookmarksViewModel(
 
     fun setLibraryQuery(query: String) { savedState["libraryQuery"] = query }
     fun setBookQuery(query: String) { savedState["bookQuery"] = query }
-    fun toggleNewestFirst() { savedState["newestFirst"] = !(savedState.get<Boolean>("newestFirst") ?: false) }
+    fun toggleNewestFirst() { savedState["newestFirst"] = !newestFirst.value }
+    fun toggleBookmarksNewestFirst() { savedState["bookmarksNewestFirst"] = !bookmarksNewestFirst.value }
 
     fun coverFor(book: Book) = repository.coverFileFor(book)
 

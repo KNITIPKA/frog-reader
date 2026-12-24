@@ -9,27 +9,28 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
+import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StatsRepository
-import com.example.frogreader.R
 import java.io.IOException
-import kotlinx.coroutines.channels.Channel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.delay
-import java.time.LocalDate
-import java.time.Instant
-import java.time.ZoneId
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +38,7 @@ import kotlinx.coroutines.withContext
 internal data class AvatarEditorState(
     val visible: Boolean = false,
     val photo: Bitmap? = null,
+    val backdrop: Bitmap? = null,
     val loading: Boolean = false,
     val saving: Boolean = false,
     val error: Int? = null,
@@ -48,12 +50,14 @@ class ProfileViewModel(
     statsRepository: StatsRepository,
     private val contentResolver: ContentResolver,
 ) : ViewModel() {
-    val settings = settingsRepository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+    /** Null until read: default words and goals must not stand in, not even for a moment. */
+    val settings: StateFlow<AppSettings?> = settingsRepository.appSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settingsRepository.latestAppSettings)
     val books = bookRepository.books
     val readingQueue = bookRepository.readingQueue
     val readingLog = bookRepository.readingLog
     val stats = statsRepository.stats
+    val statsLoaded = statsRepository.isLoaded
     val nowMillis = flow {
         while (true) {
             emit(System.currentTimeMillis())
@@ -77,8 +81,10 @@ class ProfileViewModel(
         _avatarEditor.value = AvatarEditorState(visible = true, loading = true)
         avatarJob = viewModelScope.launch {
             try {
-                val photo = withContext(Dispatchers.IO) { readAvatarPhoto(contentResolver, uri) }
-                _avatarEditor.value = AvatarEditorState(visible = true, photo = photo)
+                _avatarEditor.value = withContext(Dispatchers.IO) {
+                    val photo = readAvatarPhoto(contentResolver, uri)
+                    AvatarEditorState(visible = true, photo = photo, backdrop = avatarBackdrop(photo))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

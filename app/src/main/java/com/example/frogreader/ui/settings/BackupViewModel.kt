@@ -125,7 +125,8 @@ class BackupViewModel(
     private val operationMutex = Mutex()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val librarySummary: StateFlow<LibrarySummary> = combine(
+    /** Null until counted: it looks at every book file. */
+    val librarySummary: StateFlow<LibrarySummary?> = combine(
         app.bookRepository.books,
         app.bookRepository.readingQueue,
         app.bookRepository.readingLog,
@@ -139,7 +140,7 @@ class BackupViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = LibrarySummary(),
+            initialValue = null,
         )
 
     private val _snapshots = MutableStateFlow<List<Snapshot>>(emptyList())

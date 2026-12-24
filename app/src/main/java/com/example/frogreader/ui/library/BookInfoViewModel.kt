@@ -1,11 +1,13 @@
 package com.example.frogreader.ui.library
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
+import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.BookSharing
 import com.example.frogreader.data.ReadingLogDeletion
 import com.example.frogreader.data.SharedBookFile
@@ -13,7 +15,9 @@ import com.example.frogreader.data.metadata.MetadataFileInfo
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ReadingLogEntry
+import com.example.frogreader.data.parser.MarkdownBundleInventory
 import com.example.frogreader.ui.profile.readingLogActiveProgress
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,11 +25,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
+
+internal sealed interface BookInfoRefreshFeedback {
+    data class Updated(val noteCount: Int) : BookInfoRefreshFeedback
+    data object UpToDate : BookInfoRefreshFeedback
+    data object Failed : BookInfoRefreshFeedback
+}
 
 internal data class BookInfoState(
     val book: Book? = null,
@@ -34,6 +44,10 @@ internal data class BookInfoState(
     val fileLoading: Boolean = true,
     val fileAvailable: Boolean = false,
     val fileInfo: MetadataFileInfo? = null,
+    val bundleInventory: MarkdownBundleInventory? = null,
+    val bundleRefreshing: Boolean = false,
+    val bundleRefreshFeedback: BookInfoRefreshFeedback? = null,
+    val bundleRefreshAccessLost: Boolean = false,
     val sizeBytes: Long = 0,
     val sharing: Boolean = false,
     val preparedShare: SharedBookFile? = null,
@@ -53,42 +67,30 @@ internal data class BookInfoState(
 
 internal class BookInfoViewModel(private val app: FrogReaderApp, private val bookId: String, private val readingLogId: String? = null) : ViewModel() {
     private val repository = app.bookRepository
-    private val _state = run {
-        val initialBook = if (readingLogId == null) repository.books.value.firstOrNull { it.id == bookId } else null
-        val initialCover = initialBook?.let(repository::coverFileFor)
-        MutableStateFlow(
+    // The repository already holds all of this, so the page has its data in the first frame it is drawn.
+    private val _state = MutableStateFlow(
+        resolve(repository.booksIncludingArchived.value, repository.readingLog.value).let { found ->
             BookInfoState(
-                book = initialBook,
-                cover = initialCover,
-                loading = initialBook == null,
-                fileLoading = initialBook != null,
-                fileAvailable = initialBook?.fileName != null,
-                sizeBytes = initialBook?.sizeBytes ?: 0L,
+                book = found.book,
+                cover = found.cover(),
+                loading = found.book == null,
+                fileLoading = found.book != null,
+                fileAvailable = !found.logOnly && found.book?.fileName != null,
+                sizeBytes = found.book?.sizeBytes ?: 0L,
+                readingLogEntry = found.entry,
+                readingHistory = found.history,
+                activeProgressFraction = found.activeProgressFraction,
+                logOnly = found.logOnly,
             )
-        )
-    }
+        },
+    )
     val state = _state.asStateFlow()
+    private val ratingGate = Mutex()
 
     init {
         viewModelScope.launch {
-            combine(repository.books, repository.readingLog) { books, log ->
-                val selected = readingLogId?.let { id -> log.firstOrNull { it.id == id } }
-                val libraryBook = if (readingLogId == null) books.firstOrNull { it.id == bookId }
-                    else selected?.linkedBookId?.let { id -> books.firstOrNull { it.id == id } }
-                val book = if (selected == null) libraryBook else libraryBook?.copy(title = selected.title,
-                    author = selected.author, series = selected.series.takeIf { it.isNotBlank() }) ?: Book(
-                    "reading-log:${selected.id}", selected.title, selected.author, BookFormat.EPUB,
-                    addedAtMillis = selected.createdAtMillis, series = selected.series.takeIf { it.isNotBlank() })
-                val historyId = libraryBook?.id ?: selected?.linkedBookId
-                val activeFraction = selected?.let { readingLogActiveProgress(books)[it.id] }
-                ResolvedBook(
-                    book = book,
-                    entry = selected,
-                    history = log.filter { historyId != null && it.linkedBookId == historyId },
-                    logOnly = libraryBook == null && selected != null,
-                    activeProgressFraction = activeFraction,
-                )
-            }.distinctUntilChanged().collectLatest { resolved ->
+            combine(repository.booksIncludingArchived, repository.readingLog, ::resolve)
+                .distinctUntilChanged().collectLatest { resolved ->
                 val book = resolved.book
                 _state.update {
                     it.copy(
@@ -108,6 +110,7 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                             fileLoading = false,
                             fileAvailable = false,
                             fileInfo = null,
+                            bundleInventory = null,
                             sizeBytes = 0,
                         )
                     }
@@ -125,7 +128,7 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                     }
                     it.copy(
                         book = book,
-                        cover = if (resolved.entry != null) repository.coverFileFor(resolved.entry) else repository.coverFileFor(book),
+                        cover = resolved.cover(),
                         loading = false,
                         fileLoading = changedFile,
                         fileAvailable = if (changedFile) optimisticAvailable else it.fileAvailable,
@@ -134,7 +137,7 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                 }
 
                 if (changedFile) {
-                    val (file, size, info) = withContext(Dispatchers.IO) {
+                    val loaded = withContext(Dispatchers.IO) {
                         val f = if (resolved.logOnly) null else repository.bookFileFor(book)?.takeIf { it.isFile }
                         val s = f?.length() ?: book.sizeBytes
                         val i = if (f == null) null else try {
@@ -144,20 +147,53 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
                         } catch (_: Exception) {
                             null // Stored metadata is still useful even if the file header is damaged.
                         }
-                        Triple(f, s, i)
+                        val inv = if (f != null && book.isMarkdownBundle) {
+                            try {
+                                repository.markdownBundleInventory(book, includeAllImageRefs = true)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                        } else {
+                            null
+                        }
+                        LoadedFileDetails(f, s, i, inv)
                     }
                     _state.update {
                         it.copy(
                             fileLoading = false,
-                            fileAvailable = file != null,
-                            fileInfo = info,
-                            sizeBytes = size,
+                            fileAvailable = loaded.file != null,
+                            fileInfo = loaded.info,
+                            bundleInventory = loaded.bundleInventory,
+                            sizeBytes = loaded.sizeBytes,
                         )
                     }
                 }
             }
         }
     }
+
+    private fun resolve(books: List<Book>, log: List<ReadingLogEntry>): ResolvedBook {
+        val selected = readingLogId?.let { id -> log.firstOrNull { it.id == id } }
+        val libraryBook = if (readingLogId == null) books.firstOrNull { it.id == bookId }
+            else selected?.linkedBookId?.let { id -> books.firstOrNull { it.id == id } }
+        val book = if (selected == null) libraryBook else libraryBook?.copy(title = selected.title,
+            author = selected.author, series = selected.series.takeIf { it.isNotBlank() }) ?: Book(
+            "reading-log:${selected.id}", selected.title, selected.author, BookFormat.EPUB,
+            addedAtMillis = selected.createdAtMillis, series = selected.series.takeIf { it.isNotBlank() })
+        val historyId = libraryBook?.id ?: selected?.linkedBookId
+        return ResolvedBook(
+            book = book,
+            entry = selected,
+            history = log.filter { historyId != null && it.linkedBookId == historyId },
+            logOnly = libraryBook == null && selected != null,
+            activeProgressFraction = selected?.let { readingLogActiveProgress(books)[it.id] },
+        )
+    }
+
+    private fun ResolvedBook.cover(): File? =
+        if (entry != null) repository.coverFileFor(entry) else book?.let(repository::coverFileFor)
 
     fun share() {
         if (_state.value.sharing || !_state.value.fileAvailable) return
@@ -179,13 +215,19 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
         _state.update { it.copy(sharing = false, preparedShare = null, shareError = error) }
     }
 
+    fun renameBook(title: String) {
+        val trimmed = title.trim()
+        if (bookId.isBlank() || trimmed.isEmpty()) return
+        viewModelScope.launch { runCatching { repository.renameBook(bookId, trimmed) } }
+    }
+
     fun dismissError() { _state.update { it.copy(shareError = null) } }
 
     /** Return to the Log only after its record and the current-reading reset are durable. */
-    fun removeReading() {
-        val id = readingLogId ?: return
+    fun removeReading(target: String? = readingLogId) {
+        val id = target ?: return
         val current = _state.value
-        if (current.removingReading || current.readingRemoved || current.readingLogEntry?.id != id) return
+        if (current.removingReading || current.readingRemoved || (current.readingLogEntry?.id != id && current.readingHistory.none { it.id == id })) return
         _state.update { it.copy(removingReading = true, readingRemovalError = false) }
         viewModelScope.launch {
             try {
@@ -203,33 +245,99 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
 
     fun saveBookRating(ratingHalfStars: Int?) {
         if (bookId.isBlank()) return
-        val currentBook = _state.value.book ?: return
-        if (currentBook.effectiveRatingHalfStars == ratingHalfStars) return
-        saveFeedback(markSaved = false) { repository.setRatingHalfStars(bookId, ratingHalfStars) }
+        saveRating {
+            if (_state.value.book?.effectiveRatingHalfStars != ratingHalfStars) repository.setRatingHalfStars(bookId, ratingHalfStars)
+        }
     }
 
-    fun saveReview(review: String) {
+    fun refreshBundleFromFolder(overrideTreeUri: Uri? = null) {
+        if (bookId.isBlank() || _state.value.bundleRefreshing) return
+        _state.update {
+            it.copy(
+                bundleRefreshing = true,
+                bundleRefreshFeedback = null,
+                bundleRefreshAccessLost = false,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                when (val result = repository.refreshMarkdownBundleFromFolder(bookId, overrideTreeUri)) {
+                    is BookRepository.MarkdownBundleRefreshResult.Updated -> {
+                        val inv = withContext(Dispatchers.IO) {
+                            runCatching { repository.markdownBundleInventory(result.book, includeAllImageRefs = true) }.getOrNull()
+                        }
+                        _state.update {
+                            it.copy(
+                                bundleInventory = inv ?: it.bundleInventory,
+                                bundleRefreshFeedback = BookInfoRefreshFeedback.Updated(result.noteCount),
+                            )
+                        }
+                    }
+
+                    is BookRepository.MarkdownBundleRefreshResult.UpToDate -> {
+                        _state.update {
+                            it.copy(bundleRefreshFeedback = BookInfoRefreshFeedback.UpToDate)
+                        }
+                    }
+
+                    BookRepository.MarkdownBundleRefreshResult.AccessLost -> {
+                        _state.update { it.copy(bundleRefreshAccessLost = true) }
+                    }
+
+                    is BookRepository.MarkdownBundleRefreshResult.Failed -> {
+                        _state.update { it.copy(bundleRefreshFeedback = BookInfoRefreshFeedback.Failed) }
+                    }
+                }
+            } finally {
+                _state.update { it.copy(bundleRefreshing = false) }
+            }
+        }
+    }
+
+    fun clearBundleRefreshFeedback() {
+        _state.update { it.copy(bundleRefreshFeedback = null) }
+    }
+
+    fun dismissBundleAccessLost() {
+        _state.update { it.copy(bundleRefreshAccessLost = false) }
+    }
+
+    fun saveReview(review: String, target: String? = readingLogId) {
         if (readingLogId == null && bookId.isBlank()) return
-        saveFeedback(markSaved = true) {
-            if (readingLogId != null) repository.setReadingLogReview(readingLogId, review)
+        saveFeedback {
+            if (target != null) repository.setReadingLogReview(target, review)
             else repository.setReview(bookId, review.trim())
         }
     }
 
-    fun saveReadingLogRating(ratingHalfStars: Int?) {
-        val id = readingLogId ?: return
-        val entry = repository.readingLog.value.firstOrNull { it.id == id } ?: return
-        if (entry.ratingHalfStars == ratingHalfStars) return
-        saveFeedback(markSaved = false) { repository.setReadingLogRating(id, ratingHalfStars) }
+    fun saveReadingLogRating(ratingHalfStars: Int?, target: String? = readingLogId) {
+        val id = target ?: return
+        saveRating {
+            val entry = repository.readingLog.value.firstOrNull { it.id == id }
+            if (entry != null && entry.ratingHalfStars != ratingHalfStars) repository.setReadingLogRating(id, ratingHalfStars)
+        }
     }
 
-    private fun saveFeedback(markSaved: Boolean, save: suspend () -> Unit) {
+    /** Stars are tapped faster than they are written: every tap counts, in its order. */
+    private fun saveRating(save: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                ratingGate.withLock { save() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(reviewError = true) }
+            }
+        }
+    }
+
+    private fun saveFeedback(save: suspend () -> Unit) {
         if (_state.value.reviewSaving) return
         _state.update { it.copy(reviewSaving = true, reviewError = false) }
         viewModelScope.launch {
             try {
                 save()
-                if (markSaved) _state.update { it.copy(reviewSavedGeneration = it.reviewSavedGeneration + 1) }
+                _state.update { it.copy(reviewSavedGeneration = it.reviewSavedGeneration + 1) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -239,6 +347,13 @@ internal class BookInfoViewModel(private val app: FrogReaderApp, private val boo
             }
         }
     }
+
+    private data class LoadedFileDetails(
+        val file: File?,
+        val sizeBytes: Long,
+        val info: MetadataFileInfo?,
+        val bundleInventory: MarkdownBundleInventory?,
+    )
 
     private data class ResolvedBook(
         val book: Book?,

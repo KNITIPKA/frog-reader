@@ -38,6 +38,7 @@ import coil3.size.Precision
 import coil3.size.Scale
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
+import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.ui.theme.CoverCaptionInk
 import com.example.frogreader.ui.theme.CoverCaptionScrim
 import kotlin.math.PI
@@ -59,7 +60,9 @@ internal fun BookCover(
     alignBottom: Boolean = false,
     mini: Boolean = false,
 ) {
-    if (coverFile != null) {
+    if (book.isMarkdownBundle) {
+        VaultCover(rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP)
+    } else if (coverFile != null) {
         val platform = LocalPlatformContext.current
         // Cover nodes are thrown away and rebuilt constantly — on every scroll
         // and on every grid/list swap. Pinning the memory-cache key and bounded
@@ -129,7 +132,7 @@ private fun FallbackCover(
 }
 
 /** Deterministic dark→light plate, hue derived from the title. */
-private fun plateColors(title: String): Pair<Color, Color> {
+internal fun plateColors(title: String): Pair<Color, Color> {
     var hash = 0
     for (character in title) hash = hash * 31 + character.code
     val hue = ((hash % 360) + 360) % 360

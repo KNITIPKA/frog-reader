@@ -100,7 +100,7 @@ class ProfileSearchViewModel(
     private val searchResults: StateFlow<ProfileSearchResults> =
         combine(
             debouncedQuery,
-            bookRepository.books,
+            bookRepository.booksIncludingArchived,
             bookRepository.readingQueue,
             bookRepository.readingLog,
         ) { currentQuery, books, _, _ ->

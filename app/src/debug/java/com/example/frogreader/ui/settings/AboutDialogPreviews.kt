@@ -2,7 +2,9 @@ package com.example.frogreader.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.ui.theme.FrogReaderTheme
 
@@ -53,10 +56,12 @@ private fun AboutPreview(theme: AppTheme) {
     var copied by remember { mutableStateOf(false) }
     FrogReaderTheme(theme) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            AboutPopup(
-                versionName = "BETA 2", copied = copied,
-                onDismiss = {}, onOpenLink = {}, onCopyDiagnostics = { copied = !copied },
-            )
+            Column(Modifier.padding(18.dp)) {
+                AboutContent(
+                    versionName = "BETA 2", copied = copied,
+                    onDismiss = {}, onOpenLink = {}, onCopyDiagnostics = { copied = !copied },
+                )
+            }
         }
     }
 }

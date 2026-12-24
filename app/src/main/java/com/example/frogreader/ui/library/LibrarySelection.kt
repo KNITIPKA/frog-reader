@@ -46,6 +46,11 @@ class LibrarySelection {
 
     operator fun contains(id: String): Boolean = id in ids
 
+    fun beginShelf(scope: SelectionScope.Shelf) {
+        ids.clear()
+        this.scope = scope
+    }
+
     /** Starts a run in [scope] with [id] already ticked. */
     fun start(scope: SelectionScope, id: String) {
         if (this.scope != scope) {

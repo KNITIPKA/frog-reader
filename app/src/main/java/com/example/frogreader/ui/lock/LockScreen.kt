@@ -14,10 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.R
 
 /** Full-screen gate shown when the biometric app lock is enabled. */
@@ -80,7 +81,7 @@ fun LockScreen(onUnlocked: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .texturedBackground(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -97,7 +98,7 @@ fun LockScreen(onUnlocked: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Fingerprint,
+                    imageVector = frogIcon(R.drawable.ic_fr_fingerprint_pattern),
                     contentDescription = null,
                     modifier = Modifier.size(56.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -107,9 +108,10 @@ fun LockScreen(onUnlocked: () -> Unit) {
             Text(
                 text = stringResource(R.string.lock_locked_title),
                 style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(24.dp))
-            FilledTonalButton(onClick = { authenticate() }) {
+            FrogButton(onClick = { authenticate() }, tone = ButtonTone.QUIET) {
                 Text(stringResource(R.string.lock_unlock))
             }
         }

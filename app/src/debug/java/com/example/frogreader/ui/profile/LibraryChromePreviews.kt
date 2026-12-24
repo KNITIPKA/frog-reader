@@ -11,7 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.frogreader.FrogMainScaffold
+import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.LibraryViewMode
@@ -22,6 +22,7 @@ import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.data.model.Shelf
 import com.example.frogreader.ui.library.LibraryScreen
+import com.example.frogreader.ui.library.LibraryHero
 import com.example.frogreader.ui.library.LibraryViewModel
 import com.example.frogreader.ui.nav.NavTab
 import com.example.frogreader.ui.theme.FrogReaderTheme
@@ -164,13 +165,14 @@ private fun LibraryChrome(
     val viewModel = remember(mode, heroTitle, heroAuthor, heroProgress, heroStatus) {
         LibraryViewModel(PreviewLibraryRepository(heroTitle, heroAuthor, heroProgress, heroStatus)).apply { setViewMode(mode) }
     }
+    var hero by remember { mutableStateOf<LibraryHero?>(null) }
     var menuExpanded by remember { mutableStateOf(expanded) }
     val content: @Composable () -> Unit = {
         FrogMainScaffold(
-            navigationVisible = true,
+            hero = hero,
+            topLevel = true,
             selectedTab = NavTab.LIBRARY,
             onTabSelected = {},
-            importVisible = true,
             importing = false,
             importExpanded = menuExpanded,
             onImportExpandedChange = { menuExpanded = it },
@@ -178,7 +180,7 @@ private fun LibraryChrome(
             onScanFolder = {},
             onNewShelf = {},
         ) { padding ->
-            LibraryScreen(viewModel = viewModel, contentPadding = padding)
+            LibraryScreen(viewModel = viewModel, contentPadding = padding, onHeroChange = { hero = it })
         }
     }
     FrogReaderTheme(theme) {

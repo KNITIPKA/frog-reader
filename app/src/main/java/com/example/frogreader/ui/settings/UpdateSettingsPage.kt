@@ -5,24 +5,12 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,25 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,16 +33,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,11 +48,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,6 +73,22 @@ import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateFailure
 import com.example.frogreader.data.update.UpdateState
 import com.example.frogreader.data.update.UpdateTransfer
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockAccessory
+import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.DockTone
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.dock.dockClearance
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.theme.problemSurface
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -195,6 +177,17 @@ internal fun UpdateSettingsPage(
     }
 
     val transfer = state.transfer
+    val haptics = LocalFrogHaptics.current
+    val finish = when (transfer) {
+        is UpdateTransfer.Ready -> true
+        is UpdateTransfer.Failed -> false
+        else -> null
+    }
+    val finishOnOpening = remember { arrayOf(finish) }
+    LaunchedEffect(finish) {
+        if (finish != null && finish != finishOnOpening[0]) if (finish) haptics.confirm() else haptics.reject()
+        finishOnOpening[0] = finish
+    }
     val primaryUpdate = state.primaryUpdate
     val pageMode = when {
         transfer is UpdateTransfer.Downloading ||
@@ -204,69 +197,14 @@ internal fun UpdateSettingsPage(
         else -> UpdatePageMode.STATUS
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val colors = MaterialTheme.colorScheme
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = colors.background,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.updates_title),
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 40.sp,
-                            letterSpacing = (-0.2).sp,
-                        ),
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_back),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        bottomBar = {
-            AnimatedVisibility(
-                visible = pageMode == UpdatePageMode.OFFER && primaryUpdate != null,
-                enter = slideInVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    initialOffsetY = { it },
-                ) + fadeIn(tween(180)),
-                exit = slideOutVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                    targetOffsetY = { it },
-                ) + fadeOut(tween(120)),
-            ) {
-                val targetUpdate = primaryUpdate ?: return@AnimatedVisibility
-                StickyUpdateBottomBar(
-                    update = targetUpdate,
-                    newerOffer = state.offer?.takeIf {
-                        it.versionCode > targetUpdate.versionCode &&
-                            (transfer is UpdateTransfer.Ready || transfer is UpdateTransfer.Failed)
-                    },
-                    transfer = transfer,
-                    hasInstallPermission = hasInstallPermission,
-                    onDownload = onDownload,
-                    onInstall = onInstall,
-                )
-            }
-        },
+    val offer = primaryUpdate.takeIf { pageMode == UpdatePageMode.OFFER }
+
+    Box(Modifier.fillMaxSize()) {
+    SettingsPageFrame(
+        stringResource(R.string.updates_title), onBack,
+        bottomBar = { if (offer != null) Spacer(Modifier.height(dockClearance())) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -274,15 +212,12 @@ internal fun UpdateSettingsPage(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            AnimatedContent(
-                targetState = pageMode,
-                transitionSpec = {
-                    expressiveExpandEnter().togetherWith(expressiveExpandExit())
-                },
-                label = "updatePageMode",
-            ) { mode ->
+            // The part that leaves keeps what it was showing, not what came after it.
+            Swap(
+                UpdatePageContent(pageMode, transfer, primaryUpdate), Modifier.fillMaxWidth(), Alignment.TopStart,
+                clip = true, contentKey = UpdatePageContent::mode,
+            ) { (mode, transfer, primaryUpdate) ->
                 when (mode) {
                     UpdatePageMode.ACTIVE_TRANSFER -> {
                         ActiveTransferSection(
@@ -320,7 +255,7 @@ internal fun UpdateSettingsPage(
                 }
             }
 
-            if (pageMode != UpdatePageMode.ACTIVE_TRANSFER) {
+            Unfolding(pageMode != UpdatePageMode.ACTIVE_TRANSFER, gap = 16.dp) {
                 UpdateSettingsCard(
                     state = state,
                     onCheck = onCheck,
@@ -329,13 +264,14 @@ internal fun UpdateSettingsPage(
             }
 
             if (debugControls != null) {
+                Spacer(Modifier.height(16.dp))
                 DebugUpdateLabCard(
                     state = state,
                     debugControls = debugControls,
                 )
             }
 
-            if (pageMode == UpdatePageMode.OFFER && state.installedVersion.isNotBlank()) {
+            Unfolding(pageMode == UpdatePageMode.OFFER && state.installedVersion.isNotBlank(), gap = 16.dp) {
                 Text(
                     text = stringResource(R.string.updates_installed_detail, state.installedVersion),
                     modifier = Modifier.padding(start = 8.dp),
@@ -344,10 +280,16 @@ internal fun UpdateSettingsPage(
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(40.dp))
         }
     }
+    ScreenDock(if (offer == null) DockSpec.None else updateDock(offer, state.offer?.takeIf {
+        it.versionCode > offer.versionCode && (transfer is UpdateTransfer.Ready || transfer is UpdateTransfer.Failed)
+    }, transfer, hasInstallPermission, onDownload, onInstall))
+    }
 }
+
+private data class UpdatePageContent(val mode: UpdatePageMode, val transfer: UpdateTransfer, val update: GitHubUpdate?)
 
 @Composable
 private fun ActiveTransferSection(
@@ -358,8 +300,8 @@ private fun ActiveTransferSection(
     onInstall: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    AnimatedContent(
-        targetState = transfer,
+    Swap(
+        transfer,
         contentKey = { current ->
             when (current) {
                 is UpdateTransfer.Downloading -> 0
@@ -370,8 +312,6 @@ private fun ActiveTransferSection(
                 UpdateTransfer.Idle -> 5
             }
         },
-        transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(150))) },
-        label = "activeTransferHero",
     ) { animatedTransfer ->
         UpdateTransferHero(
             transfer = animatedTransfer,
@@ -417,7 +357,7 @@ private fun OfferDetailsSection(
     val needsInlineCallout = (transfer is UpdateTransfer.Ready && !isReadyAndVerified) ||
         transfer is UpdateTransfer.Failed
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column {
         SettingsCard {
             ReleaseHeading(
                 label = stringResource(headerLabel),
@@ -433,12 +373,8 @@ private fun OfferDetailsSection(
             )
         }
 
-        AnimatedVisibility(
-            visible = needsInlineCallout,
-            enter = expressiveExpandEnter(),
-            exit = expressiveExpandExit(),
-        ) {
-            if (needsInlineCallout) {
+        Unfolding(needsInlineCallout, gap = 16.dp) {
+            rememberLast(transfer.takeIf { needsInlineCallout })?.let { transfer ->
                 // Single CTA lives in StickyUpdateBottomBar, so omit duplicate action buttons here.
                 UpdateTransferHero(
                     transfer = transfer,
@@ -452,6 +388,7 @@ private fun OfferDetailsSection(
             }
         }
 
+        Spacer(Modifier.height(16.dp))
         VersionTransitionCard(
             fromVersion = fromVersion,
             toVersion = toVersion,
@@ -460,6 +397,7 @@ private fun OfferDetailsSection(
         )
 
         if (timelineEntries.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSectionLabel(stringResource(R.string.updates_timeline_title))
                 ReleaseTimelineList(releases = timelineEntries)
@@ -479,7 +417,7 @@ private fun StatusOverviewSection(
         state.check == UpdateCheckStatus.UNAVAILABLE ||
         state.check == UpdateCheckStatus.RATE_LIMITED
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column {
         SettingsCard {
             val headingLabel = when (state.check) {
                 UpdateCheckStatus.CHECKING -> stringResource(R.string.updates_checking)
@@ -502,7 +440,7 @@ private fun StatusOverviewSection(
                 title = headingTitle,
                 detail = detail,
             )
-            if (state.check == UpdateCheckStatus.CHECKING) {
+            Unfolding(state.check == UpdateCheckStatus.CHECKING) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -511,12 +449,12 @@ private fun StatusOverviewSection(
             }
         }
 
-        if (isError && checkMessage != null) {
+        Unfolding(isError && checkMessage != null, gap = 12.dp) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = SettingsCardShape,
-                color = colors.errorContainer,
-                contentColor = colors.onErrorContainer,
+                color = colors.problemSurface,
+                contentColor = colors.onSurface,
                 tonalElevation = 0.dp,
             ) {
                 Column(
@@ -528,29 +466,26 @@ private fun StatusOverviewSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SettingsIconCircle(
-                            icon = Icons.Rounded.CloudOff,
+                            icon = frogIcon(R.drawable.ic_fr_cloud_off),
                             containerColor = colors.error,
                             tint = colors.onError,
                         )
                         Text(
-                            text = checkMessage,
+                            text = rememberLast(checkMessage.takeIf { isError }).orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onErrorContainer,
+                            color = colors.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    Button(
+                    FrogButton(
                         onClick = onCheck,
                         enabled = state.initialized && state.check != UpdateCheckStatus.CHECKING,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.error,
-                            contentColor = colors.onError,
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
+                        tone = ButtonTone.DANGER,
                     ) {
                         Text(stringResource(R.string.updates_try_again))
                     }
@@ -572,19 +507,19 @@ private fun UpdateSettingsCard(
             val lastChecked = state.checkedAt?.let { stringResource(R.string.updates_last_checked, formatTime(it)) }
                 ?: stringResource(R.string.updates_never_checked)
             SettingsNavigationRow(
-                icon = Icons.Rounded.Refresh,
+                icon = frogIcon(R.drawable.ic_fr_refresh_cw),
                 title = stringResource(R.string.updates_check),
                 subtitle = lastChecked,
                 onClick = onCheck,
                 enabled = state.initialized && state.check != UpdateCheckStatus.CHECKING,
                 showChevron = false,
             )
-            if (state.check == UpdateCheckStatus.CHECKING) {
+            Unfolding(state.check == UpdateCheckStatus.CHECKING) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             SettingsDivider()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Schedule,
+                icon = frogIcon(R.drawable.ic_fr_clock),
                 title = stringResource(R.string.updates_auto_check),
                 subtitle = stringResource(R.string.updates_auto_check_summary),
                 checked = state.autoCheck,
@@ -596,16 +531,14 @@ private fun UpdateSettingsCard(
 }
 
 @Composable
-private fun StickyUpdateBottomBar(
+private fun updateDock(
     update: GitHubUpdate,
     newerOffer: GitHubUpdate?,
     transfer: UpdateTransfer,
     hasInstallPermission: Boolean,
     onDownload: (GitHubUpdate) -> Unit,
     onInstall: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-
+): DockSpec {
     val ctaKind = when (transfer) {
         is UpdateTransfer.Ready -> {
             if (!hasInstallPermission || transfer.installError == UpdateFailure.PERMISSION) {
@@ -631,91 +564,22 @@ private fun StickyUpdateBottomBar(
         }
     }
     val ctaIcon: ImageVector = when (ctaKind) {
-        StickyCtaKind.ALLOW_AND_INSTALL -> Icons.Rounded.Security
-        StickyCtaKind.INSTALL -> Icons.Rounded.SystemUpdate
-        StickyCtaKind.RETRY -> Icons.Rounded.Refresh
-        StickyCtaKind.DOWNLOAD -> Icons.Rounded.Download
+        StickyCtaKind.ALLOW_AND_INSTALL -> frogIcon(R.drawable.ic_fr_shield)
+        StickyCtaKind.INSTALL -> frogIcon(R.drawable.ic_fr_circle_arrow_up)
+        StickyCtaKind.RETRY -> frogIcon(R.drawable.ic_fr_refresh_cw)
+        StickyCtaKind.DOWNLOAD -> frogIcon(R.drawable.ic_fr_download)
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val buttonScale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "stickyCtaScale",
-    )
-    val buttonCorner by animateDpAsState(
-        targetValue = if (pressed) 16.dp else 26.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "stickyCtaCorner",
-    )
-
-    Surface(
-        color = colors.surfaceContainerLow,
-        contentColor = colors.onSurface,
-        tonalElevation = 0.dp,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = colors.outlineVariant)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = ctaAction,
-                    interactionSource = interactionSource,
-                    shape = RoundedCornerShape(buttonCorner),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .graphicsLayer {
-                            scaleX = buttonScale
-                            scaleY = buttonScale
-                        },
-                ) {
-                    AnimatedContent(
-                        targetState = ctaKind to ctaLabel,
-                        transitionSpec = {
-                            fadeIn(tween(180)).togetherWith(fadeOut(tween(120)))
-                        },
-                        label = "stickyCtaContent",
-                    ) { (_, label) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = ctaIcon,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(label)
-                        }
-                    }
-                }
-                if (newerOffer != null) {
-                    val newerSize = formatUpdateBytes(newerOffer.size)
-                    OutlinedButton(
-                        onClick = { onDownload(newerOffer) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text("${newerOffer.title} · ${stringResource(R.string.updates_download_size, newerSize)}")
-                    }
+    return DockSpec(
+        items = listOf(DockItem("update", ctaIcon, ctaLabel, DockTone.SAVE, onClick = ctaAction)),
+        accessory = newerOffer?.let {
+            DockAccessory("newer") {
+                FrogButton(onClick = { onDownload(it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), tone = ButtonTone.QUIET) {
+                    Text("${it.title} · ${stringResource(R.string.updates_download_size, formatUpdateBytes(it.size))}")
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -727,11 +591,6 @@ private fun DebugUpdateLabCard(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = ExpressiveChevronSpring,
-        label = "debugLabChevronRotation",
-    )
     val expandState = stringResource(if (expanded) R.string.updates_expanded else R.string.updates_collapsed)
     val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(debugControls::importLocalApk)
@@ -752,7 +611,7 @@ private fun DebugUpdateLabCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsIconCircle(
-                icon = Icons.Rounded.BugReport,
+                icon = frogIcon(R.drawable.ic_fr_bug),
                 containerColor = colors.tertiaryContainer,
                 tint = colors.onTertiaryContainer,
             )
@@ -771,17 +630,17 @@ private fun DebugUpdateLabCard(
                 )
             }
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = frogIcon(R.drawable.ic_fr_chevron_down),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
-                modifier = Modifier.rotate(chevronRotation),
+                modifier = Modifier.turnedWhen(expanded),
             )
         }
 
         AnimatedVisibility(
             visible = expanded,
-            enter = expressiveExpandEnter(),
-            exit = expressiveExpandExit(),
+            enter = FrogMotion.unfold(),
+            exit = FrogMotion.fold(),
         ) {
             Column(
                 modifier = Modifier
@@ -836,7 +695,7 @@ private fun DebugUpdateLabCard(
                         onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
                         modifier = Modifier.heightIn(min = 44.dp),
                     ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(frogIcon(R.drawable.ic_fr_folder_open), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(stringResource(R.string.updates_debug_pick_apk))
                     }
@@ -844,7 +703,7 @@ private fun DebugUpdateLabCard(
                         onClick = debugControls::scanLocalDirectory,
                         modifier = Modifier.heightIn(min = 44.dp),
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(frogIcon(R.drawable.ic_fr_refresh_cw), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(stringResource(R.string.updates_debug_scan_folder))
                     }
@@ -953,18 +812,24 @@ private fun ReleaseHeading(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.primary)
-            Text(
-                title,
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.onSurface,
-            )
-            if (!detail.isNullOrEmpty()) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Swap(label, Modifier.fillMaxWidth(), Alignment.TopStart) {
+                Text(it, style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
-            if (!verifiedBadge.isNullOrEmpty()) {
+            Swap(title, Modifier.fillMaxWidth().padding(top = 6.dp), Alignment.TopStart) {
+                Text(
+                    it,
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface,
+                )
+            }
+            Unfolding(!detail.isNullOrEmpty(), gap = 6.dp) {
+                Swap(rememberLast(detail?.ifEmpty { null }).orEmpty(), Modifier.fillMaxWidth(), Alignment.TopStart) {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+            }
+            Unfolding(!verifiedBadge.isNullOrEmpty(), gap = 6.dp) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = badgeContainer,
@@ -977,12 +842,12 @@ private fun ReleaseHeading(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = frogIcon(R.drawable.ic_fr_circle_check),
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = verifiedBadge,
+                            text = rememberLast(verifiedBadge).orEmpty(),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }

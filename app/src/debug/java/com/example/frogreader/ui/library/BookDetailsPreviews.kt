@@ -19,6 +19,7 @@ import com.example.frogreader.ui.profile.ReadingLogEditorForm
 import com.example.frogreader.ui.profile.ReadingLogDatePickerContent
 import com.example.frogreader.ui.profile.ReadingDatePrecision
 import com.example.frogreader.ui.profile.ReadingCalendarPanel
+import com.example.frogreader.ui.profile.ReadingLogRatingEditor
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import com.example.frogreader.ui.theme.floatingSurface
 
@@ -144,7 +145,7 @@ private val previewReading = ReadingLogEntry("reading-preview", previewBook.titl
     FrogReaderTheme(AppTheme.SEPIA) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.floatingSurface) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                BookReadingReview(9, "", editing = true, compact = true)
+                ReadingLogRatingEditor(9, {}, enabled = true, compact = true)
             }
         }
     }

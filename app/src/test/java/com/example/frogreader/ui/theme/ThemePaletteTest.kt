@@ -1,13 +1,16 @@
 package com.example.frogreader.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.library.vaultCoverColor
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.reader.selectionToolbarPalette
 import com.example.frogreader.ui.reader.contentsRowBackground
@@ -20,6 +23,23 @@ import androidx.compose.ui.graphics.luminance
 import org.junit.Test
 
 class ThemePaletteTest {
+    @Test
+    fun folderTintsPreserveTextContrast() {
+        for (theme in AppTheme.entries) {
+            val scheme = colorSchemeFor(theme)
+            assertEquals(scheme.highlightSurface, scheme.folderTile(FolderColor.DEFAULT))
+            assertEquals(scheme.floatingSurface, scheme.folderSurface(FolderColor.DEFAULT))
+            for (color in FolderColor.entries) {
+                val panel = scheme.folderSurface(color)
+                val row = scheme.folderSurface(color, scheme.librarySurface)
+                assertContrast("$theme $color folder heading", scheme.onSurface, panel)
+                assertContrast("$theme $color folder author", scheme.onSurfaceVariant, panel)
+                assertContrast("$theme $color folder progress", scheme.primary, panel)
+                assertContrast("$theme $color folder count", scheme.onSurfaceVariant, row)
+            }
+        }
+    }
+
 
     @Test
     fun `Midnight quote fills remain visible against the black reading page`() {
@@ -130,6 +150,17 @@ class ThemePaletteTest {
         }
     }
 
+    @Test
+    fun `floating actions have readable text across themes`() {
+        for (theme in AppTheme.entries) {
+            val colors = colorSchemeFor(theme)
+            assertContrast("$theme selected", colors.onHighlightSurface, colors.highlightSurface)
+            assertContrast("$theme inactive", colors.onSurfaceVariant, colors.cardSurface)
+            assertContrast("$theme remove", colors.error,
+                androidx.compose.ui.graphics.lerp(colors.floatingSurface, colors.error, .08f))
+        }
+    }
+
     private fun assertContrast(label: String, foreground: Color, background: Color, minimum: Float = 4.5f) {
         val painted = foreground.compositeOver(background)
         val light = maxOf(painted.luminance(), background.luminance())
@@ -177,17 +208,27 @@ class ThemePaletteTest {
     }
 
     @Test
+    fun `goal states are readable and distinct in every theme`() {
+        AppTheme.entries.forEach { theme ->
+            val scheme = colorSchemeFor(theme)
+            assertContrast("$theme day number on a met goal", scheme.onGoalMet, scheme.goalMet)
+            assertContrast("$theme met goal on a card", scheme.goalMet, scheme.cardSurface, 3f)
+            assertContrast("$theme partial goal on a card", scheme.goalPartial, scheme.cardSurface, 3f)
+            val met = scheme.goalMet
+            val partial = scheme.goalPartial
+            val distance = kotlin.math.abs(met.red - partial.red) + kotlin.math.abs(met.green - partial.green) +
+                kotlin.math.abs(met.blue - partial.blue)
+            assertTrue("$theme goal states look alike", distance > .45f)
+        }
+    }
+
+    @Test
     fun `light custom chrome remains readable after compositing`() {
         val s = colorSchemeFor(AppTheme.WHITE)
         val frog = frogColorsFor(AppTheme.WHITE, s, dynamicColor = false)
         listOf(frog.headerTop, frog.headerBottom).forEach { header ->
             assertContrast("header title", frog.ink, header)
             assertContrast("search hint", frog.ink2, frog.glass.compositeOver(header))
-        }
-        listOf(frog.profileTop, frog.profileBottom).forEach { background ->
-            assertContrast("profile name", frog.onProfile, background)
-            assertContrast("profile statistics", frog.onProfile,
-                frog.onProfile.copy(alpha = 0.12f).compositeOver(background))
         }
         assertContrast("shelf label", frog.ink2, frog.folder.compositeOver(s.surface))
         assertContrast("progress label", s.onSurface, frog.pill.compositeOver(Color.Black))
@@ -325,12 +366,52 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun `Midnight accepts the complete dynamic dark palette`() {
+    fun `Midnight takes wallpaper colors but stays black`() {
         val resolved = resolveAppColorScheme(AppTheme.OLED, systemDarkBlueScheme)
 
-        assertSame(systemDarkBlueScheme, resolved)
-        assertEquals(systemDarkBlueScheme.background, resolved.background)
-        assertEquals(systemDarkBlueScheme.surfaceContainerHigh, resolved.surfaceContainerHigh)
+        assertEquals(Color.Black, resolved.background)
+        assertEquals(Color.Black, resolved.surface)
+        assertEquals(systemDarkBlueScheme.primary, resolved.primary)
+        assertTrue(resolved.highlightSurface.luminance() < systemDarkBlueScheme.primaryContainer.luminance())
+        assertContrast("chosen", resolved.onHighlightSurface, resolved.highlightSurface)
+        val levels = listOf(resolved.surface, resolved.surfaceContainerLow, resolved.surfaceContainer,
+            resolved.surfaceContainerHigh, resolved.surfaceContainerHighest).map { it.luminance() }
+        assertEquals("cards must rise from the page", levels.sorted(), levels)
+        assertEquals("every level must differ", levels.size, levels.toSet().size)
+        listOf(resolved.cardSurface, resolved.floatingSurface, resolved.surfaceContainerHighest).forEach { surface ->
+            assertContrast("title", resolved.onSurface, surface)
+            assertContrast("caption", resolved.onSurfaceVariant, surface)
+        }
+    }
+
+    @Test
+    fun `only Light and Midnight take wallpaper colors`() {
+        assertEquals(listOf(AppTheme.WHITE, AppTheme.OLED), AppTheme.entries.filter { it.supportsWallpaperColors })
+        assertSame(colorSchemeFor(AppTheme.DUSK), resolveAppColorScheme(AppTheme.DUSK, systemDarkBlueScheme))
+    }
+
+    @Test
+    fun `a palette between two themes keeps every role between them`() {
+        val palettes = AppTheme.entries.map(::colorSchemeFor) + listOf(systemBlueScheme, resolveAppColorScheme(AppTheme.OLED, systemDarkBlueScheme))
+        val roles = mapOf<String, (ColorScheme) -> Color>(
+            "highlight" to { it.highlightSurface }, "highlight ink" to { it.onHighlightSurface },
+            "card" to { it.cardSurface }, "inset" to { it.cardInsetSurface }, "floating" to { it.floatingSurface },
+            "library" to { it.librarySurface }, "dock" to { it.dockSurface }, "cover" to { it.previewCovers.first },
+        )
+        fun between(label: String, value: Float, a: Float, b: Float) =
+            assertTrue("$label: $value is not between $a and $b", value in minOf(a, b) - .01f..maxOf(a, b) + .01f)
+        for (from in palettes) for (to in palettes) {
+            val half = lerpColorScheme(from, to, .5f)
+            // A second tap during the change starts from the mixed palette.
+            val again = lerpColorScheme(half, from, .01f)
+            roles.forEach { (name, role) ->
+                val (a, b) = role(from) to role(to)
+                between(name, role(half).red, a.red, b.red)
+                between(name, role(half).green, a.green, b.green)
+                between(name, role(half).blue, a.blue, b.blue)
+                assertEquals("$name after a second tap", role(half).green, role(again).green, .02f)
+            }
+        }
     }
 
     @Test
@@ -359,35 +440,6 @@ class ThemePaletteTest {
         assertEquals(systemBlueScheme.primary.copy(alpha = 0.08f), colors.folder)
         assertEquals(systemBlueScheme.onSurface, colors.ink)
         assertEquals(systemBlueScheme.onSurfaceVariant, colors.ink2)
-        assertEquals(systemBlueScheme.onSurface, colors.onProfile)
-        assertEquals(systemBlueScheme.onSurface, colors.profileLandscape.onAction)
-        assertEquals(systemBlueScheme.surfaceContainerLowest, colors.profileLandscape.action)
-    }
-
-    @Test
-    fun `profile landscape preserves name and translucent action contrast in every palette`() {
-        val palettes = AppTheme.entries.map { theme ->
-            theme.name to frogColorsFor(theme, colorSchemeFor(theme), dynamicColor = false)
-        } + listOf(
-            "dynamic light" to dynamicFrogColors(systemBlueScheme, dark = false),
-            "dynamic dark" to dynamicFrogColors(systemDarkBlueScheme, dark = true),
-        )
-        palettes.forEach { (name, frog) ->
-            val art = frog.profileLandscape
-            val backgrounds = listOf(frog.profileTop, frog.profileBottom, art.distant,
-                art.middle, art.foreground, art.detail, art.celestial)
-            backgrounds.forEachIndexed { index, background ->
-                val tile = art.action.compositeOver(background)
-                assertContrast("$name action over landscape $index", art.onAction, tile)
-                assertContrast("$name action summary over landscape $index", art.actionSecondary, tile)
-                assertContrast("$name action icon over landscape $index", art.actionIcon,
-                    art.actionIconBackground.compositeOver(tile), minimum = 3f)
-            }
-            listOf(frog.profileTop, frog.profileBottom, art.distant, art.middle).forEach { background ->
-                assertContrast("$name identity on sky and distant ridges", frog.onProfile, background)
-            }
-            assertContrast("$name profile menu", frog.onProfile, frog.profileTop)
-        }
     }
 
     @Test
@@ -571,7 +623,7 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun `reading log controls, split pills, verdict badges, and notes preserve contrast across all themes`() {
+    fun `reading log controls, statuses, verdict badges, and notes preserve contrast across all themes`() {
         val configs = listOf(
             Triple("WHITE", colorSchemeFor(AppTheme.WHITE), frogColorsFor(AppTheme.WHITE, colorSchemeFor(AppTheme.WHITE), dynamicColor = false)),
             Triple("SEPIA", colorSchemeFor(AppTheme.SEPIA), frogColorsFor(AppTheme.SEPIA, colorSchemeFor(AppTheme.SEPIA), dynamicColor = false)),
@@ -582,11 +634,10 @@ class ThemePaletteTest {
 
         configs.forEach { (name, scheme, frog) ->
             val log = frog.readingLog
-            assertEquals("$name filter track opaque", 1f, log.filterTrack.alpha)
             assertEquals("$name note container opaque", 1f, log.noteContainer.alpha)
-            assertContrast("$name filter count", scheme.onSurface, log.filterTrack)
-            assertContrast("$name filter label", scheme.onSurfaceVariant, log.filterTrack)
-            assertContrast("$name selected filter tab", scheme.onPrimary, scheme.primary)
+            assertContrast("$name filter count", scheme.onSurface, scheme.dockSurface)
+            assertContrast("$name filter label", scheme.onSurfaceVariant, scheme.dockSurface)
+            assertContrast("$name selected filter tab", scheme.onHighlightSurface, scheme.highlightSurface)
             assertContrast("$name note collapsed", scheme.onSurfaceVariant, log.noteContainer)
             assertContrast("$name note expanded", scheme.onSurface, log.noteContainer)
 
@@ -595,10 +646,8 @@ class ThemePaletteTest {
                 "finished" to log.finished,
                 "abandoned" to log.abandoned,
             ).forEach { (pillName, pill) ->
-                assertEquals("$name $pillName leading opaque", 1f, pill.leadingFill.alpha)
-                assertEquals("$name $pillName trailing opaque", 1f, pill.trailingFill.alpha)
-                assertContrast("$name $pillName leading ink", pill.leadingInk, pill.leadingFill)
-                assertContrast("$name $pillName trailing ink", pill.trailingInk, pill.trailingFill)
+                assertEquals("$name $pillName opaque", 1f, pill.fill.alpha)
+                assertContrast("$name $pillName ink", pill.ink, pill.fill)
             }
 
             listOf(
@@ -615,10 +664,8 @@ class ThemePaletteTest {
 
         val lightLog = frogColorsFor(AppTheme.WHITE, colorSchemeFor(AppTheme.WHITE), dynamicColor = false).readingLog
         listOf(
-            lightLog.filterTrack,
             lightLog.noteContainer,
-            lightLog.abandoned.leadingFill,
-            lightLog.abandoned.trailingFill,
+            lightLog.abandoned.fill,
         ).forEach { color ->
             assertTrue("Light reading log neutral has yellow cast: $color", color.blue >= color.red)
             assertTrue("Light reading log neutral has olive cast: $color", color.blue >= color.green)
@@ -918,5 +965,122 @@ class ThemePaletteTest {
         assertEquals(systemDarkBlueScheme.onPrimaryContainer, dynamicDark.tagPillText)
         assertEquals(systemDarkBlueScheme.surfaceContainerLow, dynamicDark.codeBlockBackground)
         assertEquals(systemDarkBlueScheme.surfaceContainerHigh, dynamicDark.codeHeaderBackground)
+    }
+
+    @Test
+    fun `vault covers show their label and notes in every theme`() {
+        val palettes = AppTheme.entries.map { theme ->
+            val scheme = colorSchemeFor(theme)
+            theme.name to (scheme to frogColorsFor(theme, scheme, dynamicColor = false))
+        } + listOf(
+            "DynamicLight" to (systemBlueScheme to dynamicFrogColors(systemBlueScheme, dark = false)),
+            "DynamicDark" to (systemDarkBlueScheme to dynamicFrogColors(systemDarkBlueScheme, dark = true)),
+        )
+
+        palettes.forEach { (name, pair) ->
+            val scheme = pair.first
+            val cover = vaultCoverColor(scheme)
+            assertContrast("$name vault label", scheme.primary, cover)
+            assertContrast("$name vault note", scheme.onSurface, scheme.cardSurface)
+            assertTrue("$name notes must stand out on a vault cover",
+                kotlin.math.abs(scheme.cardSurface.luminance() - cover.luminance()) >= 0.005f)
+        }
+    }
+
+    @Test
+    fun `markdown canvas palette preserves contrast, card lift, and all six Obsidian presets across themes`() {
+        val palettes = AppTheme.entries.map { theme ->
+            theme.name to readerColors(theme)
+        } + listOf(
+            "DynamicLight" to readerColors(AppTheme.WHITE, systemBlueScheme),
+            "DynamicDark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
+        )
+
+        palettes.forEach { (name, colors) ->
+            val canvas = colors.canvasPalette
+            assertEquals("$name canvas must provide presets 1..6", (1..6).toSet(), canvas.presetColors.keys)
+            canvas.presetColors.forEach { (index, color) ->
+                assertEquals("$name canvas preset $index opaque", 1f, color.alpha)
+            }
+            assertEquals("$name boardBackground opaque", 1f, canvas.boardBackground.alpha)
+            assertEquals("$name cardBackground opaque", 1f, canvas.cardBackground.alpha)
+            assertContrast("$name canvas text on card", colors.text, canvas.cardBackground)
+            assertContrast("$name canvas group label", canvas.groupLabelText, canvas.groupLabelBackground)
+            assertContrast("$name canvas edge label", canvas.edgeLabelText, canvas.edgeLabelBackground)
+            assertContrast("$name canvas edge stroke on board", canvas.edgeDefault, canvas.boardBackground, minimum = 3f)
+            assertTrue(
+                "$name canvas cards must separate from board background",
+                kotlin.math.abs(canvas.cardBackground.luminance() - canvas.boardBackground.luminance()) >= 0.005f,
+            )
+        }
+    }
+
+    @Test
+    fun `segmented bottom dock, morphed add menu, and hero percentage preserve contrast across all themes`() {
+        val schemes = AppTheme.entries.map { it.name to colorSchemeFor(it) } + listOf(
+            "DynamicLight" to systemBlueScheme,
+            "DynamicDark" to systemDarkBlueScheme,
+        )
+        val sampleCoverAccents = listOf(
+            Color(0xFFD98541), // Dune orange
+            Color(0xFF4F82C0), // Cool blue
+            Color(0xFF7B9E6B), // Sage green
+            Color(0xFF9C5C78), // Muted plum
+        )
+        schemes.forEach { (name, scheme) ->
+            val card = scheme.cardSurface
+            val inset = scheme.cardInsetSurface
+            val activeTabBg = lerp(card, scheme.primary, 0.14f)
+            val isLight = scheme.surface.luminance() > 0.5f
+
+            assertEquals("$name cardSurface opaque", 1f, card.alpha)
+            assertEquals("$name cardInsetSurface opaque", 1f, inset.alpha)
+            assertContrast("$name active dock tab foreground", scheme.primary, activeTabBg)
+            assertContrast("$name inactive dock tab foreground", scheme.onSurfaceVariant, card)
+            assertContrast("$name closed add segment icon", scheme.primary, card)
+            assertContrast("$name open add segment icon", scheme.onPrimary, scheme.primary)
+            assertContrast("$name morphed add menu label", scheme.onSurface, inset)
+            assertContrast("$name morphed add menu default icon", scheme.primary, inset, minimum = 3f)
+
+            val neutralPctInk = lerp(scheme.onSurfaceVariant, scheme.onSurface, 0.68f)
+            val subtitleColor = lerp(scheme.onSurfaceVariant, scheme.onSurface, 0.35f)
+            val heroFillAlpha = if (isLight) 0.21f else 0.34f
+            sampleCoverAccents.forEachIndexed { idx, coverAccent ->
+                val pctColor = lerp(neutralPctInk, coverAccent, 0.22f)
+                val tintedHeroBg = coverAccent.copy(alpha = heroFillAlpha).compositeOver(card)
+                assertContrast("$name hero calm pct #$idx", pctColor, card)
+                assertContrast("$name hero title over progress fill #$idx", scheme.onSurface, tintedHeroBg)
+                assertContrast("$name hero subtitle over progress fill #$idx", subtitleColor, tintedHeroBg)
+                assertContrast("$name hero calm pct over progress fill #$idx", pctColor, tintedHeroBg)
+                val menuTint = lerp(scheme.onSurface, coverAccent, if (isLight) 0.42f else 0.52f)
+                assertContrast("$name morphed menu cover-tinted icon #$idx", menuTint, inset, minimum = 3f)
+            }
+        }
+    }
+
+    @Test
+    fun `theme settings segmented cards, icon tiles, and day-night headers preserve contrast across all themes`() {
+        val schemes = AppTheme.entries.map { it.name to colorSchemeFor(it) } + listOf(
+            "DynamicLight" to systemBlueScheme,
+            "DynamicDark" to systemDarkBlueScheme,
+        )
+        schemes.forEach { (name, scheme) ->
+            val card = scheme.cardSurface
+            val inset = scheme.cardInsetSurface
+            val activeSegment = lerp(card, scheme.primary, 0.14f)
+            val iconTile = lerp(inset, scheme.primary, 0.16f)
+
+            assertContrast("$name theme card title", scheme.onSurface, card)
+            assertContrast("$name theme card subtitle", scheme.onSurfaceVariant, card)
+            assertContrast("$name theme icon on tonal tile", scheme.primary, iconTile, minimum = 3f)
+            assertContrast("$name active day/night now badge", scheme.primary, activeSegment)
+            assertContrast("$name unselected books-per-row number on inset track", scheme.onSurfaceVariant, inset)
+            assertContrast("$name selected books-per-row thumb", scheme.onPrimary, scheme.primary)
+            assertContrast("$name preview corner badge icon", scheme.onPrimary, scheme.primary)
+            assertTrue(
+                "$name cardSurface must lift above canvas (never sunken)",
+                card.luminance() > scheme.surface.luminance(),
+            )
+        }
     }
 }

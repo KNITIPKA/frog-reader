@@ -1,13 +1,11 @@
 package com.example.frogreader.ui.onboarding
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,15 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,11 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -48,15 +37,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.R
-import com.example.frogreader.ui.components.FrogSegmentedControl
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.StartupDestination
 import com.example.frogreader.data.effectiveTheme
+import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.settings.ReaderChromeStylePicker
 import com.example.frogreader.ui.settings.SettingsControlHeader
-import com.example.frogreader.ui.settings.SettingsCard
 import com.example.frogreader.ui.settings.SettingsSectionLabel
 import com.example.frogreader.ui.settings.ThemeAutomaticControls
 import com.example.frogreader.ui.settings.ThemePreviewPicker
@@ -75,7 +71,7 @@ fun WelcomeScreen(
     val colors = remember(theme, scheme) { readerColors(theme, scheme) }
     Surface(Modifier.fillMaxSize(), color = scheme.surface) {
         Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            Modifier.fillMaxSize().texturedBackground(scheme.surface).windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.TopCenter,
         ) {
             // One scroll container keeps every choice and Continue reachable
@@ -89,21 +85,20 @@ fun WelcomeScreen(
                 WelcomeHeader()
                 WelcomeCard {
                     SettingsControlHeader(
-                        Icons.Rounded.ViewAgenda,
+                        frogIcon(R.drawable.ic_fr_rows_2),
                         stringResource(R.string.welcome_controls_title),
                         stringResource(R.string.welcome_controls_subtitle),
                     )
                     ReaderChromeStylePicker(
                         selected = settings.readerChromeStyle,
                         colors = colors,
-                        hapticsEnabled = settings.haptics,
                         enabled = !isSaving,
                         onSelected = { if (!isSaving) onSettingsChange(settings.copy(readerChromeStyle = it)) },
                     )
                 }
                 WelcomeCard {
                     SettingsControlHeader(
-                        Icons.AutoMirrored.Rounded.Login,
+                        frogIcon(R.drawable.ic_fr_log_in),
                         stringResource(R.string.settings_startup_title),
                         stringResource(R.string.welcome_startup_subtitle),
                     )
@@ -115,7 +110,7 @@ fun WelcomeScreen(
                 }
                 WelcomeCard {
                     SettingsControlHeader(
-                        Icons.Rounded.Palette,
+                        frogIcon(R.drawable.ic_fr_palette),
                         stringResource(R.string.welcome_theme_title),
                         stringResource(R.string.welcome_theme_subtitle),
                     )
@@ -126,40 +121,47 @@ fun WelcomeScreen(
                         onSelect = {
                             if (!isSaving) onSettingsChange(settings.copy(theme = it, followSystemTheme = false))
                         },
-                    )
-                }
-                SettingsSectionLabel(stringResource(R.string.settings_theme_automatic))
-                SettingsCard {
-                    ThemeAutomaticControls(
-                        settings = settings,
-                        enabled = !isSaving,
-                        onUpdate = { transform ->
-                            if (!isSaving) onSettingsChange(transform(settings))
+                        onSelectLightDefault = {
+                            if (!isSaving) onSettingsChange(settings.copy(lightThemeDefault = it))
+                        },
+                        onSelectDarkDefault = {
+                            if (!isSaving) onSettingsChange(settings.copy(darkThemeDefault = it))
                         },
                     )
                 }
-                errorMessage?.let {
+                SettingsSectionLabel(stringResource(R.string.settings_theme_automatic))
+                ThemeAutomaticControls(
+                    settings = settings,
+                    enabled = !isSaving,
+                    onUpdate = { transform ->
+                        if (!isSaving) onSettingsChange(transform(settings))
+                    },
+                )
+                Column {
+                Unfolding(errorMessage != null) {
                     Text(
-                        it,
+                        rememberLast(errorMessage).orEmpty(),
                         color = scheme.error,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                Button(
+                FrogButton(
                     onClick = onContinue,
                     enabled = !isSaving,
-                    shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {
-                    Text(
-                        stringResource(if (isSaving) R.string.welcome_saving else R.string.welcome_continue),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
+                    Swap(isSaving) { saving ->
+                        Text(
+                            stringResource(if (saving) R.string.welcome_saving else R.string.welcome_continue),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                }
                 }
             }
         }
@@ -221,7 +223,7 @@ private fun WelcomeHeader() {
 private fun WelcomeCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.cardSurface,
         tonalElevation = 0.dp,
     ) {
         Column(
@@ -240,6 +242,7 @@ private fun WelcomeStartupPicker(
     onSelected: (StartupDestination) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalFrogHaptics.current
     FrogSegmentedControl(
         count = StartupDestination.entries.size,
         selectedIndex = StartupDestination.entries.indexOf(selected),
@@ -252,7 +255,13 @@ private fun WelcomeStartupPicker(
         containerRadius = 28.dp,
         indicatorRadius = 24.dp,
         minItemHeight = 48.dp,
-        onSelect = { onSelected(StartupDestination.entries[it]) },
+        onSelect = { index ->
+            val destination = StartupDestination.entries[index]
+            if (destination != selected) {
+                haptics.tick()
+                onSelected(destination)
+            }
+        },
     ) { index, _, foreground ->
         val destination = StartupDestination.entries[index]
         Text(

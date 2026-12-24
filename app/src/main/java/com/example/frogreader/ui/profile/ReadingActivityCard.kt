@@ -1,11 +1,10 @@
 package com.example.frogreader.ui.profile
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,19 +23,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,14 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -69,6 +66,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.ReadingStats
+import com.example.frogreader.data.model.GoalHistory
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.goalMet
+import com.example.frogreader.ui.theme.goalPartial
+import com.example.frogreader.ui.theme.onGoalMet
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -91,224 +96,217 @@ internal fun ReadingActivityCard(
     stats: ReadingStats,
     today: LocalDate,
     goalMinutes: Int,
+    history: GoalHistory?,
     onSaveGoal: suspend (Int) -> Unit,
     compact: Boolean = false,
+    ready: Boolean = true,
 ) {
     var draftGoal by rememberSaveable(goalMinutes) { mutableIntStateOf(readingGoalMinutes(goalMinutes.toFloat())) }
-    var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
     var goalExpanded by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val activity = remember(stats, today, draftGoal) { readingActivity(stats, draftGoal, today) }
+    val activity = remember(stats, today, draftGoal, history, goalMinutes) {
+        readingActivity(stats, draftGoal, today, history ?: GoalHistory(goalMinutes, today.toEpochDay()))
+    }
     val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalFrogHaptics.current
+    // The first real numbers are simply there. Only what changes later fills up.
+    var filling by remember { mutableStateOf(ready) }
+    LaunchedEffect(ready) { filling = ready }
+    val fill: AnimationSpec<Float> = if (filling) FrogMotion.fill(.001f) else snap()
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerLowest,
-        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(6.dp),
+        color = scheme.cardSurface,
+        tonalElevation = 0.dp,
     ) {
         Column(
-            Modifier.padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
+            Modifier.padding(start = 16.dp, top = if (compact) 10.dp else 16.dp, end = 16.dp, bottom = if (compact) 8.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp),
         ) {
-            ActivityHeading(activity)
-            TodayProgress(activity, draftGoal)
-            WeekReadingDays(activity.weekDays, compact)
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            ActivityHeading(activity, draftGoal, goalExpanded) { goalExpanded = !goalExpanded }
+            TodayProgress(activity, draftGoal, fill)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                WeekReadingDays(activity.weekDays, compact, today, fill)
+                WeekGoals(activity.weekDays, today, history, draftGoal)
+            }
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.stats_goal_label), Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-                    GoalToggle(minutes = draftGoal, expanded = goalExpanded, onToggle = { goalExpanded = !goalExpanded })
-                }
                 // The ruler is a rare edit, so it stays tucked away until asked for.
-                AnimatedVisibility(
-                    visible = goalExpanded,
-                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                ) {
+                AnimatedVisibility(goalExpanded, enter = FrogMotion.unfold(), exit = FrogMotion.fold()) {
                     GoalRuler(
                         minutes = draftGoal,
-                        enabled = !saving,
                         onChange = { value ->
                             if (value != draftGoal) {
                                 draftGoal = value
                                 saveError = false
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                                haptics.detent()
                             }
                         },
                         onFinished = {
-                            if (draftGoal != goalMinutes && !saving) {
+                            if (draftGoal != goalMinutes) {
                                 val requestedGoal = draftGoal
-                                saving = true
                                 scope.launch {
                                     try {
                                         onSaveGoal(requestedGoal)
+                                        haptics.confirm()
                                     } catch (_: IOException) {
-                                        draftGoal = readingGoalMinutes(goalMinutes.toFloat())
+                                        if (draftGoal == requestedGoal) draftGoal = readingGoalMinutes(goalMinutes.toFloat())
                                         saveError = true
-                                    } finally {
-                                        saving = false
+                                        haptics.reject()
                                     }
                                 }
                             }
                         },
                     )
                 }
+                Unfolding(Unit.takeIf { saveError }) {
+                    Text(stringResource(R.string.profile_goal_save_error), Modifier.padding(top = if (compact) 7.dp else 12.dp),
+                        color = scheme.error, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            if (saveError) Text(stringResource(R.string.profile_goal_save_error),
-                color = scheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityHeading(activity: ReadingActivity) {
+private fun ActivityHeading(activity: ReadingActivity, goal: Int, expanded: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    // Allow the percentage group to wrap at large font scales.
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         val streakDescription = stringResource(R.string.stats_streak, activity.streak)
-        Row(
-            Modifier.clearAndSetSemantics { contentDescription = streakDescription }.padding(end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Rounded.LocalFireDepartment, null, Modifier.size(22.dp), tint = scheme.primary)
-            Text(activity.streak.toString(), style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+        Row(Modifier.heightIn(min = 34.dp).clearAndSetSemantics { contentDescription = streakDescription },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(frogIcon(R.drawable.ic_fr_flame), null, Modifier.size(20.dp), tint = scheme.primary)
+            Text(activity.streak.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
             Text(stringResource(if (activity.streak == 1) R.string.profile_day_in_row else R.string.profile_days_in_row),
-                style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(stringResource(R.string.profile_today_percent, activity.percent),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = scheme.primary)
-            Text(stringResource(R.string.profile_of_today), style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int) {
-    val scheme = MaterialTheme.colorScheme
-    val fractionState = animateFloatAsState(activity.fraction, label = "todayReadingProgress")
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val trackColor = scheme.onSurface.copy(alpha = 0.08f)
-    val fillColor = scheme.primary
-    val description = pluralStringResource(R.plurals.profile_today_reading, (activity.minutes).toInt(), activity.minutes, goalMinutes)
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainer)
-            .clearAndSetSemantics {
-                contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo(activity.fraction, 0f..1f)
+        val actionLabel = stringResource(if (expanded) R.string.profile_goal_done else R.string.profile_goal_edit)
+        val state = stringResource(if (expanded) R.string.profile_goal_expanded else R.string.profile_goal_collapsed)
+        Row(
+            Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh)
+                .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onToggle)
+                .semantics { stateDescription = state }
+                .heightIn(min = 34.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(stringResource(R.string.profile_goal_short) + " ·", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+            Text("${goal}m", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+            Swapping(expanded) {
+                Icon(frogIcon(if (it) R.drawable.ic_fr_check else R.drawable.ic_fr_pencil), null, Modifier.size(13.5.dp), tint = scheme.primary)
             }
-            .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(activity.minutes.toString(), style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
-            Text(stringResource(R.string.profile_minutes_unit), style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.alignByBaseline())
         }
-        Box(
-            Modifier
-                .weight(1f)
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .drawBehind {
-                    drawRect(trackColor)
-                    val progressWidth = size.width * fractionState.value.coerceIn(0f, 1f)
-                    if (progressWidth > 0f) {
-                        drawRect(
-                            color = fillColor,
-                            topLeft = Offset(if (rtl) size.width - progressWidth else 0f, 0f),
-                            size = Size(progressWidth, size.height),
-                        )
-                    }
-                },
-        )
-        Text(
-            if (activity.minutesLeft == 0L) stringResource(R.string.profile_goal_reached)
-            else stringResource(R.string.profile_minutes_left, activity.minutesLeft),
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
-        )
     }
 }
 
 @Composable
-private fun WeekReadingDays(days: List<ReadingDay>, compact: Boolean) {
+private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int, fill: AnimationSpec<Float>) {
+    val scheme = MaterialTheme.colorScheme
+    val fraction = animateFloatAsState(activity.fraction, fill, label = "todayReadingProgress")
+    val ink = animateColorAsState(if (activity.minutesLeft == 0L) scheme.goalMet else scheme.primary, FrogMotion.fade(), label = "todayReadingInk")
+    val description = pluralStringResource(R.plurals.profile_today_reading, activity.minutes.toInt(), activity.minutes, goalMinutes)
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics {
+        contentDescription = description
+        progressBarRangeInfo = ProgressBarRangeInfo(activity.fraction, 0f..1f)
+    }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.stats_goal_minutes, activity.minutes), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.profile_today), Modifier.weight(1f).padding(start = 4.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+            // The count follows the finger on the ruler at once; only the words change softly.
+            Swapping(activity.minutesLeft, alignment = Alignment.CenterEnd, key = { it == 0L }) { left ->
+                Text(if (left == 0L) stringResource(R.string.profile_goal_reached) else stringResource(R.string.profile_minutes_left, left),
+                    fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(scheme.surfaceContainerHigh).drawBehind {
+            val width = size.width * fraction.value.coerceIn(0f, 1f)
+            val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+            drawRoundRect(ink.value, Offset(start, 0f), Size(width, size.height), CornerRadius(minOf(width, size.height) / 2f))
+        })
+    }
+}
+
+@Composable
+private fun WeekReadingDays(days: List<ReadingDay>, compact: Boolean, today: LocalDate, fill: AnimationSpec<Float>) {
     val locale = Locale.ENGLISH
     val dateFormatter = remember(locale) { mediumDateFormatter(locale) }
-    val cellHeight = if (compact) 28.dp else 32.dp
     val scheme = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    val partial = scheme.goalPartial
+    Row(Modifier.fillMaxWidth()) {
         days.forEach { day ->
             val formattedDate = remember(day.date, dateFormatter) { day.date.format(dateFormatter) }
-            val description = pluralStringResource(
-                R.plurals.profile_day_reading,
-                (day.seconds / 60).toInt(),
-                formattedDate,
-                day.seconds / 60,
-                (day.fraction * 100).toInt(),
-            )
-            Column(
-                Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(Modifier.fillMaxWidth().height(cellHeight).clip(RoundedCornerShape(10.dp))
-                    .background(scheme.surfaceContainer)) {
-                    Box(Modifier.fillMaxWidth().height(cellHeight * day.fraction).align(Alignment.BottomCenter)
-                        .background(scheme.primary.copy(alpha = if (day.fraction >= 1f) 1f else 0.28f)))
+            val description = pluralStringResource(R.plurals.profile_day_reading, (day.seconds / 60).toInt(),
+                formattedDate, day.seconds / 60, (day.fraction * 100).toInt())
+            Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                val met = day.fraction >= 1f
+                Box(Modifier.size(if (compact) 28.dp else 32.dp)) {
+                    val fraction = animateFloatAsState(day.fraction, fill, label = "dailyGoal")
+                    // The ring stays under the check, which covers it once it has landed.
+                    val ringShown = animateFloatAsState(if (met) 0f else 1f, FrogMotion.fadeAlpha, label = "dailyRing")
+                    Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                        val alpha = ringShown.value
+                        if (alpha == 0f) return@Canvas
+                        val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(scheme.surfaceContainerHigh, style = stroke, alpha = alpha)
+                        if (fraction.value > 0f) drawArc(partial, -90f, 360f * fraction.value.coerceAtMost(1f), false, style = stroke, alpha = alpha)
+                    }
+                    Popping(met, Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().background(scheme.goalMet, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(frogIcon(R.drawable.ic_fr_check), null, Modifier.size(16.dp), tint = scheme.onGoalMet)
+                        }
+                    }
                 }
                 Text(day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).uppercase(locale),
-                    style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                    fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp,
+                    fontWeight = if (day.date == today) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (day.date == today) scheme.onSurface else scheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun GoalToggle(minutes: Int, expanded: Boolean, onToggle: () -> Unit) {
+private fun WeekGoals(days: List<ReadingDay>, today: LocalDate, history: GoalHistory?, draft: Int) {
     val scheme = MaterialTheme.colorScheme
-    val rotationState = animateFloatAsState(if (expanded) 180f else 0f, label = "goalChevron")
-    val actionLabel = stringResource(if (expanded) R.string.profile_goal_done else R.string.profile_goal_edit)
-    val state = stringResource(if (expanded) R.string.profile_goal_expanded else R.string.profile_goal_collapsed)
-    Row(
-        Modifier.minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(scheme.surfaceContainer)
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onToggle)
-            .semantics { stateDescription = state }
-            .heightIn(min = 36.dp)
-            .padding(start = 14.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(stringResource(R.string.stats_goal_minutes, minutes),
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scheme.primary)
-        Icon(
-            Icons.Rounded.KeyboardArrowDown,
-            null,
-            Modifier.size(20.dp).graphicsLayer { rotationZ = rotationState.value },
-            tint = scheme.onSurfaceVariant,
-        )
-    }
+    val goals = days.map { if (it.date >= today) draft else history?.minutesOn(it.date) ?: draft }
+    fun starts(goals: List<Int>) = goals.indices.filter { it == 0 || goals[it] != goals[it - 1] }
+    Swapping(goals, Modifier.fillMaxWidth(), key = ::starts) { shown -> Row(Modifier.fillMaxWidth()) {
+        val starts = starts(shown)
+        starts.forEachIndexed { index, start ->
+            val end = starts.getOrNull(index + 1) ?: days.size
+            val current = days.subList(start, end).any { it.date == today }
+            Column(Modifier.weight((end - start).toFloat()).padding(horizontal = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                    val ink = if (current) scheme.primary.copy(alpha = .65f) else scheme.outlineVariant
+                    val line = 1.5.dp.toPx()
+                    val edge = line / 2f
+                    val corner = size.height - edge
+                    drawPath(
+                        Path().apply {
+                            moveTo(edge, 0f)
+                            quadraticTo(edge, corner, edge + corner, corner)
+                            lineTo(size.width - edge - corner, corner)
+                            quadraticTo(size.width - edge, corner, size.width - edge, 0f)
+                        },
+                        ink, style = Stroke(line),
+                    )
+                }
+                Text(stringResource(R.string.stats_goal_minutes, shown[start]), fontSize = 11.5.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 3.dp),
+                    fontWeight = FontWeight.SemiBold, color = if (current) scheme.onSurface else scheme.onSurfaceVariant)
+            }
+        }
+    } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GoalRuler(minutes: Int, enabled: Boolean, onChange: (Int) -> Unit, onFinished: () -> Unit) {
+private fun GoalRuler(minutes: Int, onChange: (Int) -> Unit, onFinished: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val label = stringResource(R.string.stats_goal_label)
     val valueLabel = stringResource(R.string.stats_goal_minutes, minutes)
@@ -320,7 +318,6 @@ private fun GoalRuler(minutes: Int, enabled: Boolean, onChange: (Int) -> Unit, o
             state = sliderState,
             onValueChange = { onChange(readingGoalMinutes(it)) },
             onValueChangeFinished = onFinished,
-            enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = valueLabel },
             thumb = {
                 Box(Modifier.size(width = 12.dp, height = 32.dp)

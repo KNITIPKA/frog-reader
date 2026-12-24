@@ -1,19 +1,20 @@
 package com.example.frogreader.ui.settings
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.components.MessageTone
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,19 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Cached
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.FontDownload
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +54,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.frogreader.R
 import com.example.frogreader.data.StorageBreakdown
 import com.example.frogreader.data.StorageOptimizationOpportunity
-import com.example.frogreader.data.StorageSnapshot
+import com.example.frogreader.ui.library.GlidingChips
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.LocalFrogColors
 import java.text.NumberFormat
 import kotlin.math.max
@@ -145,24 +139,20 @@ internal fun computeStorageSegmentFractions(
 internal fun StorageSettingsPage(
     viewModel: StorageViewModel,
     onBack: () -> Unit,
-    onShowMessage: (String) -> Unit,
-    onSnapshotMeasured: (StorageSnapshot) -> Unit = {},
+    onShowMessage: (String, MessageTone) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val currentOnShowMessage by rememberUpdatedState(onShowMessage)
-    val currentOnSnapshotMeasured by rememberUpdatedState(onSnapshotMeasured)
 
     LaunchedEffect(viewModel) {
         viewModel.refresh()
     }
 
-    LaunchedEffect(state.snapshot) {
-        state.snapshot?.let { currentOnSnapshotMeasured(it) }
-    }
-
+    val haptics = LocalFrogHaptics.current
     LaunchedEffect(viewModel, resources) {
         viewModel.events.collect { event ->
+            if (event is StorageEvent.OperationFailed) haptics.reject() else haptics.confirm()
             val message = when (event) {
                 is StorageEvent.CacheCleared -> if (event.freedBytes > 0L) {
                     resources.getString(R.string.storage_snackbar_cache_cleared, formatBytes(event.freedBytes))
@@ -181,7 +171,11 @@ internal fun StorageSettingsPage(
                     StorageFailureAction.OPTIMIZE -> resources.getString(R.string.storage_snackbar_optimize_failed)
                 }
             }
-            currentOnShowMessage(message)
+            currentOnShowMessage(message, when (event) {
+                is StorageEvent.OperationFailed -> MessageTone.PROBLEM
+                is StorageEvent.LibraryOptimized -> if (event.freedBytes > 0L) MessageTone.DONE else MessageTone.NOTE
+                is StorageEvent.CacheCleared -> if (event.freedBytes > 0L) MessageTone.DONE else MessageTone.NOTE
+            })
         }
     }
 
@@ -214,7 +208,9 @@ internal fun StorageSettingsContent(
             onRetry = onRetry,
         )
 
-        if (snapshot != null) {
+        // The last thing on the page: it only has to fade in, nothing below it moves.
+        AnimatedVisibility(snapshot != null, enter = fadeIn(FrogMotion.fadeAlpha), exit = ExitTransition.None) { Column {
+            if (snapshot == null) return@Column
             Spacer(Modifier.height(24.dp))
             SettingsSectionLabel(stringResource(R.string.storage_breakdown_section))
             StorageBreakdownCard(breakdown = snapshot.breakdown)
@@ -229,7 +225,9 @@ internal fun StorageSettingsContent(
             )
 
             SettingsHelper(stringResource(R.string.storage_footer_reassurance))
-        }
+            // Room for the message about the result, so it does not lie on the text.
+            Spacer(Modifier.height(56.dp))
+        } }
     }
 }
 
@@ -240,15 +238,13 @@ private fun StorageHeroCard(
     onRetry: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val snapshot = state.snapshot
 
     SettingsCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        Swap(
+            state, Modifier.fillMaxWidth().padding(20.dp), Alignment.TopStart,
+            contentKey = { if (it.snapshot != null) 0 else if (it.loadError != null) 1 else 2 },
+        ) { state -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val snapshot = state.snapshot
             when {
                 snapshot == null && state.loadError != null -> {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -263,13 +259,14 @@ private fun StorageHeroCard(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    FilledTonalButton(
+                    FrogButton(
                         onClick = onRetry,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
+                        tone = ButtonTone.QUIET,
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(frogIcon(R.drawable.ic_fr_refresh_cw), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.storage_retry))
                     }
@@ -305,11 +302,7 @@ private fun StorageHeroCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.onSurfaceVariant,
                         )
-                        AnimatedContent(
-                            targetState = formatBytes(breakdown.totalBytes),
-                            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                            label = "storageTotalSize",
-                        ) { formattedTotal ->
+                        Swap(formatBytes(breakdown.totalBytes), alignment = Alignment.TopStart) { formattedTotal ->
                             Text(
                                 text = formattedTotal,
                                 style = MaterialTheme.typography.headlineLarge.copy(
@@ -321,14 +314,16 @@ private fun StorageHeroCard(
                                 color = colors.onSurface,
                             )
                         }
-                        Text(
-                            text = heroSummaryText(breakdown),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = colors.onSurfaceVariant,
-                        )
+                        Swap(heroSummaryText(breakdown), Modifier.fillMaxWidth(), Alignment.TopStart) { summary ->
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
 
                     StorageSegmentedBar(breakdown = breakdown)
@@ -345,7 +340,7 @@ private fun StorageHeroCard(
                     )
                 }
             }
-        }
+        } }
     }
 }
 
@@ -376,54 +371,19 @@ private fun heroSummaryText(breakdown: StorageBreakdown): String {
     }
 }
 
+/** The order the page opened with: when a part shrinks, it does so in its place instead of running to the end. */
+@Composable
+private fun rememberCategoryOrder(breakdown: StorageBreakdown): List<StorageCategory> =
+    remember { orderedStorageCategoryUsage(breakdown).map { it.category } }
+
 @Composable
 private fun StorageSegmentedBar(breakdown: StorageBreakdown) {
-    val colors = MaterialTheme.colorScheme
-    val targets = computeStorageSegmentFractions(breakdown)
-    val animSpec = tween<Float>(durationMillis = 380, easing = FastOutSlowInEasing)
-
-    val booksFraction by animateFloatAsState(
-        targetValue = targets.first { it.category == StorageCategory.BOOKS }.fraction,
-        animationSpec = animSpec,
-        label = "booksSegment",
-    )
-    val coversFraction by animateFloatAsState(
-        targetValue = targets.first { it.category == StorageCategory.COVERS }.fraction,
-        animationSpec = animSpec,
-        label = "coversSegment",
-    )
-    val fontsFraction by animateFloatAsState(
-        targetValue = targets.first { it.category == StorageCategory.FONTS }.fraction,
-        animationSpec = animSpec,
-        label = "fontsSegment",
-    )
-    val cacheFraction by animateFloatAsState(
-        targetValue = targets.first { it.category == StorageCategory.CACHE }.fraction,
-        animationSpec = animSpec,
-        label = "cacheSegment",
-    )
-    val dataFraction by animateFloatAsState(
-        targetValue = targets.first { it.category == StorageCategory.DATA }.fraction,
-        animationSpec = animSpec,
-        label = "dataSegment",
-    )
-
-    val animatedFractions = mapOf(
-        StorageCategory.BOOKS to booksFraction,
-        StorageCategory.COVERS to coversFraction,
-        StorageCategory.FONTS to fontsFraction,
-        StorageCategory.CACHE to cacheFraction,
-        StorageCategory.DATA to dataFraction,
-    )
-    val animatedSegments = targets.map { it.category to animatedFractions.getValue(it.category) }
-    val segmentColors = mapOf(
-        StorageCategory.BOOKS to categoryColor(StorageCategory.BOOKS),
-        StorageCategory.COVERS to categoryColor(StorageCategory.COVERS),
-        StorageCategory.FONTS to categoryColor(StorageCategory.FONTS),
-        StorageCategory.CACHE to categoryColor(StorageCategory.CACHE),
-        StorageCategory.DATA to categoryColor(StorageCategory.DATA),
-    )
-    val emptyTrackColor = colors.surfaceContainerHigh
+    val targets = remember(breakdown) { computeStorageSegmentFractions(breakdown).associate { it.category to it.fraction } }
+    val segments = rememberCategoryOrder(breakdown).map { category ->
+        categoryColor(category) to
+            animateFloatAsState(targets.getValue(category), FrogMotion.fill(.001f), label = "storageSegment")
+    }
+    val emptyTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val accessibilitySummary = storageBarAccessibilityDescription(breakdown)
 
     Canvas(
@@ -433,40 +393,24 @@ private fun StorageSegmentedBar(breakdown: StorageBreakdown) {
             .semantics { contentDescription = accessibilitySummary },
     ) {
         val corner = CornerRadius(size.height / 2f, size.height / 2f)
-        val visible = animatedSegments.filter { it.second > 0.002f }
+        val visible = segments.filter { (_, fraction) -> fraction.value > 0.001f }
         if (visible.isEmpty()) {
-            drawRoundRect(
-                color = emptyTrackColor,
-                topLeft = Offset.Zero,
-                size = size,
-                cornerRadius = corner,
-            )
+            drawRoundRect(color = emptyTrackColor, cornerRadius = corner)
             return@Canvas
         }
+        // A part on its way out takes its smallest width and its gap along with it.
+        val presence = visible.map { (_, fraction) -> (fraction.value / MIN_VISIBLE_SEGMENT_FRACTION).coerceAtMost(1f) }
+        val gap = 2.dp.toPx()
+        val available = (size.width - gap * (presence.sum() - 1f).coerceAtLeast(0f)).coerceAtLeast(0f)
+        val least = 4.dp.toPx().coerceAtMost(available / visible.size)
+        val widths = visible.mapIndexed { index, (_, fraction) -> max(fraction.value * available, least * presence[index]) }
+        val scale = available / widths.sum().coerceAtLeast(1f)
 
-        val gapPx = 2.dp.toPx()
-        val totalGap = gapPx * (visible.size - 1)
-        val availableWidth = (size.width - totalGap).coerceAtLeast(0f)
-        val totalWeight = visible.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(0.0001f)
-        val minWidthPx = 4.dp.toPx().coerceAtMost(availableWidth / visible.size)
-
-        val rawWidths = visible.map { (_, weight) -> (weight / totalWeight) * availableWidth }
-        val adjustedWidths = rawWidths.map { max(it, minWidthPx) }
-        val widthSum = adjustedWidths.sum().coerceAtLeast(1f)
-        val scale = availableWidth / widthSum
-
-        var currentX = 0f
-        visible.forEachIndexed { index, (category, _) ->
-            val segmentWidth = adjustedWidths[index] * scale
-            if (segmentWidth > 0f) {
-                drawRoundRect(
-                    color = segmentColors.getValue(category),
-                    topLeft = Offset(currentX, 0f),
-                    size = Size(segmentWidth, size.height),
-                    cornerRadius = corner,
-                )
-            }
-            currentX += segmentWidth + gapPx
+        var x = 0f
+        visible.forEachIndexed { index, (color, _) ->
+            val width = widths[index] * scale
+            drawRoundRect(color, Offset(x, 0f), Size(width, size.height), corner)
+            x += width + gap * presence[index]
         }
     }
 }
@@ -489,17 +433,14 @@ private fun storageBarAccessibilityDescription(breakdown: StorageBreakdown): Str
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StorageLegend(breakdown: StorageBreakdown) {
-    val items = orderedStorageCategoryUsage(breakdown)
-        .filter { it.bytes > 0L }
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items.forEach { (category, bytes) ->
+    val names = rememberCategoryOrder(breakdown).filter { breakdown.bytesFor(it) > 0L }.map { it.name }
+    Box(Modifier.fillMaxWidth()) {
+        GlidingChips(names, gap = 14.dp, lineGap = 8.dp) { name ->
+            val category = StorageCategory.valueOf(name)
+            // Its last size, not a zero, while it leaves.
+            val bytes = rememberLast(breakdown.bytesFor(category).takeIf { it > 0L }) ?: 0L
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -515,13 +456,15 @@ private fun StorageLegend(breakdown: StorageBreakdown) {
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    text = formatBytes(bytes),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Swap(formatBytes(bytes)) { size ->
+                    Text(
+                        text = size,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -534,9 +477,15 @@ private fun ClearCacheActionButton(
     isBusy: Boolean,
     onClearCache: () -> Unit,
 ) {
-    when {
-        activeOperation is StorageOperation.ClearingCache -> {
-            Button(
+    val step = when {
+        activeOperation is StorageOperation.ClearingCache -> ClearStep.CLEARING
+        cacheBytes > 0L -> ClearStep.OFFER
+        else -> ClearStep.CLEAN
+    }
+    val offered = rememberLast(cacheBytes.takeIf { it > 0L }) ?: 0L
+    Swap(step, Modifier.fillMaxWidth()) { shown -> when (shown) {
+        ClearStep.CLEARING -> {
+            FrogButton(
                 onClick = {},
                 enabled = false,
                 modifier = Modifier
@@ -552,8 +501,8 @@ private fun ClearCacheActionButton(
             }
         }
 
-        cacheBytes > 0L -> {
-            Button(
+        ClearStep.OFFER -> {
+            FrogButton(
                 onClick = onClearCache,
                 enabled = !isBusy,
                 modifier = Modifier
@@ -561,13 +510,13 @@ private fun ClearCacheActionButton(
                     .heightIn(min = 52.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CleaningServices,
+                    imageVector = frogIcon(R.drawable.ic_fr_brush_cleaning),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.storage_clear_cache_action, formatBytes(cacheBytes)),
+                    text = stringResource(R.string.storage_clear_cache_action, formatBytes(offered)),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFeatureSettings = "tnum",
                     ),
@@ -575,16 +524,17 @@ private fun ClearCacheActionButton(
             }
         }
 
-        else -> {
-            FilledTonalButton(
+        ClearStep.CLEAN -> {
+            FrogButton(
                 onClick = {},
                 enabled = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp),
+                tone = ButtonTone.QUIET,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = frogIcon(R.drawable.ic_fr_circle_check),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
@@ -592,32 +542,34 @@ private fun ClearCacheActionButton(
                 Text(stringResource(R.string.storage_clear_cache_clean))
             }
         }
-    }
+    } }
 }
+
+private enum class ClearStep { OFFER, CLEARING, CLEAN }
 
 @Composable
 private fun StorageBreakdownCard(breakdown: StorageBreakdown) {
-    val items = orderedStorageCategoryUsage(breakdown)
     SettingsCard {
-        items.forEachIndexed { index, (category, bytes) ->
+        rememberCategoryOrder(breakdown).forEachIndexed { index, category ->
             if (index > 0) SettingsDivider()
             StorageBreakdownRow(
                 icon = categoryIcon(category),
                 dotColor = categoryColor(category),
                 title = categoryTitle(category),
                 subtitle = categorySubtitle(category, breakdown),
-                bytes = bytes,
+                bytes = breakdown.bytesFor(category),
             )
         }
     }
 }
 
+@Composable
 private fun categoryIcon(category: StorageCategory): ImageVector = when (category) {
-    StorageCategory.BOOKS -> Icons.AutoMirrored.Rounded.MenuBook
-    StorageCategory.COVERS -> Icons.Rounded.Image
-    StorageCategory.FONTS -> Icons.Rounded.FontDownload
-    StorageCategory.CACHE -> Icons.Rounded.Cached
-    StorageCategory.DATA -> Icons.Rounded.Storage
+    StorageCategory.BOOKS -> frogIcon(R.drawable.ic_fr_book_open)
+    StorageCategory.COVERS -> frogIcon(R.drawable.ic_fr_image)
+    StorageCategory.FONTS -> frogIcon(R.drawable.ic_fr_type)
+    StorageCategory.CACHE -> frogIcon(R.drawable.ic_fr_refresh_cw)
+    StorageCategory.DATA -> frogIcon(R.drawable.ic_fr_hard_drive)
 }
 
 @Composable
@@ -683,8 +635,8 @@ private fun StorageBreakdownRow(
     ) {
         SettingsIconCircle(
             icon = icon,
-            containerColor = colors.secondaryContainer,
-            tint = colors.onSecondaryContainer,
+            containerColor = colors.highlightSurface,
+            tint = colors.onHighlightSurface,
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -719,16 +671,18 @@ private fun StorageBreakdownRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = formatBytes(bytes),
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum",
-            ),
-            color = colors.onSurface,
-            maxLines = 1,
-            softWrap = false,
-        )
+        Swap(formatBytes(bytes), alignment = Alignment.CenterEnd) { size ->
+            Text(
+                text = size,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -740,16 +694,17 @@ private fun StorageOptimizeCard(
     onOptimize: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val optimizing = activeOperation as? StorageOperation.Optimizing
+    val card = OptimizeCard(activeOperation as? StorageOperation.Optimizing, opportunity)
 
     SettingsCard {
-        when {
+        Swap(card, Modifier.fillMaxWidth(), Alignment.TopStart, contentKey = OptimizeCard::key) { (optimizing, opportunity) -> when {
             optimizing != null -> {
                 val progress = if (optimizing.total > 0) {
                     (optimizing.done.toFloat() / optimizing.total.toFloat()).coerceIn(0f, 1f)
                 } else {
                     0f
                 }
+                val percentFormat = remember { NumberFormat.getPercentInstance() }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -781,7 +736,7 @@ private fun StorageOptimizeCard(
                         if (optimizing.total > 0) {
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = NumberFormat.getPercentInstance().format(progress.toDouble()),
+                                text = percentFormat.format(progress.toDouble()),
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFeatureSettings = "tnum",
                                 ),
@@ -790,9 +745,10 @@ private fun StorageOptimizeCard(
                         }
                     }
 
-                    if (optimizing.total > 0) {
+                    val shown = animateFloatAsState(progress, FrogMotion.fill(.001f), label = "optimizeProgress")
+                    Swap(optimizing.total > 0) { known -> if (known) {
                         LinearProgressIndicator(
-                            progress = { progress },
+                            progress = { shown.value },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
@@ -807,7 +763,7 @@ private fun StorageOptimizeCard(
                                 .clip(CircleShape),
                             trackColor = colors.surfaceContainerHigh,
                         )
-                    }
+                    } }
 
                     Text(
                         text = stringResource(R.string.storage_optimizing_reassurance),
@@ -826,9 +782,9 @@ private fun StorageOptimizeCard(
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
                         SettingsIconCircle(
-                            icon = Icons.Rounded.Compress,
-                            containerColor = colors.secondaryContainer,
-                            tint = colors.onSecondaryContainer,
+                            icon = frogIcon(R.drawable.ic_fr_shrink),
+                            containerColor = colors.highlightSurface,
+                            tint = colors.onHighlightSurface,
                         )
                         Spacer(Modifier.width(16.dp))
                         Column(
@@ -856,12 +812,13 @@ private fun StorageOptimizeCard(
                         }
                     }
 
-                    FilledTonalButton(
+                    FrogButton(
                         onClick = onOptimize,
                         enabled = !isBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
+                        tone = ButtonTone.QUIET,
                     ) {
                         Text(stringResource(R.string.storage_optimize_action))
                     }
@@ -877,8 +834,8 @@ private fun StorageOptimizeCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsIconCircle(
-                        icon = Icons.Rounded.CheckCircle,
-                        containerColor = colors.secondaryContainer,
+                        icon = frogIcon(R.drawable.ic_fr_circle_check),
+                        containerColor = colors.highlightSurface,
                         tint = colors.primary,
                     )
                     Spacer(Modifier.width(16.dp))
@@ -903,8 +860,12 @@ private fun StorageOptimizeCard(
                     }
                 }
             }
-        }
+        } }
     }
+}
+
+private data class OptimizeCard(val running: StorageOperation.Optimizing?, val opportunity: StorageOptimizationOpportunity) {
+    val key get() = if (running != null) 0 else if (opportunity.hasWork) 1 else 2
 }
 
 @Composable

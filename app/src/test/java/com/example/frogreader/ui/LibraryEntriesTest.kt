@@ -7,8 +7,11 @@ import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.model.sortTs
 import com.example.frogreader.ui.library.LibraryEntry
 import com.example.frogreader.ui.library.buildEntries
+import com.example.frogreader.ui.library.heroDismissKey
+import com.example.frogreader.ui.library.promoteDismissedHeroFirst
 import com.example.frogreader.ui.library.sortShelfBooks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -138,5 +141,40 @@ class LibraryEntriesTest {
         assertEquals(9, seen.size)
         assertEquals(9, seen.toSet().size)
         assertTrue(seen.containsAll(books.map { it.id }))
+    }
+
+    @Test
+    fun testPromoteDismissedHeroMovesBookToFirstSlot() {
+        val newestAdded = book("new", 500)
+        val lastRead = book("dune", 100).copy(lastOpenedAtMillis = 300)
+        val older = book("old", 200)
+        val entries = buildEntries(sorted(listOf(newestAdded, lastRead, older)), emptyList())
+
+        // Naturally "new" (addedAt=500) sits ahead of "dune" (lastOpenedAt=300).
+        assertEquals(listOf("b:new", "b:dune", "b:old"), entries.map { it.id })
+
+        val promoted = promoteDismissedHeroFirst(entries, dismissedHeroBookId = "dune")
+        assertEquals(listOf("b:dune", "b:new", "b:old"), promoted.map { it.id })
+    }
+
+    @Test
+    fun testPromoteDismissedHeroDoesNotDuplicateShelvedBook() {
+        val shelved = book("dune", 100).copy(lastOpenedAtMillis = 300)
+        val loose = book("other", 200)
+        val shelf = Shelf(id = "s1", bookIds = listOf("dune"), createdAtMillis = 50, sortKey = 300)
+        val entries = buildEntries(sorted(listOf(shelved, loose)), listOf(shelf))
+
+        val promoted = promoteDismissedHeroFirst(entries, dismissedHeroBookId = "dune")
+        assertEquals(listOf("s:s1", "b:other"), promoted.map { it.id })
+    }
+
+    @Test
+    fun testHeroDismissKeyChangesWhenBookIsReopened() {
+        val initial = book("dune", 100).copy(lastOpenedAtMillis = 300)
+        val reopened = initial.copy(lastOpenedAtMillis = 900)
+        val other = book("piranesi", 100).copy(lastOpenedAtMillis = 300)
+
+        assertNotEquals(heroDismissKey(initial), heroDismissKey(reopened))
+        assertNotEquals(heroDismissKey(initial), heroDismissKey(other))
     }
 }

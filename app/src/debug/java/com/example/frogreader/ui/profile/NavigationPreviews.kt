@@ -5,7 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.frogreader.FrogMainScaffold
+import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.ui.nav.NavTab
 import com.example.frogreader.ui.theme.FrogReaderTheme
@@ -50,9 +50,9 @@ private fun RtlNavigationPreview() {
 private fun NavigationPreview(theme: AppTheme, selected: NavTab, progress: Float = if (selected == NavTab.PROFILE) 1f else 0f, dynamic: Boolean = false) {
     FrogReaderTheme(theme, dynamicColor = dynamic) {
         FrogMainScaffold(
-            navigationVisible = true, selectedTab = selected, onTabSelected = {},
+            topLevel = true, selectedTab = selected, onTabSelected = {},
             tabProgress = { progress },
-            importVisible = true, importing = false, importExpanded = false,
+            importing = false, importExpanded = false,
             onImportExpandedChange = {}, onAddBook = {}, onScanFolder = {}, onNewShelf = {},
         ) {}
     }

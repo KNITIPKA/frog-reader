@@ -12,6 +12,9 @@
     <string name="external_text_define_empty">No compatible dictionary apps found. Install an app that supports dictionary lookup, then return here.</string>
     <string name="external_text_search_empty">No compatible search apps found. Install an app that supports receiving search queries, then return here.</string>
     <string name="external_text_ask_every_time">Ask every time</string>
+    <string name="external_text_ask_every_time_subtitle">Choose from this list each time</string>
+    <string name="external_text_installed_apps_section">Installed apps</string>
+    <string name="external_text_other_apps">Other apps (%1$d)</string>
     <string name="external_text_not_selected">Choose an app the first time</string>
     <string name="external_text_loading">Loading installed apps…</string>
     <string name="external_text_unavailable">Selected app unavailable — choose another</string>

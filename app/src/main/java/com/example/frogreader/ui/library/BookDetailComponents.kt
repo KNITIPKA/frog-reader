@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.ui.theme.cardSurface
 
 /** The same text, spacing and typography in both modes; editing adds only an underline. */
 @Composable
@@ -97,7 +98,7 @@ internal fun BookDetailSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.cardSurface, contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,

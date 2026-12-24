@@ -2,6 +2,7 @@ package com.example.frogreader.ui.profile
 
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.streakDays
+import com.example.frogreader.data.model.GoalHistory
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -18,12 +19,18 @@ internal data class ReadingActivity(
     val weekDays: List<ReadingDay>,
 )
 
-internal fun readingActivity(stats: ReadingStats, goalMinutes: Int, today: LocalDate): ReadingActivity {
+internal fun readingActivity(
+    stats: ReadingStats,
+    goalMinutes: Int,
+    today: LocalDate,
+    history: GoalHistory = GoalHistory(goalMinutes, today.toEpochDay()),
+): ReadingActivity {
+    val goals = if (history.minutesOn(today) == goalMinutes) history else history.withGoal(today, goalMinutes)
     val goal = goalMinutes.coerceAtLeast(1) * 60L
     val seconds = stats.secondsOn(today).coerceAtLeast(0)
     val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
     return ReadingActivity(
-        streak = stats.streakDays(goalMinutes, today),
+        streak = stats.streakDays(goals, today),
         minutes = seconds / 60,
         minutesLeft = ((goal - seconds).coerceAtLeast(0) + 59) / 60,
         fraction = (seconds.toFloat() / goal).coerceIn(0f, 1f),
@@ -32,7 +39,7 @@ internal fun readingActivity(stats: ReadingStats, goalMinutes: Int, today: Local
         weekDays = (0..6).map { offset ->
             val date = monday.plusDays(offset.toLong())
             val daySeconds = if (date > today) 0L else stats.secondsOn(date).coerceAtLeast(0)
-            ReadingDay(date, daySeconds, (daySeconds.toFloat() / goal).coerceIn(0f, 1f))
+            ReadingDay(date, daySeconds, (daySeconds.toFloat() / (goals.minutesOn(date) * 60L)).coerceIn(0f, 1f))
         },
     )
 }

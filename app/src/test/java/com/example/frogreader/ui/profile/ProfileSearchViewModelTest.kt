@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.profile
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.content.Context
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.StoreFixture
@@ -36,7 +37,7 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileSearchViewModelTest {
 
-    private val workDir = File("build/tmp/profile_search_vm_test")
+    private val workDir = testWorkspace("profile_search_vm_test")
     private val filesRoot = File(workDir, "live")
     private val testDispatcher = StandardTestDispatcher()
 

@@ -1,10 +1,9 @@
 package com.example.frogreader.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,13 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,9 +41,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +55,10 @@ import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.ReaderChromeStyle
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.readerColors
 
@@ -81,14 +75,13 @@ internal fun ReaderChromeStyleSettingsRow(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SettingsControlHeader(
-            icon = Icons.Rounded.ViewAgenda,
+            icon = frogIcon(R.drawable.ic_fr_rows_2),
             title = stringResource(R.string.settings_reader_chrome_title),
             subtitle = stringResource(R.string.settings_reader_chrome_subtitle),
         )
         ReaderChromeStylePicker(
             selected = settings.readerChromeStyle,
             colors = colors,
-            hapticsEnabled = settings.haptics,
             onSelected = onSelected,
         )
     }
@@ -99,7 +92,6 @@ internal fun ReaderChromeStyleSettingsRow(
 internal fun ReaderChromeStylePicker(
     selected: ReaderChromeStyle,
     colors: ReaderColors,
-    hapticsEnabled: Boolean,
     onSelected: (ReaderChromeStyle) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -113,7 +105,7 @@ internal fun ReaderChromeStylePicker(
             ) {
                 ReaderChromeStyle.entries.forEach { style ->
                     ReaderChromeStyleOption(
-                        style, selected == style, colors, hapticsEnabled, horizontal = true,
+                        style, selected == style, colors, horizontal = true,
                         onSelected = onSelected, modifier = Modifier.fillMaxWidth(), enabled = enabled,
                     )
                 }
@@ -125,7 +117,7 @@ internal fun ReaderChromeStylePicker(
             ) {
                 ReaderChromeStyle.entries.forEach { style ->
                     ReaderChromeStyleOption(
-                        style, selected == style, colors, hapticsEnabled, horizontal = false,
+                        style, selected == style, colors, horizontal = false,
                         onSelected = onSelected, modifier = Modifier.weight(1f), enabled = enabled,
                     )
                 }
@@ -139,7 +131,6 @@ private fun ReaderChromeStyleOption(
     style: ReaderChromeStyle,
     selected: Boolean,
     colors: ReaderColors,
-    hapticsEnabled: Boolean,
     horizontal: Boolean,
     onSelected: (ReaderChromeStyle) -> Unit,
     modifier: Modifier,
@@ -152,21 +143,23 @@ private fun ReaderChromeStyleOption(
     )
     val selection = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = FrogMotion.quick(.002f),
         label = "readerChromeStyleSelection",
     )
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalFrogHaptics.current
+    val source = remember { MutableInteractionSource() }
     val optionModifier = modifier
+        .pressScale(source)
         .semantics(mergeDescendants = true) { contentDescription = "$label. $description" }
         .selectable(
             selected = selected,
             enabled = enabled,
-            interactionSource = remember { MutableInteractionSource() },
+            interactionSource = source,
             indication = null,
             role = Role.RadioButton,
             onClick = {
                 if (!selected) {
-                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    haptics.tick()
                     onSelected(style)
                 }
             },
@@ -290,11 +283,11 @@ private fun MiniReaderChrome(
         ) {
             // Icon draws at its final pixel size. Painting a small vector inside
             // a scaled Canvas rasterizes it too early and blurs it on high-DPI screens.
-            MiniReaderIcon(Icons.AutoMirrored.Rounded.ArrowBack, colors.onChrome, unitDp, iconX, topY + 8f)
-            MiniReaderIcon(Icons.Rounded.Search, colors.onChrome, unitDp, endIconX, topY + 8f)
-            MiniReaderIcon(Icons.AutoMirrored.Rounded.FormatListBulleted, colors.onChrome, unitDp, iconX, bottomY + 7f)
+            MiniReaderIcon(frogIcon(R.drawable.ic_fr_arrow_left), colors.onChrome, unitDp, iconX, topY + 8f)
+            MiniReaderIcon(frogIcon(R.drawable.ic_fr_search), colors.onChrome, unitDp, endIconX, topY + 8f)
+            MiniReaderIcon(frogIcon(R.drawable.ic_fr_list), colors.onChrome, unitDp, iconX, bottomY + 7f)
             MiniReaderIcon(
-                if (floating) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                if (floating) frogIcon(R.drawable.ic_fr_settings) else frogIcon(R.drawable.ic_fr_settings),
                 colors.onChrome, unitDp, endIconX, bottomY + 7f,
             )
         }

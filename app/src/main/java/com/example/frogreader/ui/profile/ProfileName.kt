@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -35,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
-import com.example.frogreader.ui.theme.LocalFrogColors
+import kotlinx.coroutines.flow.first
 
 internal const val ProfileNameLimit = 64
 
@@ -86,9 +88,9 @@ internal fun ProfileName(
     val keyboardVisible = WindowInsets.isImeVisible
     val keyboard = LocalSoftwareKeyboardController.current
     val preview = LocalInspectionMode.current
+    val window = LocalWindowInfo.current
     val density = LocalDensity.current
-    val frog = LocalFrogColors.current
-    val foreground = frog.onProfile
+    val foreground = MaterialTheme.colorScheme.onSurface
     val editLabel = stringResource(R.string.profile_edit_name)
     val nameLabel = stringResource(R.string.profile_name_label)
     val defaultName = stringResource(R.string.profile_default_name)
@@ -147,6 +149,9 @@ internal fun ProfileName(
     LaunchedEffect(editing, isActive) {
         if (editing && isActive && !preview) {
             focus.requestFocus()
+            // Asked for from the options panel, whose window still holds the input for a moment:
+            // the system ignores a keyboard call from a window without focus.
+            snapshotFlow { window.isWindowFocused }.first { it }
             keyboard?.show()
         }
     }
@@ -167,7 +172,7 @@ internal fun ProfileName(
                 constraints = textConstraints,
                 maxLines = 3,
             )
-            val largest = if (displayed.length > 28) 20f else 26f
+            val largest = if (displayed.length > 28) 20f else 23f
             val largestResult = measureAt(largest)
             if (!largestResult.hasVisualOverflow) {
                 largestResult

@@ -5,11 +5,17 @@
     <string name="library_empty_title">No books yet</string>
     <string name="library_empty_subtitle">Add your first EPUB, FB2, MOBI, PDF, TXT or Markdown book and it will appear here.</string>
     <!-- The two choices that rise above the plus button -->
-    <string name="fab_menu_open">Add books</string>
+    <string name="fab_menu_open">Quick add</string>
+    <string name="fab_menu_close">Close quick add menu</string>
     <string name="fab_menu_expanded">Expanded</string>
     <string name="fab_menu_collapsed">Collapsed</string>
-    <string name="fab_add_book">Add a book</string>
-    <string name="fab_scan_folder">Scan a folder</string>
+    <string name="fab_add_book">Import book</string>
+    <string name="fab_import_book_sub">EPUB, PDF, FB2, Markdown &amp; more</string>
+    <string name="fab_scan_folder_short">Scan device folder</string>
+    <string name="fab_scan_folder_sub">Find books and Markdown vaults</string>
+    <string name="fab_new_folder_sub">Group books in your library</string>
+    <string name="fab_add_queue">Add to queue</string>
+    <string name="fab_log_book">Log a book</string>
     <string name="library_imported">“%1$s” added to your library</string>
     <string name="library_import_failed">Couldn\'t add this book. It may be damaged or not an EPUB, FB2, MOBI, PDF, TXT or Markdown file.</string>
     <string name="library_import_failed_drm">This book is copy-protected (DRM) and can\'t be opened.</string>
@@ -20,26 +26,36 @@
     <string name="preview_add">Add to library</string>
 
     <!-- A book that is already in the library, compared side by side -->
-    <string name="dup_title_same_file">Already in your library</string>
-    <string name="dup_title_same_book">You may have this already</string>
-    <string name="dup_title_no_file">Waiting for a file</string>
-    <string name="dup_message_same_file">Exactly the file you already have, so replacing changes nothing.</string>
-    <string name="dup_message_same_book">A different file of what looks like the same book. Replacing keeps your quotes and rating; bookmarks are found again by their text, and your place may shift by a page.</string>
-    <string name="dup_column_existing">In your library</string>
-    <string name="dup_column_incoming">Adding</string>
-    <string name="dup_progress">%1$d%% read</string>
-    <string name="dup_not_started">Not started</string>
-    <string name="dup_action_replace">Replace</string>
-    <string name="dup_action_attach">Use this file</string>
-    <string name="dup_action_clone">Add a copy</string>
+    <string name="file_same_title">It’s the same file</string>
+    <string name="file_same">Everything comes back exactly as you left it.</string>
+    <string name="file_same_here_title">Already in your library</string>
+    <string name="file_same_here">It’s exactly the file you have, so replacing it changes nothing.</string>
+    <string name="file_other_title">A different file or edition</string>
+    <string name="file_other">The text may differ, so exact places aren’t guaranteed. This is what was found:</string>
+    <string name="file_other_book_title">This may be another book</string>
+    <string name="file_other_book">You picked “%1$s”, but this history is from “%2$s”. Use it only if it’s the same book under another title.</string>
+    <string name="file_picked">The file you picked</string>
+    <string name="file_place">Reading place</string>
+    <string name="file_place_exact">%1$d%%</string>
+    <string name="file_place_about">about %1$d%%</string>
+    <string name="file_quotes">Quotes</string>
+    <string name="file_bookmarks">Bookmarks</string>
+    <string name="file_time">Reading time</string>
+    <string name="file_found">%1$d of %2$d found</string>
+    <string name="file_unchecked">Couldn’t check</string>
+    <string name="file_lost_note">The ones not found stay saved with their text, but won’t open in the book.</string>
+    <string name="file_return_other">Use this file</string>
+    <string name="file_replace">Replace the file</string>
+    <string name="file_add_new">Add as a new book</string>
+    <string name="file_add_copy">Add a separate copy</string>
+    <string name="file_add_hint">Starts from the beginning, without your history</string>
     <string name="dup_action_cancel">Cancel</string>
     <string name="dup_apply_to_rest">Do the same for the remaining %1$d</string>
     <string name="library_delete_title">Remove book?</string>
-    <string name="library_delete_message">“%1$s” and its reading progress will be removed.</string>
+    <string name="library_delete_message">Remove “%1$s” from your library? Its history, quotes and bookmarks are kept, and you can bring it back in Settings → Removed books.</string>
     <string name="library_delete_confirm">Remove</string>
     <string name="library_delete_cancel">Cancel</string>
     <string name="library_book_cover">Cover of “%1$s”</string>
-    <string name="library_continue_reading">Continue Reading</string>
     <string name="library_start_reading">Start Reading</string>
     <string name="library_read_again">Read again</string>
     <string name="view_mode_grid">Grid view</string>
@@ -48,25 +64,19 @@
     <string name="library_search_hint">Search your library</string>
     <string name="library_search_clear">Clear search</string>
     <string name="library_search_empty">Nothing matched your search.</string>
-    <string name="library_all_books">All books</string>
-    <string name="library_read_label">read</string>
     <plurals name="library_pages_left_in_chapter">
         <item quantity="one">%1$d page left in chapter</item>
         <item quantity="other">%1$d pages left in chapter</item>
     </plurals>
+    <plurals name="library_pages_left">
+        <item quantity="one">%1$d page left</item>
+        <item quantity="other">%1$d pages left</item>
+    </plurals>
     <string name="library_percent_left">%1$d%% left</string>
-    <string name="library_status_reading">reading</string>
-    <string name="library_status_not_started">not started</string>
-    <string name="library_menu_info">Info</string>
 
-    <!-- Long-press menu, shared by books and shelves -->
+    <!-- Long-press menu, shared by books and folders -->
     <string name="library_menu_select">Select</string>
-    <string name="library_menu_add_to_shelf">Add to shelf</string>
-    <string name="library_menu_add_to_reading_queue">Add to the Reading Queue</string>
-    <string name="library_menu_remove_from_reading_queue">Remove from the Reading Queue</string>
-    <string name="library_reading_queue_added">“%1$s” added to your Reading Queue</string>
-    <string name="library_reading_queue_already_added">“%1$s” is already in your Reading Queue</string>
-    <string name="library_menu_remove">Remove from library</string>
+    <string name="library_menu_add_to_shelf">Add to folder</string>
     <string name="library_menu_more">More actions</string>
 
     <!-- Selecting several at once -->
@@ -78,52 +88,92 @@
         <item quantity="other">%1$d books and their reading progress will be removed.</item>
     </plurals>
     <plurals name="library_selection_delete_shelves">
-        <item quantity="one">%1$d shelf is dissolved; the books in it stay.</item>
-        <item quantity="other">%1$d shelves are dissolved; the books in them stay.</item>
+        <item quantity="one">%1$d folder will be removed. Its books stay in your library.</item>
+        <item quantity="other">%1$d folders will be removed. Their books stay in your library.</item>
     </plurals>
 
-    <!-- Shelves -->
-    <string name="shelf_unnamed">New shelf</string>
-    <string name="shelf_name_hint">Shelf name</string>
+    <!-- Folders -->
+    <string name="shelf_unnamed">New folder</string>
+    <string name="shelf_name_hint">Folder name</string>
     <plurals name="shelf_books_count">
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
     </plurals>
-    <string name="shelf_in_progress">%1$d in progress</string>
-    <string name="shelf_search_hint">Search this shelf</string>
-    <string name="shelf_search_open">Search this shelf</string>
+    <string name="shelf_search_hint">Search this folder</string>
     <string name="shelf_search_close">Close search</string>
     <string name="shelf_empty">Nothing here yet</string>
     <string name="shelf_empty_hint">Tap to pick some books</string>
     <string name="shelf_add_books">Add books</string>
+    <string name="shelf_select_books">Select books</string>
+    <string name="shelf_expand">Expand folder</string>
+    <string name="shelf_collapse">Collapse folder</string>
     <string name="shelf_add_books_count">Add %1$d</string>
     <string name="shelf_add_books_none">Pick some books</string>
-    <string name="shelf_add_books_empty">Every book you have is already on a shelf.</string>
+    <string name="shelf_add_books_empty">No other books to add.</string>
     <string name="shelf_add_books_search">Search your library</string>
-    <string name="shelf_add_books_moves_from">Now on “%1$s”</string>
-    <string name="shelf_search_empty">No book in this shelf matches.</string>
-    <string name="fab_new_shelf">New shelf</string>
+    <string name="shelf_add_books_moves_from">Move from “%1$s”</string>
+    <string name="shelf_search_empty">No book in this folder matches.</string>
+    <string name="fab_new_shelf">New folder</string>
 
-    <!-- Adding books to a shelf -->
-    <string name="shelf_add_title">Add to shelf</string>
-    <string name="shelf_add_new">New shelf</string>
+    <!-- Adding books to a folder -->
+    <string name="shelf_add_title">Add to folder</string>
+    <string name="shelf_add_new">New folder</string>
     <string name="shelf_add_new_hint">Make one and name it</string>
+    <string name="folder_color">Folder color</string>
+    <string name="folder_color_default">Theme default</string>
+    <string name="folder_color_sage">Sage</string>
+    <string name="folder_color_blue">Blue</string>
+    <string name="folder_color_violet">Violet</string>
+    <string name="folder_color_rose">Rose</string>
+    <string name="folder_color_amber">Amber</string>
+    <string name="folder_menu_open">Open folder</string>
+    <string name="folder_menu_empty">Empty folder</string>
+    <string name="folder_menu_pick">Pick books from your library</string>
+    <string name="folder_menu_reading">Reading %1$s · %2$d%%</string>
+    <string name="folder_menu_all_finished">All finished</string>
+    <plurals name="folder_menu_browse">
+        <item quantity="one">Browse %1$d book</item>
+        <item quantity="other">Browse %1$d books</item>
+    </plurals>
+    <string name="folder_menu_search">Search</string>
+    <string name="folder_menu_queue">Add unread to queue</string>
+    <string name="folder_menu_queued">Unread in queue</string>
+    <string name="folder_menu_finished">%1$d finished</string>
+    <string name="folder_menu_in_progress">%1$d in progress</string>
+    <string name="folder_menu_not_started">Not started</string>
+    <string name="folder_menu_remove">Remove folder</string>
+    <string name="folder_menu_remove_hint">Books stay in your library</string>
+    <string name="folder_menu_delete_empty">Delete folder</string>
+    <string name="folder_menu_delete">Delete folder &amp; books</string>
+    <plurals name="folder_menu_delete_hint">
+        <item quantity="one">Remove folder and its book</item>
+        <item quantity="other">Remove folder and all %1$d books</item>
+    </plurals>
+    <plurals name="folder_menu_delete_title">
+        <item quantity="one">Delete “%1$s” and %2$d book?</item>
+        <item quantity="other">Delete “%1$s” and %2$d books?</item>
+    </plurals>
+    <string name="folder_menu_delete_note">Your reading stats and saved passages stay safe in Profile. Original files won’t be deleted.</string>
+    <plurals name="folders_removed">
+        <item quantity="one">Folder removed</item>
+        <item quantity="other">Folders removed</item>
+    </plurals>
+    <string name="folder_menu_delete_all">Delete all</string>
     <string name="shelf_menu_rename">Rename</string>
     <string name="shelf_sort_books">Sort books</string>
-    <string name="shelf_sort_last_read">Last read</string>
     <string name="shelf_sort_title">Title (A–Z)</string>
     <string name="shelf_sort_author">Author</string>
     <string name="shelf_sort_date_added">Date added</string>
-    <string name="shelf_update_failed">Couldn’t update the shelf</string>
+    <string name="shelf_update_failed">Couldn’t update the folder</string>
     <string name="shelf_menu_delete">Delete</string>
-    <string name="shelf_menu_remove_from_shelf">Remove from shelf</string>
+    <string name="shelf_menu_remove_from_shelf">Remove from folder</string>
 
-    <!-- Deleting a shelf: the folder, or the folder and its books -->
-    <string name="shelf_delete_title">Delete this shelf?</string>
-    <string name="shelf_delete_remove_shelf">Remove shelf</string>
+    <!-- Deleting a folder: the folder, or the folder and its books -->
+    <string name="shelf_delete_title">Delete this folder?</string>
+    <string name="shelf_delete_remove_shelf">Delete folder only</string>
     <string name="shelf_delete_remove_shelf_hint">The books go back to your library</string>
-    <string name="shelf_delete_books">Delete books</string>
-    <string name="shelf_delete_books_hint">The shelf and everything in it is removed</string>
+    <string name="shelf_delete_books">Delete folder and books</string>
+    <string name="shelf_delete_books_hint">The books will also be removed from your library</string>
 
     <!-- Reader screen -->
     <string name="reader_error_title">Couldn\'t open this book</string>
@@ -133,12 +183,17 @@
     <string name="reader_loading_chapters">Loading chapters…</string>
     <string name="reader_search_loading_book">Searching as the book loads…</string>
     <string name="reader_error_message">The file may be damaged or missing.</string>
+    <string name="reader_mermaid_diagram">Mermaid diagram</string>
+    <string name="reader_mermaid_enlarge">Enlarge diagram</string>
     <string name="reader_back">Back</string>
     <string name="reader_return">Previous location</string>
     <string name="reader_return_page">Back to page %1$d</string>
     <string name="reader_expand_section">Expand section</string>
     <string name="reader_collapse_section">Collapse section</string>
+    <string name="reader_vault">Vault</string>
     <string name="reader_contents">Contents</string>
+    <string name="reader_contents_no_headings">No headings in this note.</string>
+    <string name="reader_open_vault">Open Vault</string>
     <string name="reader_settings">Reading settings</string>
     <string name="reader_chapter_n">Chapter %1$d</string>
     <string name="reader_font_size">Font size</string>
@@ -151,7 +206,6 @@
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
     <string name="reader_hyphenation">Hyphenation</string>
-    <string name="reader_page_of">Page %1$d of %2$d</string>
     <string name="reader_bookmarks">Bookmarks</string>
     <string name="reader_quotes">Quotes</string>
     <string name="reader_bookmarks_empty">No bookmarks yet. Tap “Bookmark this page” above to save your place.</string>
@@ -179,7 +233,8 @@
     <string name="reader_drop_caps">Decorated initials</string>
     <string name="reader_drop_caps_subtitle">Large opening letters where the book draws them</string>
     <string name="reader_invert_images">Auto-invert pictures</string>
-    <string name="reader_invert_images_subtitle">Invert scans automatically in the dark theme</string>
+    <string name="reader_invert_images_subtitle">Invert scans automatically in dark themes</string>
+    <string name="reader_show_note_properties">Show note properties</string>
     <string name="reader_book_styles">Publisher\'s formatting</string>
     <string name="reader_book_styles_subtitle">Fonts, alignment and spacing as designed in the book</string>
     <string name="selection_copy">Copy</string>
@@ -198,8 +253,6 @@
     <string name="book_info_share_error_hint">The book is still in your library. Try again.</string>
     <string name="book_info_missing">This book is no longer in your library.</string>
     <string name="book_info_missing_file">The book file is missing. Add it again to edit or share this book.</string>
-    <string name="book_info_no_description">This book has no description yet.</string>
-    <string name="book_info_publication">Publication</string>
     <string name="book_info_technical">Technical details</string>
     <string name="book_info_size">File size</string>
     <string name="book_info_filename">File name</string>
@@ -214,13 +267,9 @@
     <string name="details_language">Language</string>
     <string name="details_format">Format</string>
     <string name="details_added">Added</string>
-    <string name="details_time_read">Time read</string>
-    <string name="details_time_hm">%1$d h %2$d min</string>
-    <string name="details_time_m">%1$d min</string>
 
     <!-- Edit book -->
     <string name="library_menu_edit">Edit</string>
-    <string name="edit_book_title">Edit book</string>
     <string name="edit_field_title">Title</string>
     <string name="edit_change_cover">Change cover</string>
     <string name="edit_save">Save</string>
@@ -229,14 +278,7 @@
     <string name="settings_title">Settings</string>
     <string name="selection_translate">Translate</string>
     <string name="settings_default_translator">Default translator</string>
-    <string name="translator_choose_description">Choose an app for selected text. Your choice will be used for future translations.</string>
-    <string name="translator_not_selected">Choose when you first translate</string>
-    <string name="translator_loading">Loading installed apps…</string>
-    <string name="translator_unavailable">Selected app unavailable — choose another</string>
-    <string name="translator_none_available">No compatible apps found. Install a translator that supports translating selected text, then return here.</string>
     <string name="translator_reset">Reset choice</string>
-    <string name="translator_launch_failed">Could not open this translator. Choose another app.</string>
-    <string name="translator_save_failed">Could not save your translator. Please try again.</string>
     <string name="reader_track_book">Book</string>
     <string name="reader_brightness">Brightness</string>
     <string name="reader_brightness_auto">Auto</string>
@@ -258,9 +300,6 @@
     <string name="reader_increase_line_spacing">Increase line spacing</string>
     <string name="reader_decrease_font_size">Decrease font size</string>
     <string name="reader_increase_font_size">Increase font size</string>
-    <string name="reader_margins_narrow">Narrow</string>
-    <string name="reader_margins_normal">Normal</string>
-    <string name="reader_margins_wide">Wide</string>
     <string name="reader_anim_slide">Slide</string>
     <string name="reader_anim_cascade">Stack</string>
     <string name="reader_anim_curl">Curl</string>
@@ -273,10 +312,13 @@
     <string name="theme_light_note">Warm white, forest green accents</string>
     <string name="theme_beige">Beige</string>
     <string name="theme_beige_note">Warm paper, umber accents</string>
+    <string name="theme_dusk">Dusk</string>
+    <string name="theme_dusk_note">Dark grey, soft light text</string>
     <string name="theme_midnight">Midnight</string>
     <string name="theme_midnight_note">True black, mint green accents</string>
     <string name="theme_preview_light_note">White &amp; forest</string>
     <string name="theme_preview_beige_note">Linen &amp; walnut</string>
+    <string name="theme_preview_dusk_note">Slate &amp; lavender</string>
     <string name="theme_preview_midnight_note">Black &amp; mint</string>
     <string name="theme_preview_material_note">System colours</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
@@ -301,6 +343,10 @@
     <string name="backup_restore_done">Restored %1$s and %2$s.</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="backup_restore_failed">Could not restore: %1$s</string>
+    <string name="backup_result_saved">Backup saved</string>
+    <string name="backup_result_restored">Library restored</string>
+    <string name="backup_result_not_saved">Backup not saved</string>
+    <string name="backup_result_not_restored">Backup not restored</string>
     <string name="backup_folder_none">Not chosen</string>
     <string name="backup_folder_hint">Pick a folder inside Google Drive or Dropbox and the backups go to the cloud.</string>
     <string name="backup_schedule_off">Off</string>
@@ -310,35 +356,44 @@
     <!-- Reader: chapter pages / completion -->
     <string name="reader_chapter_new_page">Chapters start on a new page</string>
     <string name="reader_show_page_counter">Show page counter on the page</string>
-    <string name="reader_counter_page_number">Page number</string>
-    <string name="reader_counter_chapter_left">Pages to next chapter</string>
     <string name="reader_page_number">%1$d</string>
     <string name="reader_chapter_last_page">Last page of the chapter</string>
-    <string name="completion_title">Book finished! 🎉</string>
     <string name="completion_one_day">Finished in a single day</string>
     <string name="duration_h_m">%1$d h %2$d min</string>
     <string name="duration_m">%1$d min</string>
     <string name="duration_less_min">less than a minute</string>
 
     <!-- Stats screen -->
-    <string name="stats_title">Reading</string>
-    <string name="stats_of_goal">of %1$d min goal</string>
+    <string name="stats_day">Day</string>
+    <string name="stats_progress">Progress</string>
+    <string name="stats_info">How statistics work</string>
+    <string name="stats_comparison">Each period is compared with the previous one. For an ongoing period, the comparison covers the same number of days where possible. Daily average includes only days you read. Goal days count days when you met your target.</string>
+    <string name="stats_week">Week</string>
+    <string name="stats_month">Month</string>
+    <string name="stats_year">Year</string>
+    <string name="stats_previous">Previous period</string>
+    <string name="stats_next">Next period</string>
+    <string name="stats_today">Today</string>
+    <string name="stats_goals">Goal days</string>
+    <string name="stats_current">Current streak</string>
+    <string name="stats_best_day">Best day</string>
+    <string name="stats_goal_note">Streaks use the goal set for each day.</string>
+    <string name="stats_goal_estimate">Daily goals tracked since %1$s. Earlier days use an estimated goal of %2$d min.</string>
+    <string name="stats_with_goal">%1$s · Goal %2$d min</string>
+    <string name="stats_log_note">Time comes from FrogReader. Books come from Reading Log and need a finish date precise enough for the selected period.</string>
+    <string name="stats_seconds">%1$d sec</string>
+    <string name="stats_day_detail">%1$s · %2$s</string>
+    <string name="stats_title">Statistics</string>
     <string name="stats_streak">%1$d-day streak</string>
-    <string name="stats_streak_one">1-day streak</string>
     <string name="stats_goal_label">Daily goal</string>
     <string name="stats_goal_minutes">%1$d min</string>
-    <string name="profile_days_in_row">DAYS\nIN A ROW</string>
-    <string name="profile_day_in_row">DAY\nIN A ROW</string>
-    <string name="profile_of_today">OF TODAY</string>
-    <string name="profile_today_percent">%1$d%%</string>
-    <string name="profile_minutes_unit">min</string>
+    <string name="profile_days_in_row">days in a row</string>
+    <string name="profile_day_in_row">day in a row</string>
     <string name="profile_minutes_left">%1$d min left</string>
     <string name="profile_goal_reached">Goal reached</string>
     <string name="profile_goal_hours">%1$d h</string>
     <string name="profile_goal_save_error">Could not save your daily goal. Please try again.</string>
-    <string name="stats_last_days">Last 14 days</string>
-    <string name="stats_total_time">Total reading time</string>
-    <string name="stats_books_finished">Books finished</string>
+    <string name="stats_books_finished">Finished</string>
 
     <!-- App settings / lock -->
     <string name="app_lock_title">Lock app with fingerprint</string>
@@ -351,6 +406,7 @@
     <!-- Redesigned settings hub and sub-pages -->
     <string name="settings_theme_title">Theme</string>
     <string name="settings_theme_subtitle">Choose the look of your library</string>
+    <string name="settings_theme_subtitle_system">Choose your day and night themes</string>
     <string name="settings_reading_title">Reading</string>
     <string name="settings_privacy_title">Privacy</string>
     <string name="settings_app_lock_title">App lock</string>
@@ -379,10 +435,8 @@
     <string name="settings_about_license_failed">Could not load the licence text. Full licences are available in the GitHub repository.</string>
     <string name="settings_about_intro">Private, offline reading. No account required.</string>
     <string name="settings_about_support">Support</string>
-    <string name="settings_about_support_subtitle">Bug reports and support</string>
     <string name="settings_about_signal">Signal</string>
     <string name="settings_about_email">Email</string>
-    <string name="settings_about_email_subtitle">Questions and feedback</string>
     <string name="settings_about_email_subject">FrogReader feedback</string>
     <string name="settings_about_diagnostics">Copy diagnostic info</string>
     <string name="settings_about_diagnostics_subtitle">Device, book &amp; reading settings</string>
@@ -402,15 +456,19 @@
     <string name="settings_close">Close</string>
 
     <string name="settings_theme_automatic">Automatic</string>
+    <string name="settings_theme_day">Day</string>
+    <string name="settings_theme_night">Night</string>
+    <string name="settings_theme_now">Now</string>
     <string name="settings_follow_system">Follow the system</string>
-    <string name="settings_follow_system_on_subtitle">A dark palette at night, a light palette by day</string>
+    <string name="settings_follow_system_pair_subtitle">%1$s by day · %2$s at night</string>
     <string name="settings_follow_system_off_subtitle">%1$s stays on around the clock</string>
-    <string name="settings_light_theme_default">Light theme by default</string>
-    <string name="settings_light_theme_default_subtitle">Used whenever the system is not dark</string>
     <string name="settings_dynamic_color">Material You colours</string>
-    <string name="settings_dynamic_color_subtitle">For Light and Midnight themes; Beige always stays beige</string>
-    <string name="settings_theme_helper_dynamic">Material You recolours Light and Midnight throughout the app. Beige always keeps its warm palette; the reading page keeps its chosen colour.</string>
-    <string name="settings_theme_helper_system">The reader keeps its own page colour — Midnight only takes over the library and app chrome.</string>
+    <string name="settings_dynamic_color_subtitle">Matches the app to your wallpaper</string>
+    <string name="settings_dynamic_color_other">%1$s keeps its own colours</string>
+    <string name="settings_dynamic_color_neither">Beige and Dusk keep their own colours</string>
+    <string name="settings_dynamic_color_works_in">Works in</string>
+    <string name="settings_theme_helper_dynamic">Wallpaper colours change the app, not the pages of your books.</string>
+    <string name="settings_theme_helper_system_cards">Tap Light or Beige for day, and Dusk or Midnight for night.</string>
     <string name="settings_theme_helper_manual">With system switching off, the chosen theme stays put day and night.</string>
 
     <string name="settings_reader_panels_section">Panels and menus</string>
@@ -473,18 +531,26 @@
     <string name="profile_quotes_bookmarks">Quotes &amp; Bookmarks</string>
     <string name="profile_reading_queue">Reading Queue</string>
     <string name="profile_reading_log">Reading Log</string>
-    <string name="profile_queue_hint">Up next in your queue</string>
-    <string name="profile_log_hint">Dates &amp; Reviews</string>
-    <string name="profile_quotes_count_label">QUOTES</string>
-    <string name="profile_to_read_count_label">BOOKS TO READ</string>
-    <string name="profile_read_count_label">LOG ENTRIES</string>
+    <string name="profile_queue_ready_subtitle">%1$d ready to read</string>
+    <string name="profile_log_hint">Dates &amp; reviews</string>
+    <plurals name="profile_quotes_unit">
+        <item quantity="one">quote</item>
+        <item quantity="other">quotes</item>
+    </plurals>
+    <plurals name="profile_books_unit">
+        <item quantity="one">book</item>
+        <item quantity="other">books</item>
+    </plurals>
+    <plurals name="profile_entries_unit">
+        <item quantity="one">entry</item>
+        <item quantity="other">entries</item>
+    </plurals>
     <plurals name="profile_bookmarks_count">
         <item quantity="one">%1$d bookmark</item>
         <item quantity="other">%1$d bookmarks</item>
     </plurals>
     <string name="profile_search_hint">Search in profile</string>
     <string name="profile_coming_soon">Coming soon</string>
-    <string name="profile_achievements">Achievements</string>
     <string name="profile_stats">Statistics</string>
     <string name="profile_last_read">Last read · %1$s</string>
     <string name="profile_last_read_unknown">—</string>
@@ -502,11 +568,11 @@
     <string name="profile_save_error">Could not save your name. Please try again.</string>
     <string name="profile_photo_change">Change avatar</string>
     <string name="profile_photo_adjust">Adjust avatar</string>
-    <string name="profile_photo_hint">Move the photo and pinch to zoom. The circle shows how your avatar will look.</string>
+    <string name="profile_photo_hint">Move and pinch to fit</string>
     <string name="profile_photo_preview">Avatar crop preview</string>
-    <string name="profile_photo_zoom">Zoom</string>
-    <string name="profile_photo_reset">Reset position</string>
-    <string name="profile_photo_saving">Saving…</string>
+    <string name="profile_photo_reset">Reset</string>
+    <string name="profile_photo_rotate">Rotate</string>
+    <string name="profile_photo_another">Choose another photo</string>
     <string name="profile_photo_load_error">Could not open this photo. Choose a supported image smaller than 32 MB.</string>
     <string name="profile_photo_save_error">Could not save your avatar. Your previous avatar is unchanged. Please try again.</string>
     <string name="tracker_title">Book Tracker</string>
@@ -534,21 +600,75 @@
     <string name="scan_access_lost">Lost access to this folder</string>
     <string name="scan_access_lost_hint">Pick it again to carry on.</string>
     <string name="scan_pick_again">Pick a folder</string>
-    <string name="scan_shelf_target">Shelf: %1$s</string>
-    <string name="scan_shelf_none">No shelf</string>
-    <string name="scan_shelf_create">Create a new shelf</string>
-    <string name="scan_shelf_name">Shelf name</string>
-    <string name="scan_shelf_unavailable">Shelf unavailable</string>
-    <string name="scan_shelf_duplicates">Selected files already in your library move to this shelf.</string>
+    <string name="scan_shelf_target">Library folder: %1$s</string>
+    <string name="scan_shelf_none">No folder</string>
+    <string name="scan_shelf_create">Create a new folder</string>
+    <string name="scan_shelf_name">Folder name</string>
+    <string name="scan_shelf_unavailable">Folder unavailable</string>
+    <string name="scan_shelf_duplicates">Selected files already in your library move to this folder.</string>
+    <string name="scan_mode_files_title">Separate files</string>
+    <string name="scan_collection_vault_hint">All notes, folders, links and images stay together. Refresh from this folder anytime in one tap.</string>
+    <string name="scan_collection_bundle_hint">Combines all Markdown notes and assets from this folder into one collection. Refresh anytime in one tap.</string>
+    <string name="scan_collection_already_added">Already in library · Will update</string>
+    <string name="scan_include_pdfs_hint">Keep PDFs inside so note links like ![[file.pdf]] work</string>
+    <plurals name="scan_include_pdfs_title">
+        <item quantity="one">Include %1$d PDF attachment</item>
+        <item quantity="other">Include %1$d PDF attachments</item>
+    </plurals>
+    <string name="scan_companion_books_section">Books in this folder</string>
+    <string name="scan_companion_books_hint">Books aren\'t packed into the collection — select any you also want in your library.</string>
+    <plurals name="scan_oversized_skipped">
+        <item quantity="one">%1$d oversized file (&gt;64 MB) will be skipped</item>
+        <item quantity="other">%1$d oversized files (&gt;64 MB) will be skipped</item>
+    </plurals>
+    <string name="scan_add_vault">Add Vault</string>
+    <string name="scan_update_vault">Update Vault</string>
+    <string name="scan_add_bundle">Add MD Bundle</string>
+    <string name="scan_update_bundle">Update MD Bundle</string>
+    <plurals name="scan_add_vault_and_books">
+        <item quantity="one">Add Vault &amp; %1$d book</item>
+        <item quantity="other">Add Vault &amp; %1$d books</item>
+    </plurals>
+    <plurals name="scan_add_bundle_and_books">
+        <item quantity="one">Add Bundle &amp; %1$d book</item>
+        <item quantity="other">Add Bundle &amp; %1$d books</item>
+    </plurals>
+    <string name="scan_packing_collection">Packing notes &amp; assets…</string>
     <string name="metadata_back">Back</string>
     <string name="metadata_retry">Try again</string>
     <string name="metadata_cover_preview">Book cover preview</string>
     <string name="metadata_add_cover">Add cover</string>
     <string name="metadata_more_actions">More book actions</string>
     <string name="metadata_about_saving">Saving &amp; exporting</string>
-    <string name="metadata_file_summary">Changes are saved in the book file</string>
     <string name="metadata_unsaved">Unsaved changes</string>
     <string name="metadata_close">Close</string>
+    <string name="reader_bundle_attachment_error">This attachment is unavailable or uses an unsupported format.</string>
+    <string name="reader_bundle_canvas_empty">This canvas has no supported nodes.</string>
+    <string name="reader_bundle_canvas_zoom_in">Zoom in</string>
+    <string name="reader_bundle_canvas_zoom_out">Zoom out</string>
+    <string name="reader_bundle_canvas_fit">Fit canvas to screen</string>
+    <string name="reader_bundle_canvas_search">Search canvas cards</string>
+    <string name="reader_bundle_canvas_search_placeholder">Filter cards &amp; groups</string>
+    <string name="reader_bundle_canvas_search_empty">No matching cards on this canvas.</string>
+    <string name="reader_bundle_canvas_focus">Focus on board</string>
+    <string name="reader_bundle_canvas_open_note">Open note in Reader</string>
+    <string name="reader_bundle_canvas_open_link">Open link</string>
+    <string name="reader_bundle_canvas_copy_link">Copy link</string>
+    <string name="reader_bundle_canvas_link_badge">External link</string>
+    <string name="reader_bundle_canvas_group_badge">Group</string>
+    <string name="reader_bundle_canvas_text_badge">Card</string>
+    <string name="reader_bundle_canvas_missing_file">File not found in this vault</string>
+    <string name="reader_bundle_canvas_open_file">Open file</string>
+    <plurals name="reader_bundle_canvas_card_count">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="reader_bundle_canvas_edge_count">
+        <item quantity="one">%d connection</item>
+        <item quantity="other">%d connections</item>
+    </plurals>
+    <string name="reader_bundle_base_empty">No notes match this view.</string>
+    <string name="reader_bundle_base_rows">Showing %1$d of %2$d notes</string>
     <string name="metadata_error_details">Error details</string>
     <string name="metadata_load_error">Couldn\'t open the book details</string>
     <string name="metadata_save_error">Changes weren\'t saved</string>
@@ -558,21 +678,17 @@
     <string name="metadata_restore_cover">Restore cover</string>
     <string name="metadata_remove_cover">Remove cover</string>
     <string name="metadata_file_hint">Changes are written into the book file stored in FrogReader. Export a copy to use it elsewhere; your original import stays unchanged.</string>
-    <string name="metadata_basics">The book</string>
     <string name="metadata_authors">Authors</string>
     <string name="metadata_title_required">A title is required.</string>
     <string name="metadata_one_per_line">One entry per line</string>
     <string name="metadata_language_hint">Language code, for example en, uk, ru or de</string>
     <string name="metadata_description">Description</string>
-    <string name="metadata_search_hint">Library search will use this description after saving.</string>
     <string name="metadata_edition">Series &amp; edition</string>
     <string name="metadata_series_number">Number in series</string>
     <string name="metadata_series_hint">Optional; enter a series name first. Decimals such as 1.5 are allowed.</string>
     <string name="metadata_year_hint">Enter a four-digit year.</string>
     <string name="metadata_mobi_hint">MOBI / AZW3 stores series and translators in an embedded extension. FrogReader reads these fields; other readers may not display them.</string>
-    <string name="metadata_save_file">Save to book</string>
     <string name="metadata_saving">Working…</string>
-    <string name="metadata_saved">Saved in the book file</string>
     <string name="metadata_export">Export a copy</string>
     <string name="metadata_export_after_save">Save your changes to enable export.</string>
     <string name="metadata_exported">Book copy exported</string>
@@ -584,12 +700,9 @@
     <string name="metadata_charset_hint">This legacy MOBI uses %1$s. New text must fit this encoding; use a UTF-8 EPUB or MOBI for other characters.</string>
 
     <!-- Quotes and bookmarks collection -->
-    <string name="quotes_bookmarks_books_label">Books with quotes &amp; bookmarks</string>
-    <string name="quotes_bookmarks_tab_count">%1$s · %2$d</string>
     <string name="quotes_bookmarks_search">Search collection</string>
     <string name="quotes_bookmarks_close_search">Close search</string>
     <string name="quotes_bookmarks_clear_search">Clear search</string>
-    <string name="quotes_bookmarks_book_counts">%1$s · %2$s</string>
     <string name="quotes_bookmarks_search_book_hint">Search this book’s quotes &amp; bookmarks…</string>
     <string name="quotes_bookmarks_empty_collection">No quotes or bookmarks yet</string>
     <string name="quotes_bookmarks_empty_collection_hint">Save a quote or bookmark a page while reading. Its book will appear here.</string>
@@ -608,6 +721,14 @@
     <string name="quotes_bookmarks_edit_thoughts">Edit your thoughts</string>
     <string name="quotes_bookmarks_thought_hint">What does this quote mean to you?</string>
     <string name="quotes_bookmarks_thought_error">Could not save. Your draft is still here — try again.</string>
+    <string name="quotes_bookmarks_copy">Copy quote</string>
+    <string name="quotes_bookmarks_found">%1$d of %2$s</string>
+    <string name="quotes_bookmarks_save_thoughts">Save thoughts</string>
+    <string name="quotes_bookmarks_remove_quote">Remove quote</string>
+    <string name="quotes_bookmarks_remove_bookmark">Remove bookmark</string>
+    <string name="quotes_bookmarks_remove_quote_title">Remove quote?</string>
+    <string name="quotes_bookmarks_remove_bookmark_title">Remove bookmark?</string>
+    <string name="quotes_bookmarks_remove">Remove</string>
     <string name="quotes_bookmarks_open_in_book">Open in book</string>
     <string name="quotes_bookmarks_read_more">Show more</string>
     <string name="quotes_bookmarks_show_less">Show less</string>
@@ -634,14 +755,31 @@
         <item quantity="other">%d quotes</item>
     </plurals>
 
+    <string name="reading_log_add_action">Add to log</string>
     <string name="reading_queue_add">Add a book</string>
+    <string name="rq_position">Queue position</string>
+    <string name="rq_index">%1$d of %2$d</string>
+    <string name="rq_edit_position">Position #%1$d of %2$d</string>
+    <string name="rq_edit_first">Up Next · #1</string>
+    <string name="rq_after">After %1$s</string>
+    <string name="rq_edit_note">Edit details &amp; note</string>
+    <string name="rq_no_file">No file attached</string>
+    <string name="rq_add">Add to queue</string>
+    <string name="rq_later">You can add the file later</string>
+    <string name="rq_save">Save changes</string>
+    <string name="rq_title_hint">e.g. The Name of the Wind</string>
+    <string name="rq_author_hint">Optional</string>
+    <string name="rq_note_hint">Why do you want to read this next?</string>
+    <string name="rq_file_attached">%1$s file attached</string>
+    <string name="rq_file_ready">Ready to open in Reader</string>
+    <string name="rq_file_hint">Choose an EPUB, PDF or other book file</string>
+    <string name="rq_attach">Attach</string>
+    <string name="rq_detach">Detach</string>
     <string name="reading_queue_edit">Edit book</string>
     <string name="reading_queue_empty">Your next great read</string>
     <string name="reading_queue_empty_hint">Keep the books you want to read in one place. Add a thought, then put your favourites first.</string>
-    <string name="reading_queue_title">Book title</string>
     <string name="reading_queue_author">Author</string>
     <string name="reading_queue_note">Note</string>
-    <string name="reading_queue_editor_hint">Only the title is required.</string>
     <string name="reading_queue_position">Priority %1$d of %2$d</string>
     <string name="reading_queue_drag">Drag to reorder %1$s</string>
     <string name="reading_queue_move_up">Move up</string>
@@ -655,17 +793,11 @@
     <string name="reading_queue_keep_editing">Keep editing</string>
 
     <string name="backup_reading_queue_count">Reading Queue: %1$d</string>
-    <string name="reading_queue_up_next">YOUR QUEUE</string>
     <string name="reading_queue_first">UP NEXT</string>
-    <string name="reading_queue_gesture_hint">← Remove · Read →</string>
     <string name="reading_queue_start">Start reading</string>
     <string name="reading_queue_add_file">Add a file</string>
-    <string name="reading_queue_file_attached">%1$s attached</string>
     <string name="reading_queue_replace_file">Replace file</string>
-    <string name="reading_queue_remove_file">Remove attached file</string>
     <string name="reading_queue_more">Book actions</string>
-    <string name="reading_queue_file_ready">%1$s ready to read</string>
-    <string name="reading_queue_file_private">Ready to read when you choose Start reading</string>
     <string name="reading_queue_file_failed">Could not attach this file. Choose a supported EPUB, FB2, MOBI, AZW3, PDF, TXT or MD book and try again.</string>
     <string name="reading_queue_deleted">“%1$s” removed from your queue</string>
     <string name="reading_queue_saved_note">Your Reading Queue note</string>
@@ -697,6 +829,271 @@
     <string name="profile_search_all_hidden_subtitle">Turn on at least one category in Category order to see search results.</string>
     <string name="profile_search_meta_page">%1$s · p. %2$d</string>
     <string name="profile_search_meta_chapter">%1$s · Ch. %2$d</string>
-    <string name="profile_search_quoted_text">“%1$s”</string>
-    <string name="profile_search_log_subtitle_with_author">%1$s · %2$s</string>
+    <string name="markdown_bundle_label">MD Bundle</string>
+    <string name="markdown_bundle_format_label">MD Bundle</string>
+    <string name="markdown_bundle_badge">Bundle</string>
+    <string name="markdown_mdzip_format_label">MD.ZIP</string>
+    <string name="markdown_mdzip_badge">MD.ZIP</string>
+    <string name="markdown_vault_format_label">Obsidian Vault</string>
+    <string name="markdown_vault_badge">Vault</string>
+    <string name="markdown_vault_info_contents">Vault contents</string>
+    <string name="markdown_mdzip_info_contents">Archive contents</string>
+    <string name="markdown_bundle_refresh">Refresh from folder</string>
+    <string name="markdown_bundle_refreshed">Updated (%1$s)</string>
+    <string name="markdown_bundle_up_to_date">Already up to date</string>
+    <string name="markdown_bundle_refresh_failed">Couldn\'t refresh from folder</string>
+    <string name="markdown_bundle_refresh_access_lost_title">Folder access lost</string>
+    <string name="markdown_bundle_refresh_access_lost_message">Android revoked access to the original folder or it was moved. Pick the folder again to refresh and keep your progress and bookmarks.</string>
+    <string name="markdown_bundle_refresh_pick_folder">Pick folder</string>
+    <string name="markdown_bundle_synced_label">Last synced</string>
+    <string name="markdown_bundle_rename_title">Rename collection</string>
+    <string name="markdown_vault_rename_title">Rename Vault</string>
+    <string name="markdown_mdzip_rename_title">Rename MD.ZIP</string>
+    <string name="markdown_bundle_name_hint">Collection name</string>
+    <string name="markdown_bundle_rename_save">Save</string>
+    <string name="markdown_bundle_info_contents">Bundle contents</string>
+    <string name="markdown_bundle_info_folders_label">Folders</string>
+    <string name="markdown_bundle_info_notes_label">Notes</string>
+    <string name="markdown_bundle_info_attachments_label">Attachments</string>
+    <string name="markdown_bundle_info_show_all">Show all (%1$d)</string>
+    <string name="markdown_bundle_info_show_less">Show fewer</string>
+    <plurals name="markdown_bundle_folder_count">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="markdown_bundle_image_count">
+        <item quantity="one">%d image</item>
+        <item quantity="other">%d images</item>
+    </plurals>
+    <plurals name="markdown_bundle_pdf_count">
+        <item quantity="one">%d PDF</item>
+        <item quantity="other">%d PDFs</item>
+    </plurals>
+    <plurals name="markdown_bundle_audio_count">
+        <item quantity="one">%d audio</item>
+        <item quantity="other">%d audio</item>
+    </plurals>
+    <plurals name="markdown_bundle_video_count">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="markdown_bundle_canvas_count">
+        <item quantity="one">%d canvas</item>
+        <item quantity="other">%d canvases</item>
+    </plurals>
+    <plurals name="markdown_bundle_base_count">
+        <item quantity="one">%d base</item>
+        <item quantity="other">%d bases</item>
+    </plurals>
+    <plurals name="markdown_bundle_other_count">
+        <item quantity="one">%d other</item>
+        <item quantity="other">%d other</item>
+    </plurals>
+    <plurals name="markdown_bundle_note_count">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <plurals name="markdown_bundle_file_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="markdown_bundle_item_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <string name="markdown_bundle_counts_combined">%1$s · %2$s</string>
+    <string name="markdown_bundle_open">Open folder</string>
+    <string name="markdown_bundle_parent">Parent folder</string>
+    <string name="markdown_bundle_unavailable">Could not open this Markdown folder.</string>
+    <string name="markdown_bundle_empty">This folder is empty.</string>
+    <string name="markdown_bundle_reading">Reading</string>
+    <string name="markdown_bundle_search_hint">Search notes and files</string>
+    <string name="markdown_bundle_search_empty">No matching notes or files.</string>
+    <string name="markdown_bundle_file_kind_image">Image</string>
+    <string name="markdown_bundle_file_kind_pdf">PDF document</string>
+    <string name="markdown_bundle_file_kind_audio">Audio</string>
+    <string name="markdown_bundle_file_kind_video">Video</string>
+    <string name="markdown_bundle_file_kind_canvas">Obsidian Canvas</string>
+    <string name="markdown_bundle_file_kind_base">Obsidian Base</string>
+    <string name="markdown_bundle_file_kind_other">Attachment</string>
+    <string name="markdown_bundle_file_bundled_note">Stored inside this Markdown archive and referenced by its notes.</string>
+    <string name="markdown_bundle_open_with">Open with…</string>
+    <string name="markdown_bundle_open_with_chooser">Open %1$s with</string>
+    <string name="markdown_bundle_no_app_for_file">No app found on this device to open this file.</string>
+    <string name="markdown_bundle_open_file_failed">Couldn\'t open this file.</string>
+    <string name="markdown_bundle_close">Close</string>
+    <string name="markdown_link_missing_title">Linked note is missing</string>
+    <string name="markdown_link_missing_message">Choose a Markdown file or link a note already in your library.</string>
+    <string name="markdown_link_choose_file">Choose file</string>
+    <string name="markdown_link_choose_library">Choose from library</string>
+    <string name="markdown_link_attach_failed">Could not link this note. Choose a supported Markdown file.</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_shelves">Folders</string>
+    <string name="library_filter_vaults">.md Vaults</string>
+    <string name="library_recent">Recent</string>
+    <string name="library_columns">Books per row</string>
+    <string name="library_columns_subtitle">Covers across the grid</string>
+    <string name="library_filter_menu">Filter library</string>
+    <string name="library_sort_menu">Sort by</string>
+    <string name="profile_style_chapter">One more chapter</string>
+    <string name="profile_style_weekend">Weekend voyager</string>
+    <string name="profile_style_sprint">Sprint reader</string>
+    <string name="profile_trophies">Trophies</string>
+    <string name="profile_milestones">Milestones &amp; badges</string>
+    <string name="profile_all_time">all time</string>
+    <string name="profile_today">today</string>
+    <plurals name="profile_finished">
+        <item quantity="one">%1$d book finished</item>
+        <item quantity="other">%1$d books finished</item>
+    </plurals>
+    <string name="library_title_short">A–Z</string>
+    <string name="library_sort_title_az">Title A–Z</string>
+    <string name="fr_keep">History, quotes and bookmarks stay in Profile.</string>
+    <string name="fr_removed">Removed from library</string>
+    <string name="fr_series">Series order</string>
+    <string name="fr_density">List density</string>
+    <string name="fr_compact">Compact</string>
+    <string name="fr_normal">Normal</string>
+    <string name="fr_overview">Overview</string>
+    <string name="fr_activity">Activity</string>
+    <string name="fr_timeline">Timeline</string>
+    <string name="fr_chronology">Chronology</string>
+    <string name="fr_my_reading">My reading</string>
+    <string name="fr_sessions">Reading sessions</string>
+    <string name="fr_saved">Quotes &amp; bookmarks</string>
+    <string name="fr_daily_only">Only the daily total is available.</string>
+    <string name="fr_queue">Add to queue</string>
+    <string name="fr_queued">In queue</string>
+    <string name="fr_archive">Removed books</string>
+    <string name="fr_forget">Erase this book’s history?</string>
+    <string name="fr_forget_note">The reading log, sessions, quotes and bookmarks for “%1$s” will be gone for good. Your daily totals in Statistics stay the same.</string>
+    <string name="fr_erase">Erase permanently</string>
+    <string name="fr_resume">Continue reading</string>
+    <string name="fr_from_queue">Remove from queue</string>
+    <string name="fr_attach">Attach book file</string>
+    <string name="fr_next">Up next</string>
+    <string name="fr_shelf_move">Move to folder</string>
+    <string name="fr_new_shelf">New folder</string>
+    <string name="fr_no_file">No file</string>
+    <string name="fr_book">Book info</string>
+    <string name="fr_edit">Edit book</string>
+    <string name="profile_goal_short">Goal</string>
+    <string name="fr_selected">%1$d selected</string>
+    <string name="fr_remove_book">Remove from library</string>
+    <string name="fr_add">Add</string>
+    <string name="fr_archive_empty">No removed books</string>
+    <string name="fr_archive_summary">Bring a book back or erase its history</string>
+    <string name="removed_intro">These books have left your library, but your reading history, quotes and bookmarks are still here. Tap a book to bring it back or erase its history.</string>
+    <string name="removed_empty_hint">When you remove a book from your library, its reading history, quotes and bookmarks are kept here, so you can bring it back later.</string>
+    <string name="removed_finished">Finished</string>
+    <string name="removed_read">%1$d%% read</string>
+    <string name="removed_not_started">Not started</string>
+    <string name="removed_return">Return to library</string>
+    <string name="removed_return_file">Pick its file to continue where you stopped</string>
+    <string name="removed_return_folder">Pick its folder to continue where you stopped</string>
+    <string name="removed_returned">“%1$s” is back in your library</string>
+    <string name="removed_already_here">This file is already in your library as “%1$s”</string>
+    <string name="removed_return_failed">Couldn’t open it. Try another file or folder.</string>
+    <string name="removed_erase_hint">Reading log, quotes and bookmarks</string>
+    <string name="removed_erase_confirm">Erase</string>
+    <string name="removed_erase_failed">Couldn’t erase it. Try again.</string>
+    <string name="fr_archived">This book is no longer in your library. Bring it back in Settings → Removed books.</string>
+    <string name="fr_pass">Read %1$d of %2$d</string>
+    <string name="fr_day_part">Earlier reading without session details · %1$s</string>
+    <string name="fr_hour">Reading by hour</string>
+    <string name="fr_all_sessions">All sessions</string>
+    <string name="fr_style">Your reading style</string>
+    <string name="fr_weekdays">Weekdays</string>
+    <string name="fr_weekend">Weekends</string>
+    <string name="fr_rhythm">Daily rhythm</string>
+    <string name="fr_longest">Longest session</string>
+    <string name="fr_shelf_count">%1$s · %2$d finished</string>
+    <string name="fr_ready_count">%1$d of %2$d ready</string>
+    <string name="fr_later">LATER</string>
+    <string name="reading_queue_keep_first">Drop here to keep first</string>
+    <string name="reading_queue_moves_here">“%1$s” moves here</string>
+    <string name="reading_queue_now_first">“%1$s” is now Up next</string>
+    <string name="fr_drag">Drag to reorder</string>
+    <string name="stats_total_reading">Total reading</string>
+    <string name="stats_books_finished_title">Books finished</string>
+    <plurals name="stats_active_days_count">
+        <item quantity="one">%1$d active day</item>
+        <item quantity="other">%1$d active days</item>
+    </plurals>
+    <string name="stats_this_year_count">%1$d this year</string>
+    <string name="stats_style_note_chapter_night">Late evenings are your favorite time to read.</string>
+    <string name="stats_style_note_chapter_morning">Quiet mornings set your reading pace.</string>
+    <string name="stats_style_note_chapter_steady">Steady chapters, one sitting at a time.</string>
+    <string name="stats_style_note_weekend">Your longest chapters happen on weekends.</string>
+    <string name="stats_style_note_sprint">You turn spare minutes into chapters.</string>
+    <string name="stats_insight_late_eyebrow">LATE-NIGHT PULL</string>
+    <plurals name="stats_insight_past_midnight">
+        <item quantity="one">Past midnight %1$d time</item>
+        <item quantity="other">Past midnight %1$d times</item>
+    </plurals>
+    <plurals name="stats_insight_late_sessions">
+        <item quantity="one">Late-night reading · %1$d session</item>
+        <item quantity="other">Late-night reading · %1$d sessions</item>
+    </plurals>
+    <string name="stats_insight_latest_finish">Latest finish at %1$s</string>
+    <string name="stats_insight_latest_finish_topic">Latest finish at %1$s · Often %2$s</string>
+    <string name="stats_insight_peak_eyebrow">PEAK READING HOUR</string>
+    <string name="stats_insight_peak_title">Most active around %1$s</string>
+    <string name="stats_insight_peak_sub">%1$s read in this hour</string>
+    <string name="stats_insight_moods_eyebrow">TWO READING MOODS</string>
+    <string name="stats_insight_moods_title">Different books by daylight</string>
+    <string name="stats_insight_daytime">Daytime</string>
+    <string name="stats_insight_late_night">Evening &amp; night</string>
+    <string name="stats_insight_weekend_eyebrow">WEEKEND ESCAPE</string>
+    <string name="stats_insight_weekend_title">%1$d%% happens on Sat–Sun</string>
+    <string name="stats_top_book_eyebrow">COULDN’T PUT DOWN</string>
+    <string name="stats_top_book_longest">Longest sitting · %1$s</string>
+    <plurals name="stats_sessions_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="stats_rhythm_peak">Peak %1$s</string>
+    <string name="stats_window_morning">Morning</string>
+    <string name="stats_window_afternoon">Afternoon</string>
+    <string name="stats_window_evening">Evening</string>
+    <string name="stats_window_late_night">Late night</string>
+    <string name="stats_avg_sessions">~%1$s sessions</string>
+    <string name="stats_favorite_day">%1$ss are your favorite</string>
+    <string name="stats_avg_short">~%1$s avg</string>
+    <string name="stats_best_streak_short">Best streak</string>
+    <string name="stats_saved_notes_short">Saved notes</string>
+    <string name="stats_days_short">%1$d d</string>
+    <string name="stats_days_read_of">%1$d of %2$d days read</string>
+    <string name="stats_minutes_read">Minutes read</string>
+    <string name="stats_goal_short_single">Goal</string>
+    <string name="stats_daily_goal_span">Daily goal · %1$s</string>
+    <string name="stats_legend_goal_met">Goal met</string>
+    <string name="stats_legend_below_goal">Below goal</string>
+    <string name="stats_legend_no_reading">No reading</string>
+    <string name="stats_vs_prev_week">vs prev week</string>
+    <string name="stats_vs_prev">vs %1$s</string>
+    <string name="stats_per_active_day">Per active day</string>
+    <string name="stats_books_read_link">Books read ›</string>
+    <string name="stats_best_day_date">Best · %1$s</string>
+    <string name="stats_by_book">By book</string>
+    <string name="stats_no_reading_recorded">No reading recorded</string>
+    <string name="stats_go_to_date">Go to %1$s →</string>
+    <string name="stats_open_my_reading">Open My reading</string>
+    <string name="book_info_details_heading">Details</string>
+    <string name="book_info_file_label">File</string>
+    <string name="book_info_pages_label">Pages</string>
+    <string name="book_info_page_of">Page %1$d of %2$d</string>
+    <string name="book_info_currently_reading">Currently reading</string>
+    <string name="book_info_not_started_hint">Dates, time and sessions appear here once you start reading.</string>
+    <string name="book_info_duration_label">Duration</string>
+    <string name="book_info_book_progress">Book progress</string>
+    <string name="book_info_session_of">Session %1$d of %2$d</string>
+    <string name="book_info_sessions_saved_key">Sessions with quotes or bookmarks</string>
+    <string name="book_edit_add_genre">Add genre</string>
+    <string name="book_edit_add_translator">Add translator</string>
+    <string name="book_edit_choose_language">Choose language</string>
+    <string name="book_edit_custom_language">Language code</string>
+    <string name="reading_log_edit_short">Edit</string>
+    <string name="settings_texture">Background texture</string>
+    <string name="settings_texture_hint">Subtle grain matched to your theme</string>
 </resources>

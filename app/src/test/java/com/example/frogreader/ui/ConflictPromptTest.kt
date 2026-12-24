@@ -26,12 +26,13 @@ import java.io.File
  */
 class ConflictPromptTest {
 
-    private fun conflict(remaining: Int = 0) = ImportConflict(
+    private fun conflict(remaining: Int = 0, removed: Boolean = false) = ImportConflict(
         existing = Book(
             id = "existing",
             title = "War and Peace",
             format = BookFormat.FB2,
             addedAtMillis = 1,
+            archived = removed,
         ),
         existingCover = null,
         existingSizeBytes = 1000,
@@ -47,7 +48,6 @@ class ConflictPromptTest {
             duplicateOf = null,
         ),
         match = DuplicateMatch.SAME_BOOK,
-        coverDiffers = false,
         remaining = remaining,
     )
 
@@ -130,5 +130,22 @@ class ConflictPromptTest {
         assertTrue("the next run asks again", prompt.current.value != null)
         prompt.answer(ConflictChoice.CANCEL)
         next.await()
+    }
+
+    @Test
+    fun `an answer about library books does not decide about removed ones`() = runTest {
+        val prompt = ConflictPrompt()
+        val first = async { prompt.ask(conflict(remaining = 2)) }
+        yield()
+        prompt.answer(ConflictChoice.CLONE, applyToRest = true)
+        first.await()
+
+        val removed = async { prompt.ask(conflict(remaining = 1, removed = true)) }
+        yield()
+        assertNotNull("bringing history back is another question", prompt.current.value)
+        prompt.answer(ConflictChoice.REPLACE, applyToRest = true)
+        removed.await()
+        assertEquals(ConflictChoice.CLONE, prompt.ask(conflict()))
+        assertEquals(ConflictChoice.REPLACE, prompt.ask(conflict(removed = true)))
     }
 }

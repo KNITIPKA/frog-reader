@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.frogreader.FrogMainScaffold
+import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.ReadingStats
@@ -55,10 +55,9 @@ private fun ProfilePreview(name: String, theme: AppTheme) {
     var menuExpanded by remember { mutableStateOf(false) }
     FrogReaderTheme(theme) {
         FrogMainScaffold(
-            navigationVisible = true,
+            topLevel = true,
             selectedTab = NavTab.PROFILE,
             onTabSelected = {},
-            importVisible = true,
             importing = false,
             importExpanded = menuExpanded,
             onImportExpandedChange = { menuExpanded = it },
@@ -84,8 +83,8 @@ private fun ProfilePreview(name: String, theme: AppTheme) {
 private fun InlineNamePreview() {
     FrogReaderTheme(AppTheme.WHITE) {
         androidx.compose.material3.Surface(
-            color = com.example.frogreader.ui.theme.LocalFrogColors.current.profileBottom,
-            contentColor = com.example.frogreader.ui.theme.LocalFrogColors.current.onProfile,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
         ) {
             ProfileName(name = "John Smith", onSave = {}, initiallyEditing = true)
         }

@@ -1,11 +1,7 @@
 package com.example.frogreader.ui.library
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,8 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,9 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,8 +39,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.R
 import com.example.frogreader.data.StagedImport
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.DockTone
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.dock.dockClearance
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.theme.LocalFrogColors
 
 /**
@@ -79,7 +77,6 @@ fun ImportPreviewScreen(
 ) {
     val frog = LocalFrogColors.current
     val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
     val metadata = staged.metadata
 
     // Decoding even a thumbnail is too much for a frame, so the glow arrives a
@@ -87,23 +84,23 @@ fun ImportPreviewScreen(
     val accent by produceState<Color?>(initialValue = null, staged.contentHash) {
         value = staged.coverBytes?.let { CoverAccent.of(it) }
     }
-    val glow by animateFloatAsState(
+    val glowing = animateFloatAsState(
         targetValue = if (accent != null) 1f else 0f,
-        animationSpec = tween(500),
+        animationSpec = FrogMotion.fill(.004f),
         label = "coverGlow",
     )
 
-    BackHandler(onBack = onCancel)
-
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.surface)
+            .texturedBackground(scheme.surface)
             // The book's colour washing down the top of the page, not just a
             // halo around the artwork. This is the part that makes the screen
             // feel like it belongs to the book rather than to the app.
             .drawBehind {
                 val colour = accent ?: return@drawBehind
+                val glow = glowing.value
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
@@ -114,13 +111,7 @@ fun ImportPreviewScreen(
                         endY = size.height * 0.62f,
                     ),
                 )
-            }
-            // Swallows taps so nothing behind the overlay can be reached.
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            ),
+            },
     ) {
         Column(
             modifier = Modifier
@@ -140,6 +131,7 @@ fun ImportPreviewScreen(
                     // above and below were the gap under the artwork.
                     .drawBehind {
                         val colour = accent ?: return@drawBehind
+                        val glow = glowing.value
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -154,7 +146,7 @@ fun ImportPreviewScreen(
                         )
                     }
                     .size(width = 186.dp, height = 274.dp)
-                    .shadow(22.dp, RoundedCornerShape(16.dp))
+                    .shadow(6.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(scheme.surfaceContainerHighest)
 ,
@@ -169,7 +161,7 @@ fun ImportPreviewScreen(
                     )
                 } else {
                     Icon(
-                        Icons.Rounded.AutoStories,
+                        frogIcon(R.drawable.ic_fr_book_open),
                         contentDescription = null,
                         modifier = Modifier.size(52.dp),
                         tint = frog.ink2.copy(alpha = 0.5f),
@@ -291,52 +283,16 @@ fun ImportPreviewScreen(
                 EmbeddedMetadataSection(fields, Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(28.dp + dockClearance()))
         }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 10.dp, bottom = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MorphingButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onAdd()
-                },
-                color = scheme.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.preview_add).uppercase(),
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.2.sp,
-                    color = scheme.onPrimary,
-                    maxLines = 1,
-                )
-            }
-
-            // Plain text, not a second button. Declining is the quiet option
-            // and should look like one; the back gesture does the same thing.
-            Text(
-                text = stringResource(R.string.dup_action_cancel).uppercase(),
-                fontSize = 11.5.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = frog.ink2,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onCancel)
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-            )
-        }
+    }
+    ScreenDock(DockSpec(listOf(
+        DockItem("import:cancel", frogIcon(R.drawable.ic_fr_x), stringResource(R.string.dup_action_cancel),
+            DockTone.QUIET, weight = .62f, onClick = onCancel),
+        DockItem("import:add", frogIcon(R.drawable.ic_fr_book_plus), stringResource(R.string.preview_add),
+            DockTone.SAVE, selected = true) {
+            onAdd()
+        },
+    )))
     }
 }

@@ -1,23 +1,8 @@
 package com.example.frogreader.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,38 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,62 +34,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.update.UpdateFailure
-import com.example.frogreader.data.update.UpdateTransfer
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.theme.cardInsetSurface
+import com.example.frogreader.ui.theme.cardSurface
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private const val COLLAPSED_BULLET_LIMIT = 4
-
-internal val ExpressiveChevronSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow,
-)
-
-internal fun expressiveExpandEnter(): EnterTransition =
-    expandVertically(
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        expandFrom = Alignment.Top,
-    ) + fadeIn(animationSpec = tween(durationMillis = 180))
-
-internal fun expressiveExpandExit(): ExitTransition =
-    shrinkVertically(
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        shrinkTowards = Alignment.Top,
-    ) + fadeOut(animationSpec = tween(durationMillis = 120))
 
 internal data class TimelineReleaseItem(
     val key: String,
@@ -155,10 +91,9 @@ internal fun VersionTransitionCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SettingsCardShape,
-        color = colors.surfaceContainerLowest,
+        color = colors.cardSurface,
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -179,7 +114,7 @@ internal fun VersionTransitionCard(
                         contentColor = colors.onSurfaceVariant,
                     )
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        imageVector = frogIcon(R.drawable.ic_fr_arrow_right),
                         contentDescription = null,
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -319,12 +254,6 @@ private fun ReleaseTimelineNode(
 ) {
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable(release.key) { mutableStateOf(defaultExpanded) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = ExpressiveChevronSpring,
-        label = "timelineChevronRotation",
-    )
-    val parsed = remember(release.notes) { UpdateChangelogParser.parse(release.notes) }
     val formattedDate = remember(release.publishedAt) { formatReleaseDate(release.publishedAt) }
     val expandStateText = stringResource(if (expanded) R.string.updates_expanded else R.string.updates_collapsed)
 
@@ -416,13 +345,9 @@ private fun ReleaseTimelineNode(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            color = colors.surfaceContainerLowest,
+            color = colors.cardSurface,
             contentColor = colors.onSurface,
             tonalElevation = 0.dp,
-            border = BorderStroke(
-                width = if (release.isLatest) 1.5.dp else 1.dp,
-                color = if (release.isLatest) colors.primary else colors.outlineVariant,
-            ),
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -481,18 +406,19 @@ private fun ReleaseTimelineNode(
                         }
                     }
                     Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                        imageVector = frogIcon(R.drawable.ic_fr_chevron_down),
                         contentDescription = null,
                         tint = colors.onSurfaceVariant,
-                        modifier = Modifier.rotate(chevronRotation),
+                        modifier = Modifier.turnedWhen(expanded),
                     )
                 }
 
                 AnimatedVisibility(
                     visible = expanded,
-                    enter = expressiveExpandEnter(),
-                    exit = expressiveExpandExit(),
+                    enter = FrogMotion.unfold(),
+                    exit = FrogMotion.fold(),
                 ) {
+                    val parsed = remember(release.notes) { UpdateChangelogParser.parse(release.notes) }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -556,11 +482,6 @@ private fun ReleaseCategoryCard(
         ReleaseCategory.OTHER -> section.heading.ifBlank { stringResource(R.string.updates_category_other) }
     }
     var showAll by rememberSaveable(releaseKey, section.category.name) { mutableStateOf(false) }
-    val showAllRotation by animateFloatAsState(
-        targetValue = if (showAll) 180f else 0f,
-        animationSpec = ExpressiveChevronSpring,
-        label = "showAllChevronRotation",
-    )
     val hasMore = section.items.size > COLLAPSED_BULLET_LIMIT
     val initialItems = remember(section.items) { section.items.take(COLLAPSED_BULLET_LIMIT) }
     val extraItems = remember(section.items) {
@@ -570,7 +491,7 @@ private fun ReleaseCategoryCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerLow,
+        color = colors.cardInsetSurface,
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
     ) {
@@ -617,20 +538,13 @@ private fun ReleaseCategoryCard(
                 }
             }
 
-            initialItems.forEach { item ->
-                ChangelogBulletRow(item)
-            }
-
-            if (extraItems.isNotEmpty()) {
-                AnimatedVisibility(
-                    visible = showAll,
-                    enter = expressiveExpandEnter(),
-                    exit = expressiveExpandExit(),
-                ) {
+            Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    initialItems.forEach { item -> ChangelogBulletRow(item) }
+                }
+                Unfolding(showAll && extraItems.isNotEmpty(), gap = 8.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        extraItems.forEach { item ->
-                            ChangelogBulletRow(item)
-                        }
+                        extraItems.forEach { item -> ChangelogBulletRow(item) }
                     }
                 }
             }
@@ -640,21 +554,23 @@ private fun ReleaseCategoryCard(
                     onClick = { showAll = !showAll },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text(
-                        text = if (showAll) {
-                            stringResource(R.string.updates_show_less)
-                        } else {
-                            stringResource(R.string.updates_show_all, section.items.size)
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Swap(showAll, alignment = Alignment.CenterStart) { all ->
+                        Text(
+                            text = if (all) {
+                                stringResource(R.string.updates_show_less)
+                            } else {
+                                stringResource(R.string.updates_show_all, section.items.size)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                        imageVector = frogIcon(R.drawable.ic_fr_chevron_down),
                         contentDescription = null,
                         modifier = Modifier
                             .size(18.dp)
-                            .rotate(showAllRotation),
+                            .turnedWhen(showAll),
                     )
                 }
             }
@@ -684,568 +600,6 @@ private fun ChangelogBulletRow(item: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun UpdateTransferHero(
-    transfer: UpdateTransfer,
-    hasInstallPermission: Boolean,
-    onMinimize: () -> Unit,
-    onCancel: () -> Unit,
-    onInstall: () -> Unit,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-    showActionButton: Boolean = true,
-) {
-    val colors = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val heroStroke = remember(density) {
-        Stroke(width = with(density) { 8.dp.toPx() }, cap = StrokeCap.Round)
-    }
-    val heroTrackStroke = remember(density) {
-        Stroke(width = with(density) { 8.dp.toPx() }, cap = StrokeCap.Round)
-    }
-
-    when (transfer) {
-        is UpdateTransfer.Downloading -> {
-            val rawProgress = if (transfer.update.size > 0L) {
-                (transfer.bytes.toFloat() / transfer.update.size.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-            val animatedProgress by animateFloatAsState(
-                targetValue = rawProgress,
-                animationSpec = tween(durationMillis = 300, easing = LinearEasing),
-                label = "updateDownloadProgress",
-            )
-            val percent = (animatedProgress * 100f).roundToInt().coerceIn(0, 100)
-            val downloaded = formatUpdateBytes(transfer.bytes)
-            val total = formatUpdateBytes(transfer.update.size)
-            val detail = transfer.bytesPerSecond?.takeIf { it > 0L }?.let { speed ->
-                stringResource(R.string.updates_progress_speed, downloaded, total, formatUpdateBytes(speed))
-            } ?: stringResource(R.string.updates_progress, downloaded, total)
-
-            Surface(
-                modifier = modifier.fillMaxWidth(),
-                shape = SettingsCardShape,
-                color = colors.surfaceContainerLowest,
-                contentColor = colors.onSurface,
-                tonalElevation = 0.dp,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.updates_downloading),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.primary,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        text = transfer.update.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Box(
-                        modifier = Modifier.size(180.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularWavyProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier.size(180.dp),
-                            color = colors.primary,
-                            trackColor = colors.surfaceContainerHighest,
-                            stroke = heroStroke,
-                            trackStroke = heroTrackStroke,
-                        )
-                        Text(
-                            text = stringResource(R.string.updates_download_percent, percent),
-                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.onSurface,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onCancel,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.updates_cancel_short))
-                        }
-                        FilledTonalButton(
-                            onClick = onMinimize,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.updates_minimize))
-                        }
-                    }
-                }
-            }
-        }
-
-        is UpdateTransfer.Verifying -> {
-            IndeterminateTransferCard(
-                title = stringResource(R.string.updates_verifying),
-                subtitle = stringResource(R.string.updates_verifying_detail),
-                versionTitle = transfer.update.title,
-                stroke = heroStroke,
-                trackStroke = heroTrackStroke,
-                modifier = modifier,
-            )
-        }
-
-        is UpdateTransfer.Installing -> {
-            IndeterminateTransferCard(
-                title = stringResource(R.string.updates_waiting_installer),
-                subtitle = stringResource(R.string.updates_waiting_installer_detail),
-                versionTitle = transfer.update.title,
-                stroke = heroStroke,
-                trackStroke = heroTrackStroke,
-                modifier = modifier,
-            )
-        }
-
-        is UpdateTransfer.Ready -> {
-            val needsPermission = !hasInstallPermission || transfer.installError == UpdateFailure.PERMISSION
-            val otherError = transfer.installError?.takeIf { it != UpdateFailure.PERMISSION }
-
-            when {
-                otherError != null -> {
-                    FailedTransferCard(
-                        title = transfer.update.title,
-                        message = stringResource(updateFailureMessageRes(otherError)),
-                        actionLabel = stringResource(R.string.updates_try_again),
-                        onAction = onInstall,
-                        showActionButton = showActionButton,
-                        modifier = modifier,
-                    )
-                }
-                needsPermission -> {
-                    Surface(
-                        modifier = modifier.fillMaxWidth(),
-                        shape = SettingsCardShape,
-                        color = colors.surfaceContainerLowest,
-                        contentColor = colors.onSurface,
-                        tonalElevation = 0.dp,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                SettingsIconCircle(
-                                    icon = Icons.Rounded.Security,
-                                    containerColor = colors.primaryContainer,
-                                    tint = colors.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = stringResource(R.string.updates_permission_title),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.updates_permission_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                            if (showActionButton) {
-                                Button(
-                                    onClick = onInstall,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Text(stringResource(R.string.updates_allow_and_install))
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    Surface(
-                        modifier = modifier.fillMaxWidth(),
-                        shape = SettingsCardShape,
-                        color = colors.surfaceContainerLowest,
-                        contentColor = colors.onSurface,
-                        tonalElevation = 0.dp,
-                        border = BorderStroke(1.dp, colors.primary),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                SettingsIconCircle(
-                                    icon = Icons.Rounded.CheckCircle,
-                                    containerColor = colors.primaryContainer,
-                                    tint = colors.onPrimaryContainer,
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.updates_ready),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.primary,
-                                    )
-                                    Text(
-                                        text = transfer.update.title,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.onSurface,
-                                    )
-                                }
-                            }
-                            if (showActionButton) {
-                                Button(
-                                    onClick = onInstall,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Text(stringResource(R.string.updates_install_update))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        is UpdateTransfer.Failed -> {
-            FailedTransferCard(
-                title = transfer.update.title,
-                message = stringResource(updateFailureMessageRes(transfer.reason)),
-                actionLabel = stringResource(R.string.updates_retry),
-                onAction = onRetry,
-                showActionButton = showActionButton,
-                modifier = modifier,
-            )
-        }
-
-        UpdateTransfer.Idle -> Unit
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun IndeterminateTransferCard(
-    title: String,
-    subtitle: String,
-    versionTitle: String,
-    stroke: Stroke,
-    trackStroke: Stroke,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = SettingsCardShape,
-        color = colors.surfaceContainerLowest,
-        contentColor = colors.onSurface,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = versionTitle,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            CircularWavyProgressIndicator(
-                modifier = Modifier.size(140.dp),
-                color = colors.primary,
-                trackColor = colors.surfaceContainerHighest,
-                stroke = stroke,
-                trackStroke = trackStroke,
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics {
-                    heading()
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FailedTransferCard(
-    title: String,
-    message: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    showActionButton: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = SettingsCardShape,
-        color = colors.errorContainer,
-        contentColor = colors.onErrorContainer,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SettingsIconCircle(
-                    icon = Icons.Rounded.ErrorOutline,
-                    containerColor = colors.error,
-                    tint = colors.onError,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.onErrorContainer,
-                    )
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onErrorContainer,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-            if (showActionButton) {
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.error,
-                        contentColor = colors.onError,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(actionLabel)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun LibraryUpdateBanner(
-    offerTitle: String,
-    statusLabel: String,
-    isReady: Boolean,
-    downloadProgress: Float?,
-    isFailed: Boolean,
-    onClick: () -> Unit,
-    onDismiss: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "bannerPressScale",
-    )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (pressed) 16.dp else 22.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "bannerPressCorner",
-    )
-
-    val containerColor = if (isFailed) colors.errorContainer else colors.surfaceContainerLowest
-    val contentColor = if (isFailed) colors.onErrorContainer else colors.onSurface
-    val accentColor = if (isFailed) colors.error else colors.primary
-    val badgeBg = when {
-        isFailed -> colors.error
-        isReady -> colors.primary
-        else -> colors.primaryContainer
-    }
-    val badgeFg = when {
-        isFailed -> colors.onError
-        isReady -> colors.onPrimary
-        else -> colors.onPrimaryContainer
-    }
-    val chevronColor = if (isFailed) colors.onErrorContainer else colors.onSurfaceVariant
-
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        contentColor = contentColor,
-        tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, if (isFailed) colors.error else colors.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 14.dp,
-                    top = 10.dp,
-                    end = if (onDismiss != null) 4.dp else 14.dp,
-                    bottom = 10.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(badgeBg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        downloadProgress != null -> {
-                            CircularProgressIndicator(
-                                progress = { downloadProgress.coerceIn(0f, 1f) },
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp,
-                                color = badgeFg,
-                                trackColor = colors.surfaceContainerHighest,
-                            )
-                        }
-                        else -> {
-                            Icon(
-                                imageVector = when {
-                                    isFailed -> Icons.Rounded.ErrorOutline
-                                    isReady -> Icons.Rounded.SystemUpdate
-                                    else -> Icons.Rounded.Download
-                                },
-                                contentDescription = null,
-                                tint = badgeFg,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isFailed) colors.onErrorContainer else accentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = offerTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = chevronColor,
-                    modifier = Modifier.size(20.dp),
-                )
-
-                if (onDismiss != null) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(20.dp)
-                            .background(if (isFailed) colors.error else colors.outlineVariant),
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.updates_close_notice),
-                            tint = chevronColor,
-                        )
-                    }
-                }
-            }
-
-            if (downloadProgress != null) {
-                LinearProgressIndicator(
-                    progress = { downloadProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = if (onDismiss != null) 10.dp else 0.dp),
-                    color = colors.primary,
-                    trackColor = colors.surfaceContainerHighest,
-                )
-            }
-        }
-    }
-}
-
 private data class CategoryPalette(
     val icon: ImageVector,
     val container: Color,
@@ -1257,27 +611,27 @@ private fun categoryPalette(category: ReleaseCategory): CategoryPalette {
     val colors = MaterialTheme.colorScheme
     return when (category) {
         ReleaseCategory.NEW -> CategoryPalette(
-            icon = Icons.Rounded.AutoAwesome,
+            icon = frogIcon(R.drawable.ic_fr_sparkles),
             container = colors.primaryContainer,
             onContainer = colors.onPrimaryContainer,
         )
         ReleaseCategory.PERFORMANCE -> CategoryPalette(
-            icon = Icons.Rounded.Speed,
+            icon = frogIcon(R.drawable.ic_fr_gauge),
             container = colors.tertiaryContainer,
             onContainer = colors.onTertiaryContainer,
         )
         ReleaseCategory.FIXES -> CategoryPalette(
-            icon = Icons.Rounded.BugReport,
+            icon = frogIcon(R.drawable.ic_fr_bug),
             container = colors.secondaryContainer,
             onContainer = colors.onSecondaryContainer,
         )
         ReleaseCategory.IMPROVEMENTS -> CategoryPalette(
-            icon = Icons.Rounded.Tune,
+            icon = frogIcon(R.drawable.ic_fr_sliders_horizontal),
             container = colors.surfaceContainerHigh,
             onContainer = colors.onSurface,
         )
         ReleaseCategory.OTHER -> CategoryPalette(
-            icon = Icons.AutoMirrored.Rounded.Notes,
+            icon = frogIcon(R.drawable.ic_fr_file_text),
             container = colors.surfaceContainer,
             onContainer = colors.onSurfaceVariant,
         )

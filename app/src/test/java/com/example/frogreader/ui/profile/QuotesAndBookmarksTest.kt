@@ -66,6 +66,17 @@ class QuotesAndBookmarksTest {
         assertTrue(bookQuotesAndBookmarks(listOf(a, b), "a", "Foreign", false)!!.bookmarks.isEmpty())
     }
 
+    @Test fun `bookmarks in book order follow their place and keep lost ones last`() {
+        val bookmarks = listOf(
+            Bookmark("lost", 0, 0, "lost", 4, orphaned = true),
+            Bookmark("late", 90, 3, "late", 3),
+            Bookmark("early", 10, 1, "early", 2),
+            Bookmark("typed", 0, 9, "typed", 1, documentLocation = DocumentLocation.Reflowable(1, 50, 0)),
+        )
+        assertEquals(listOf("early", "typed", "late", "lost"), sortedBookmarks(bookmarks, newestFirst = false).map { it.id })
+        assertEquals(listOf("lost", "late", "early", "typed"), sortedBookmarks(bookmarks, newestFirst = true).map { it.id })
+    }
+
     @Test fun `directory includes bookmark-only books and sorts by latest saved item`() {
         val a = book("a", listOf(Quote("q", "text", 0, 10)))
         val b = book("b").copy(bookmarks = listOf(Bookmark("b1", 0, 0, "Bookmark-only preview", 20)))

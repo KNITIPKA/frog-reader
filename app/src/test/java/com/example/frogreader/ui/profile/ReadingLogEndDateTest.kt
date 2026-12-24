@@ -38,4 +38,21 @@ class ReadingLogEndDateTest {
         assertNull(resumed.finishedAtMillis)
         assertEquals(ReadingLogStatus.IN_PROGRESS, resumed.status)
     }
+
+    @Test fun `trying another status and coming back keeps the original ending`() {
+        val finished = ongoing.copy(status = ReadingLogStatus.FINISHED, finishedOn = ReadingLogDate(2026, 10, 8), finishedAtMillis = 100)
+        val back = finished.withEditedStatus(ReadingLogStatus.IN_PROGRESS, finished).withEditedStatus(ReadingLogStatus.FINISHED, finished)
+        assertEquals(finished, back)
+        val abandoned = finished.withEditedStatus(ReadingLogStatus.ABANDONED, finished)
+        assertEquals(finished.finishedOn, abandoned.finishedOn)
+        assertNull(abandoned.finishedAtMillis)
+    }
+
+    @Test fun `days are counted from the first to the last one only for whole dates`() {
+        val entry = ongoing.copy(status = ReadingLogStatus.FINISHED, startedOn = ReadingLogDate(2026, 10, 28), finishedOn = ReadingLogDate(2026, 11, 28))
+        assertEquals(32, readingLogDays(entry))
+        assertEquals(1, readingLogDays(entry.copy(finishedOn = entry.startedOn)))
+        assertNull(readingLogDays(entry.copy(finishedOn = ReadingLogDate(2026, 11))))
+        assertNull(readingLogDays(entry.copy(startedOn = null)))
+    }
 }

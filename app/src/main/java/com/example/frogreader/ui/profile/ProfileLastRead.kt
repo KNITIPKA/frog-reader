@@ -2,20 +2,14 @@ package com.example.frogreader.ui.profile
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
-import com.example.frogreader.ui.theme.LocalFrogColors
 
 internal enum class LastReadUnit { JUST_NOW, MINUTES, HOURS, DAYS }
 internal data class LastReadAge(val unit: LastReadUnit, val count: Long = 0)
@@ -42,9 +36,8 @@ internal fun ProfileLastRead(lastReadAtMillis: Long?, nowMillis: Long) {
         LastReadUnit.HOURS -> stringResource(R.string.profile_last_read_hours, age.count)
         LastReadUnit.DAYS -> stringResource(R.string.profile_last_read_days, age.count)
     }
-    val ink = LocalFrogColors.current.onProfile
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(14.dp), tint = ink)
         Text(
             stringResource(R.string.profile_last_read, time),
             color = ink,

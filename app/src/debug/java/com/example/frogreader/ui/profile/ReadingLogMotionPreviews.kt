@@ -6,7 +6,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import com.example.frogreader.ui.motion.risingPage
+import com.example.frogreader.ui.motion.underRisingPage
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -37,11 +38,11 @@ import com.example.frogreader.ui.theme.FrogReaderTheme
     FrogReaderTheme(theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.padding(top = 24.dp, bottom = 24.dp)) {
-                Box(Modifier.graphicsLayer { alpha = 1f - progress }) {
+                Box(Modifier.underRisingPage { progress }) {
                     ReadingLogContent(listOf(entry), true, false, null, ReadingLogSort.FINISHED_NEWEST,
-                        remember { SnackbarHostState() }, onFabStateChange = {})
+                        remember { SnackbarHostState() })
                 }
-                ReadingLogPageLayer(readingLogPagePresentation(true, progress), fromFab = editor.isNew) {
+                Box(Modifier.fillMaxSize().risingPage { progress }) {
                     ReadingLogEditorForm(editor, false, null, ReadingLogActions(), {})
                 }
             }

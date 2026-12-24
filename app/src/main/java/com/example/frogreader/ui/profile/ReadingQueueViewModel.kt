@@ -47,15 +47,19 @@ internal sealed interface ReadingQueueEvent {
     data class Failed(val message: Int = R.string.reading_queue_save_failed) : ReadingQueueEvent
     data class Deleted(val entry: ReadingQueueEntry, val index: Int) : ReadingQueueEvent
     data class OpenBook(val id: String) : ReadingQueueEvent
+    /** An entry or its file was saved, or the draft could not be. */
+    data class Saved(val ok: Boolean) : ReadingQueueEvent
 }
 
 internal class ReadingQueueViewModel(
     private val repository: BookRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    private val _entries = MutableStateFlow<List<ReadingQueueEntry>>(emptyList())
+    // The library is normally loaded by now: the first frame already shows the books.
+    private val loaded = repository.isLoaded.value
+    private val _entries = MutableStateFlow(if (loaded) repository.readingQueue.value else emptyList())
     val entries = _entries.asStateFlow()
-    private val _ready = MutableStateFlow(false)
+    private val _ready = MutableStateFlow(loaded)
     val ready = _ready.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
@@ -120,6 +124,7 @@ internal class ReadingQueueViewModel(
                     draft.attachment?.takeIf { it != draft.originalAttachment }?.let { cleanup(it) }
                 } else {
                     repository.attachReadingQueueFile(target, prepared)
+                    eventsChannel.send(ReadingQueueEvent.Saved(ok = true))
                 }
                 prepared = null // Owned by the saved draft or the durable entry now.
             } catch (e: CancellationException) { throw e }
@@ -135,10 +140,10 @@ internal class ReadingQueueViewModel(
     fun removeDraftFile() {
         if (_busy.value) return
         val current = _editor.value ?: return
-        // An existing saved attachment is replaced through Add a file; this action only cancels a draft file.
-        val attachment = current.attachment?.takeIf { it != current.originalAttachment } ?: return
-        setEditor(current.copy(attachment = current.originalAttachment))
-        cleanup(attachment)
+        val attachment = current.attachment ?: return
+        setEditor(current.copy(attachment = null, failed = false))
+        // Leave the saved copy intact until the edit is committed.
+        if (attachment != current.originalAttachment) cleanup(attachment)
     }
 
     fun save() {
@@ -147,11 +152,17 @@ internal class ReadingQueueViewModel(
         _busy.value = true
         viewModelScope.launch {
             try {
-                val id = repository.saveReadingQueueEntry(current.id, current.title, current.author, current.note, current.attachment)
+                val id = repository.saveReadingQueueEntry(current.id, current.title, current.author, current.note,
+                    current.attachment, detachAttachment = current.originalAttachment != null && current.attachment == null)
                 setEditor(null)
+                eventsChannel.send(ReadingQueueEvent.Saved(ok = true))
+                current.originalAttachment?.takeIf { it != current.attachment }?.let { cleanup(it) }
                 if (current.id == null) savedState["readingListScrollTarget"] = id
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _editor.value?.let { setEditor(it.copy(failed = true)) } }
+            catch (_: Exception) {
+                _editor.value?.let { setEditor(it.copy(failed = true)) }
+                eventsChannel.send(ReadingQueueEvent.Saved(ok = false))
+            }
             finally { _busy.value = false; drainUndos() }
         }
     }

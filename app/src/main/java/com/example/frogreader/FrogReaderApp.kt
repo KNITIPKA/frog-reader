@@ -17,6 +17,7 @@ import com.example.frogreader.ui.reader.CachedSvgDecoder
 import com.example.frogreader.ui.reader.EpubImageFetcher
 import com.example.frogreader.ui.reader.EpubImageKeyer
 import com.example.frogreader.ui.reader.EpubImageStringMapper
+import com.example.frogreader.ui.reader.MermaidSvgRenderer
 import com.example.frogreader.ui.reader.pdf.PdfSandboxWarmup
 import java.io.File
 import com.example.frogreader.data.BookRepository
@@ -44,6 +45,7 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration
         BackupRepository(this, bookRepository, statsRepository, settingsRepository)
     }
     internal val pdfSandboxWarmup: PdfSandboxWarmup by lazy { PdfSandboxWarmup(this) }
+    internal val mermaidSvgRenderer by lazy { MermaidSvgRenderer(this) }
     internal val githubUpdates: GitHubUpdates? by lazy {
         if (BuildConfig.GITHUB_UPDATES) {
             createUpdateBackend(this)?.let { GitHubUpdates(this, it) }
@@ -79,7 +81,12 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration
 
         // Warm DataStore settings, first-launch marker, and SQLite library snapshot in parallel
         // off the main thread. StatsRepository warms lazily when Profile or backup needs it.
-        startupScope.launch { runCatching { settingsRepository.appSettings.first() } }
+        startupScope.launch {
+            runCatching {
+                settingsRepository.startGoalHistory()
+                settingsRepository.appSettings.first()
+            }
+        }
         startupScope.launch { runCatching { settingsRepository.shouldShowWelcome() } }
         bookRepository.startWarmup()
         startupScope.launch {

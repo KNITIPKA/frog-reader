@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,20 +32,15 @@ import com.example.frogreader.ui.theme.FrogReaderTheme
     FrogReaderTheme(theme, dynamicColor = dynamic) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                FrogSnackbar(previewData("“The Murder of Roger Ackroyd” added to your library"))
-                FrogSnackbar(previewData("“The Murder of Roger Ackroyd” removed from your reading log", "Undo", true))
-                FrogSnackbar(previewData("Could not save your changes. Please try again.", dismiss = true))
+                FrogSnackbar(previewData("“The Murder of Roger Ackroyd” added to your library", MessageTone.DONE))
+                FrogSnackbar(previewData("“The Murder of Roger Ackroyd” removed from your reading log", MessageTone.REMOVED, "Undo"))
+                FrogSnackbar(previewData("Could not save your changes. Please try again.", MessageTone.PROBLEM))
             }
         }
     }
 }
-private fun previewData(message: String, action: String? = null, dismiss: Boolean = false) = object : SnackbarData {
-    override val visuals = object : SnackbarVisuals {
-        override val message = message
-        override val actionLabel = action
-        override val withDismissAction = dismiss
-        override val duration = SnackbarDuration.Short
-    }
+private fun previewData(message: String, tone: MessageTone, action: String? = null) = object : SnackbarData {
+    override val visuals = FrogMessage(message, tone, action, SnackbarDuration.Short)
     override fun performAction() = Unit
     override fun dismiss() = Unit
 }

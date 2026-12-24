@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.profile
 
+import com.example.frogreader.testfixtures.testWorkspace
 import androidx.lifecycle.SavedStateHandle
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.model.Book
@@ -21,7 +22,7 @@ class QuotesAndBookmarksViewModelTest {
     private val quote = Quote("q", "A passage", 0, 1, note = "Original thought")
     private val book = Book("b", "Title", format = BookFormat.EPUB, addedAtMillis = 0, quotes = listOf(quote))
 
-    private class NotesRepository(book: Book) : BookRepository(null) {
+    private class NotesRepository(book: Book) : BookRepository(filesRootOverride = testWorkspace("test_files")) {
         override val books = MutableStateFlow(listOf(book))
         var fail = false
         override fun bookById(bookId: String) = books.value.firstOrNull { it.id == bookId }

@@ -1,46 +1,17 @@
 package com.example.frogreader.ui.settings
 
-import com.example.frogreader.ui.components.FrogSnackbarHost
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.components.showMessage
+import com.example.frogreader.ui.components.MessageTone
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -48,41 +19,35 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.BackupFrequency
 import com.example.frogreader.data.StorageBreakdown
 import com.example.frogreader.data.effectiveTheme
+import com.example.frogreader.ui.components.FrogSnackbarHost
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.nav.InnerPages
 import com.example.frogreader.ui.theme.displayNameRes
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class SettingsDestination {
     ROOT,
@@ -91,64 +56,63 @@ private enum class SettingsDestination {
     PRIVACY,
     BACKUP,
     STORAGE,
+    REMOVED,
 }
 
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
-    backupViewModel: BackupViewModel? = null,
-    storageViewModel: StorageViewModel? = null,
+    backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
+    storageViewModel: StorageViewModel = viewModel(factory = StorageViewModel.Factory),
     onOpenUpdates: (() -> Unit)? = null,
     updateSubtitle: String? = null,
     updateBadgeLabel: String? = null,
     updateBanner: (@Composable () -> Unit)? = null,
     onDismissUpdateBanner: () -> Unit = {},
+    onOpenReading: (String) -> Unit = {},
+    onOpenPassages: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val settingsRepository = remember(context) {
-        (context.applicationContext as? FrogReaderApp)?.settingsRepository
-    }
-    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val backupFrequencyFlow = remember(backupViewModel, settingsRepository) {
-        backupViewModel?.frequency ?: settingsRepository?.backupFrequency ?: emptyFlow()
-    }
-    val lastBackupAtFlow = remember(backupViewModel, settingsRepository) {
-        backupViewModel?.lastBackupAt ?: settingsRepository?.lastBackupAt ?: emptyFlow()
-    }
-    val backupFrequency by backupFrequencyFlow.collectAsStateWithLifecycle(initialValue = BackupFrequency.OFF)
-    val lastBackupAt by lastBackupAtFlow.collectAsStateWithLifecycle(initialValue = null)
-    val injectedStorageState = storageViewModel?.uiState?.collectAsStateWithLifecycle()?.value
-    var latestStorageBreakdown by remember { mutableStateOf<StorageBreakdown?>(null) }
-    val storageBreakdown = injectedStorageState?.snapshot?.breakdown ?: latestStorageBreakdown
+    val saved by viewModel.state.collectAsStateWithLifecycle()
+    // Read within a frame or two. Until then nothing is shown: defaults would visibly flip to the real choices.
+    val state = saved ?: return
+    val settings = state.app
+    val storage by storageViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val externalAppSaveFailed = stringResource(R.string.external_text_save_failed)
     var destination by rememberSaveable { mutableStateOf(SettingsDestination.ROOT) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var storageSeen by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(destination != SettingsDestination.ROOT) {
-        destination = SettingsDestination.ROOT
+    LaunchedEffect(destination) {
+        // Named in the list from the next visit on, not while the page is still sliding over it.
+        if (destination != SettingsDestination.STORAGE) return@LaunchedEffect
+        delay(600)
+        storageSeen = true
+    }
+    LaunchedEffect(storageViewModel) {
+        // Measured ahead, so Storage opens with its numbers. After the page has arrived: this reads a lot of files.
+        delay(600)
+        if (storageViewModel.uiState.value.snapshot == null) storageViewModel.refresh()
     }
 
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = destination,
-            transitionSpec = { settingsTransition() },
-            label = "settingsPage",
-        ) { page ->
+        InnerPages(listOf(SettingsDestination.ROOT, destination).distinct(), onBack = { destination = SettingsDestination.ROOT }) { page ->
             when (page) {
                 SettingsDestination.ROOT -> SettingsEntryPage(
                     settings = settings,
-                    backupFrequency = backupFrequency,
-                    lastBackupAt = lastBackupAt,
-                    storageBreakdown = storageBreakdown,
+                    backupFrequency = state.backupFrequency,
+                    lastBackupAt = state.lastBackupAt,
+                    storageBreakdown = storage.snapshot?.breakdown?.takeIf { storageSeen },
                     onBack = onBack,
                     onOpenTheme = { destination = SettingsDestination.THEME },
                     onOpenReading = { destination = SettingsDestination.READING },
                     onOpenPrivacy = { destination = SettingsDestination.PRIVACY },
                     onOpenBackup = { destination = SettingsDestination.BACKUP },
                     onOpenStorage = { destination = SettingsDestination.STORAGE },
+                    onOpenRemoved = { destination = SettingsDestination.REMOVED },
                     onOpenAbout = { showAbout = true },
                     onOpenUpdates = onOpenUpdates,
                     updateSubtitle = updateSubtitle,
@@ -168,7 +132,7 @@ fun SettingsScreen(
                     onUpdate = viewModel::update,
                     saveExternalApp = viewModel::saveExternalApp,
                     onExternalAppSaveFailed = {
-                        scope.launch { snackbarHostState.showSnackbar(externalAppSaveFailed) }
+                        scope.launch { snackbarHostState.showMessage(externalAppSaveFailed, MessageTone.PROBLEM) }
                     },
                     onBack = { destination = SettingsDestination.ROOT },
                 )
@@ -180,31 +144,30 @@ fun SettingsScreen(
                 )
 
                 SettingsDestination.BACKUP -> {
-                    val activeBackupViewModel = backupViewModel ?: viewModel(factory = BackupViewModel.Factory)
-                    LaunchedEffect(activeBackupViewModel) {
-                        activeBackupViewModel.activate()
-                    }
+                    LaunchedEffect(backupViewModel) { backupViewModel.activate() }
                     BackupSettingsPage(
                         settings = settings,
                         onUpdate = viewModel::update,
-                        viewModel = activeBackupViewModel,
+                        viewModel = backupViewModel,
                         onBack = { destination = SettingsDestination.ROOT },
                     )
                 }
 
-                SettingsDestination.STORAGE -> {
-                    val activeStorageViewModel = storageViewModel ?: viewModel(factory = StorageViewModel.Factory)
-                    StorageSettingsPage(
-                        viewModel = activeStorageViewModel,
-                        onBack = { destination = SettingsDestination.ROOT },
-                        onShowMessage = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                        onSnapshotMeasured = { snapshot ->
-                            latestStorageBreakdown = snapshot.breakdown
-                        },
-                    )
-                }
+                SettingsDestination.REMOVED -> RemovedBooksPage(
+                    onBack = { destination = SettingsDestination.ROOT },
+                    onOpenReading = onOpenReading,
+                    onOpenPassages = onOpenPassages,
+                    onShowMessage = { message, tone ->
+                        scope.launch { snackbarHostState.showMessage(message, tone) }
+                    },
+                )
+                SettingsDestination.STORAGE -> StorageSettingsPage(
+                    viewModel = storageViewModel,
+                    onBack = { destination = SettingsDestination.ROOT },
+                    onShowMessage = { message, tone ->
+                        scope.launch { snackbarHostState.showMessage(message, tone) }
+                    },
+                )
             }
         }
 
@@ -218,25 +181,14 @@ fun SettingsScreen(
     }
 
     if (showAbout) {
-        AboutDialog(
+        AboutSheet(
             onDismiss = { showAbout = false },
             onOpenFailed = { message ->
                 showAbout = false
-                scope.launch { snackbarHostState.showSnackbar(message) }
+                scope.launch { snackbarHostState.showMessage(message, MessageTone.PROBLEM) }
             },
         )
     }
-}
-
-private fun AnimatedContentTransitionScope<SettingsDestination>.settingsTransition(): ContentTransform {
-    val forward = targetState != SettingsDestination.ROOT
-    val direction = if (forward) {
-        AnimatedContentTransitionScope.SlideDirection.Left
-    } else {
-        AnimatedContentTransitionScope.SlideDirection.Right
-    }
-    return (slideIntoContainer(towards = direction) + fadeIn()) togetherWith
-        (slideOutOfContainer(towards = direction) + fadeOut())
 }
 
 @Composable
@@ -252,6 +204,7 @@ internal fun SettingsEntryPage(
     onOpenAbout: () -> Unit,
     storageBreakdown: StorageBreakdown? = null,
     onOpenStorage: () -> Unit = {},
+    onOpenRemoved: () -> Unit = {},
     onOpenUpdates: (() -> Unit)? = null,
     updateSubtitle: String? = null,
     updateBadgeLabel: String? = null,
@@ -261,127 +214,14 @@ internal fun SettingsEntryPage(
     val systemDark = isSystemInDarkTheme()
     val effectiveTheme = settings.effectiveTheme(systemDark)
     val versionName = installedVersionName()
-    var lastBanner by remember { mutableStateOf(updateBanner) }
-    if (updateBanner != null) lastBanner = updateBanner
-    val dragOffsetY = remember { Animatable(0f) }
-    var bannerHeightPx by remember { mutableIntStateOf(0) }
-    var isFlyingOut by remember { mutableStateOf(false) }
-    val bannerScope = rememberCoroutineScope()
-    val latestOnDismissBanner by rememberUpdatedState(onDismissUpdateBanner)
-    val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 28.dp.toPx() }
-    val dismissVelocityPxPerSec = with(density) { 450.dp.toPx() }
-    val maxDownRubberBandPx = with(density) { 8.dp.toPx() }
-    val minFlyOutPx = with(density) { 120.dp.toPx() }
-    val flyOutExtraPx = with(density) { 36.dp.toPx() }
-
-    LaunchedEffect(updateBanner != null) {
-        if (updateBanner != null) {
-            isFlyingOut = false
-            dragOffsetY.snapTo(0f)
-        }
-    }
-
     SettingsPageScaffold(
         title = stringResource(R.string.settings_title),
         onBack = onBack,
     ) {
-        AnimatedVisibility(
-            visible = updateBanner != null,
-            enter = expandVertically(
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + fadeIn(tween(200)),
-            exit = shrinkVertically(
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            ) + fadeOut(tween(140)),
-        ) {
-            val fadeRangePx = bannerHeightPx.toFloat().coerceAtLeast(minFlyOutPx)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { bannerHeightPx = it.height }
-                    .graphicsLayer {
-                        val currentDragY = dragOffsetY.value
-                        translationY = currentDragY
-                        alpha = if (currentDragY < 0f) {
-                            (1f + currentDragY / fadeRangePx).coerceIn(0f, 1f)
-                        } else {
-                            1f
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        val velocityTracker = VelocityTracker()
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                if (!isFlyingOut) velocityTracker.resetTracking()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (isFlyingOut) return@detectVerticalDragGestures
-                                change.consume()
-                                velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                bannerScope.launch {
-                                    dragOffsetY.snapTo(
-                                        (dragOffsetY.value + dragAmount).coerceAtMost(maxDownRubberBandPx),
-                                    )
-                                }
-                            },
-                            onDragEnd = {
-                                if (isFlyingOut) return@detectVerticalDragGestures
-                                val velocityY = velocityTracker.calculateVelocity().y
-                                if (dragOffsetY.value < -dismissThresholdPx || velocityY < -dismissVelocityPxPerSec) {
-                                    isFlyingOut = true
-                                    val targetY = -(bannerHeightPx.toFloat() + flyOutExtraPx).coerceAtLeast(minFlyOutPx)
-                                    bannerScope.launch {
-                                        dragOffsetY.animateTo(
-                                            targetValue = targetY,
-                                            initialVelocity = velocityY.coerceAtMost(0f),
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
-                                        )
-                                        latestOnDismissBanner()
-                                    }
-                                } else {
-                                    bannerScope.launch {
-                                        dragOffsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                if (isFlyingOut) return@detectVerticalDragGestures
-                                bannerScope.launch {
-                                    dragOffsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                    },
-            ) {
-                lastBanner?.invoke()
-                Spacer(Modifier.height(16.dp))
-            }
-        }
+        UpdateBannerSlot(updateBanner, onDismissUpdateBanner)
         SettingsCard {
             SettingsNavigationRow(
-                icon = Icons.Rounded.Palette,
+                icon = frogIcon(R.drawable.ic_fr_palette),
                 title = stringResource(R.string.settings_theme_title),
                 subtitle = if (settings.followSystemTheme) {
                     stringResource(
@@ -395,11 +235,11 @@ internal fun SettingsEntryPage(
                     )
                 },
                 onClick = onOpenTheme,
-                trailing = { ThemeSwatch() },
+                trailing = { ThemeSwatch(MaterialTheme.colorScheme, 26.dp) },
             )
             SettingsDivider()
             SettingsNavigationRow(
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                icon = frogIcon(R.drawable.ic_fr_book_open),
                 title = stringResource(R.string.settings_reading_title),
                 subtitle = readingSummary(settings),
                 onClick = onOpenReading,
@@ -410,24 +250,31 @@ internal fun SettingsEntryPage(
 
         SettingsCard {
             SettingsNavigationRow(
-                icon = Icons.Rounded.Fingerprint,
+                icon = frogIcon(R.drawable.ic_fr_fingerprint_pattern),
                 title = stringResource(R.string.settings_app_lock_title),
                 subtitle = lockSummary(settings),
                 onClick = onOpenPrivacy,
             )
             SettingsDivider()
             SettingsNavigationRow(
-                icon = Icons.Rounded.CloudUpload,
+                icon = frogIcon(R.drawable.ic_fr_cloud_upload),
                 title = stringResource(R.string.settings_backup_title),
                 subtitle = backupSummary(lastBackupAt, backupFrequency),
                 onClick = onOpenBackup,
             )
             SettingsDivider()
             SettingsNavigationRow(
-                icon = Icons.Rounded.Storage,
+                icon = frogIcon(R.drawable.ic_fr_hard_drive),
                 title = stringResource(R.string.settings_storage_title),
                 subtitle = storageSummary(storageBreakdown),
                 onClick = onOpenStorage,
+            )
+            SettingsDivider()
+            SettingsNavigationRow(
+                icon = frogIcon(R.drawable.ic_fr_archive_restore),
+                title = stringResource(R.string.fr_archive),
+                subtitle = stringResource(R.string.fr_archive_summary),
+                onClick = onOpenRemoved,
             )
         }
 
@@ -436,18 +283,22 @@ internal fun SettingsEntryPage(
         SettingsCard {
             if (onOpenUpdates != null) {
                 SettingsNavigationRow(
-                    icon = Icons.Rounded.SystemUpdate,
+                    icon = frogIcon(R.drawable.ic_fr_circle_arrow_up),
                     title = stringResource(R.string.updates_title),
                     subtitle = updateSubtitle ?: stringResource(R.string.updates_summary),
                     onClick = onOpenUpdates,
-                    trailing = updateBadgeLabel?.let { label ->
-                        { UpdateBadgePill(label) }
+                    trailing = rememberLast(updateBadgeLabel)?.let {
+                        {
+                            Swap(updateBadgeLabel, contentKey = { it != null }) { label ->
+                                if (label != null) UpdateBadgePill(label)
+                            }
+                        }
                     },
                 )
                 SettingsDivider()
             }
             SettingsNavigationRow(
-                icon = Icons.Rounded.Info,
+                icon = frogIcon(R.drawable.ic_fr_info),
                 title = stringResource(R.string.app_name),
                 subtitle = stringResource(R.string.settings_about_summary, versionName),
                 onClick = onOpenAbout,
@@ -505,12 +356,9 @@ private fun backupSummary(lastBackupAt: Long?, frequency: BackupFrequency): Stri
         BackupFrequency.DAILY -> stringResource(R.string.backup_schedule_daily)
         BackupFrequency.WEEKLY -> stringResource(R.string.backup_schedule_weekly)
     }
-    return lastBackupAt?.let {
-        stringResource(
-            R.string.settings_backup_summary,
-            DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)),
-            schedule.lowercase(),
-        )
+    val date = remember(lastBackupAt) { lastBackupAt?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } }
+    return date?.let {
+        stringResource(R.string.settings_backup_summary, it, schedule.lowercase())
     } ?: stringResource(R.string.settings_backup_summary_never, schedule.lowercase())
 }
 
@@ -527,30 +375,6 @@ private fun storageSummary(breakdown: StorageBreakdown?): String {
         stringResource(
             R.string.settings_storage_summary_total_only,
             formatBytes(breakdown.totalBytes),
-        )
-    }
-}
-
-@Composable
-private fun ThemeSwatch() {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(scheme.surface),
-        )
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(scheme.primary),
         )
     }
 }

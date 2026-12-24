@@ -1,8 +1,6 @@
 package com.example.frogreader.ui.profile
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -17,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
+import com.example.frogreader.ui.motion.FrogMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,7 +28,8 @@ internal class ReadingQueueSheetEntrance {
         private set
     var finished by mutableStateOf(false)
         private set
-    var alpha by mutableFloatStateOf(1f)
+    /** How far the panel still is from its place: 1 is below the screen. Only used when no keyboard carries it up. */
+    var below by mutableFloatStateOf(0f)
         private set
     private var openingTarget: Int? = null
 
@@ -46,7 +46,7 @@ internal class ReadingQueueSheetEntrance {
         openingTarget = frame.target
         // Latch the first moving frame: restarts or focus changes must not hide the panel.
         if (frame.bottom > frame.source) {
-            alpha = 1f
+            below = 0f
             visible = true
         }
         if (frame.bottom >= frame.target) reveal()
@@ -54,19 +54,19 @@ internal class ReadingQueueSheetEntrance {
     }
 
     fun reveal() {
-        alpha = 1f
+        below = 0f
         visible = true
         finished = true
     }
 
-    internal fun revealWithFade() {
-        alpha = 0f
+    internal fun revealFromBelow() {
+        below = 1f
         visible = true
         finished = true
     }
 
-    internal fun updateAlpha(value: Float) {
-        alpha = value.coerceIn(0f, 1f)
+    internal fun rise(value: Float) {
+        below = value.coerceIn(0f, 1f)
     }
 }
 
@@ -83,7 +83,6 @@ internal fun BindReadingQueueSheetEntrance(
     LaunchedEffect(entrance, closing) {
         // Stop listening once dismissal starts, so a late IME frame cannot reveal it again.
         if (closing) {
-            if (entrance.visible && entrance.alpha < 1f) entrance.updateAlpha(1f)
             return@LaunchedEffect
         }
         val frames = snapshotFlow {
@@ -106,14 +105,14 @@ internal fun BindReadingQueueSheetEntrance(
             // Already-open docked IME: reveal at full opacity without a second animation.
             entrance.reveal()
         } else {
-            // Floating keyboard, hardware keyboard, or canceled show: fade in smoothly instead of popping in.
-            entrance.revealWithFade()
+            // Floating keyboard, hardware keyboard, or canceled show: it comes up by itself.
+            entrance.revealFromBelow()
             try {
-                animate(0f, 1f, animationSpec = tween(180, easing = FastOutSlowInEasing)) { value, _ ->
-                    entrance.updateAlpha(value)
+                animate(1f, 0f, animationSpec = FrogMotion.move(.001f)) { value, _ ->
+                    entrance.rise(value)
                 }
             } finally {
-                entrance.updateAlpha(1f)
+                entrance.rise(0f)
             }
         }
     }

@@ -14,12 +14,9 @@
     <string name="updates_check_network_error">Couldn’t reach GitHub. Check your connection and try again.</string>
     <string name="updates_check_error">Couldn’t check for updates. Try again later.</string>
     <string name="updates_rate_limited">GitHub is limiting requests. Try again after %1$s.</string>
-    <string name="updates_download">Download</string>
     <string name="updates_view">View update</string>
     <string name="updates_install">Install</string>
-    <string name="updates_later">Later</string>
     <string name="updates_retry">Retry</string>
-    <string name="updates_cancel">Cancel download</string>
     <string name="updates_cancel_short">Cancel</string>
     <string name="updates_minimize">Minimize</string>
     <string name="updates_try_again">Try again</string>
@@ -27,9 +24,7 @@
     <string name="updates_allow_and_install">Allow &amp; install</string>
     <string name="updates_verified_ready">Downloaded &amp; verified</string>
     <string name="updates_close_notice">Dismiss update reminder</string>
-    <string name="updates_close_dialog">Close</string>
     <string name="updates_no_notes">No release notes were provided.</string>
-    <string name="updates_whats_new">What’s new</string>
     <string name="updates_downloading">Downloading update…</string>
     <string name="updates_download_percent">%1$d%%</string>
     <string name="updates_progress">%1$s of %2$s</string>
@@ -42,7 +37,6 @@
     <string name="updates_waiting_installer_detail">Confirm the system prompt to finish updating FrogReader.</string>
     <string name="updates_permission_title">Allow FrogReader to install updates</string>
     <string name="updates_permission_body">Android requires permission for FrogReader to install downloaded updates on this device.</string>
-    <string name="updates_open_android_settings">Open Android settings</string>
     <string name="updates_download_network_error">Download couldn’t finish. Check your connection and try again.</string>
     <string name="updates_storage_error">There isn’t enough space to save the update. Free up space and try again.</string>
     <string name="updates_invalid_error">FrogReader couldn’t verify this update. Try downloading it again.</string>
@@ -86,8 +80,6 @@
     <string name="updates_banner_verifying">Verifying update…</string>
     <string name="updates_banner_installing">Installing update…</string>
     <string name="updates_banner_failed">Update failed</string>
-    <string name="updates_banner_tap_install">Tap to install</string>
-    <string name="updates_banner_tap_retry">Tap to retry</string>
     <string name="updates_settings_badge_available">New</string>
     <string name="updates_settings_badge_ready">Ready</string>
     <string name="updates_settings_badge_downloading">%1$d%%</string>

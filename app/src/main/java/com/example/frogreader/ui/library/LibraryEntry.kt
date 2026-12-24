@@ -73,6 +73,12 @@ internal fun buildEntries(books: List<Book>, shelves: List<Shelf>): List<Library
 
 internal fun sortShelfBooks(books: List<Book>, mode: ShelfSortMode, locale: Locale = Locale.getDefault()): List<Book> {
     return when (mode) {
+        ShelfSortMode.SERIES -> books.sortedWith(
+            compareBy<Book> { it.series.isNullOrBlank() }
+                .thenBy { it.series?.trim()?.lowercase(locale).orEmpty() }
+                .thenBy { if (it.series.isNullOrBlank()) 0f else it.seriesNumber ?: Float.MAX_VALUE }
+                .thenBy { it.title.lowercase(locale) },
+        )
         ShelfSortMode.LAST_READ -> books.sortedByDescending { it.lastOpenedAtMillis ?: Long.MIN_VALUE }
         ShelfSortMode.DATE_ADDED -> books.sortedByDescending { it.addedAtMillis }
         ShelfSortMode.TITLE, ShelfSortMode.AUTHOR -> {
@@ -87,4 +93,10 @@ internal fun sortShelfBooks(books: List<Book>, mode: ShelfSortMode, locale: Loca
             books.sortedWith(if (mode == ShelfSortMode.TITLE) byTitle else byAuthor.then(byTitle))
         }
     }
+}
+
+internal fun Book.folderSeriesLabel(): String? {
+    val name = series?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val number = seriesNumber?.takeIf { it.isFinite() }?.toString()?.removeSuffix(".0") ?: return name
+    return "#$number · $name"
 }

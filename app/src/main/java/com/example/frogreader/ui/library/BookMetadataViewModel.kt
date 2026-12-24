@@ -56,7 +56,7 @@ internal data class MetadataEditorState(
     val originalReview: String = "",
     val savedGeneration: Int = 0,
 ) {
-    val metadataDirty: Boolean get() = draft != original || pickedCover != null || removeCover
+    val metadataDirty: Boolean get() = draft != null && draft != original || pickedCover != null || removeCover
     val reviewDirty: Boolean get() = ratingHalfStars != originalRatingHalfStars || review != originalReview
     val dirty: Boolean get() = metadataDirty || reviewDirty
     val canSave: Boolean get() = !loading && !busy && dirty && draft?.let { runCatching { it.normalized().validate() }.isSuccess } == true

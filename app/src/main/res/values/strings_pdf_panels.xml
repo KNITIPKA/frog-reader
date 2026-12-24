@@ -3,14 +3,11 @@
     <string name="pdf_panel_contents">Contents</string>
     <string name="pdf_panel_pages">Pages</string>
     <string name="pdf_panel_bookmarks">Bookmarks</string>
-    <string name="pdf_panel_quotes">Quotes</string>
     <string name="pdf_panel_page_of">Page %1$d of %2$d</string>
     <string name="pdf_panel_go_to_page">Go to page</string>
     <string name="pdf_panel_page_range">Enter a page from 1 to %1$d</string>
     <string name="pdf_panel_go">Go</string>
     <string name="pdf_panel_quote_color">Highlight color</string>
-    <string name="pdf_panel_page_counter">Show page counter</string>
-    <string name="pdf_panel_total_pages">Show total page count</string>
     <string name="pdf_outline_loading">Loading contents…</string>
     <string name="pdf_outline_empty">This PDF has no embedded table of contents. Tap the page number below to jump to a page, or save your own bookmarks.</string>
     <string name="pdf_outline_error">The table of contents could not be loaded. You can still jump by page number or use your bookmarks.</string>
@@ -35,6 +32,8 @@
     <string name="pdf_reading_mode">Reading mode</string>
     <string name="pdf_reader_theme">Reader theme</string>
     <string name="pdf_reader_theme_hint">Applies to this book only.</string>
+    <string name="pdf_auto_invert">Auto-invert pages</string>
+    <string name="pdf_auto_invert_subtitle">Darken PDF pages in dark themes while keeping colors</string>
     <string name="pdf_toolbar_appearance">Toolbar appearance</string>
     <string name="pdf_show_top_bar">Show top bar</string>
     <string name="pdf_toolbar_solid">Solid</string>

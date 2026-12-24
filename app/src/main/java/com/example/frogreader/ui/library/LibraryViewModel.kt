@@ -1,6 +1,7 @@
 package com.example.frogreader.ui.library
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
@@ -10,11 +11,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.BookRepository
-import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.FolderScanner
+import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.ImportMode
 import com.example.frogreader.data.model.Book
-import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
 import com.example.frogreader.data.parser.mobi.MobiDrmException
 import com.example.frogreader.data.search.LibrarySearchRepository
@@ -24,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -47,16 +47,19 @@ import com.example.frogreader.data.LibraryViewMode
 import com.example.frogreader.data.SettingsRepository
 
 sealed interface LibraryMessage {
+    data class Removed(val receipt: BookRepository.Removal) : LibraryMessage
     data class Imported(val title: String) : LibraryMessage
     data class Replaced(val title: String) : LibraryMessage
+    data class Returned(val title: String) : LibraryMessage
     data class ImportedMany(val added: Int, val failed: Int) : LibraryMessage
     data object ImportCancelled : LibraryMessage
     data object ImportFailed : LibraryMessage
     data object ImportFailedDrm : LibraryMessage
-    data class ReadingQueueAdded(val title: String, val alreadyQueued: Boolean) : LibraryMessage
-    data class ReadingQueueRemoved(val title: String) : LibraryMessage
-    data object ReadingQueueFailed : LibraryMessage
     data object ShelfUpdateFailed : LibraryMessage
+    data class BundleRefreshed(val title: String, val noteCount: Int) : LibraryMessage
+    data class BundleUpToDate(val title: String) : LibraryMessage
+    data class BundleRefreshAccessLost(val bookId: String) : LibraryMessage
+    data object BundleRefreshFailed : LibraryMessage
 }
 
 /** A failed search may use the Kotlin path; a superseded search must stop immediately. */
@@ -162,6 +165,10 @@ class LibraryViewModel(
     }
 
     init {
+        // Every cover is looked up on disk once, before a tile asks for it while scrolling.
+        if (application != null) viewModelScope.launch(Dispatchers.IO) {
+            repository.books.collect { books -> books.forEach { runCatching { coverFileFor(it) } } }
+        }
         // Defer recursive cache-trim walks and legacy folder-grant cleanup until
         // after initial data loads and cold startup settles so they never contend
         // with SQLite, DataStore, or cover decoding I/O.
@@ -207,6 +214,32 @@ class LibraryViewModel(
      */
     private val coverCache = ConcurrentHashMap<String, Pair<String, File?>>()
 
+    private var knownChapter: Pair<String, String?>? = null
+
+    private fun chapterKey(book: Book) = "${book.id}|${book.fileName}|${book.progress.chapterIndex}"
+
+    /** The chapter found on the last visit, so the card above the dock does not change its words each time. */
+    fun knownChapterTitle(book: Book): String? = knownChapter?.takeIf { it.first == chapterKey(book) }?.second
+
+    suspend fun currentChapterTitle(book: Book): String? {
+        if (book.lastOpenedAtMillis == null) return null
+        knownChapter?.let { (key, title) -> if (key == chapterKey(book)) return title }
+        return try {
+            val session = repository.openIndexedContent(book, buildCache = false) ?: return null
+            try {
+                session.index.chapters.getOrNull(book.progress.chapterIndex)?.title
+                    ?.trim()?.takeIf { it.isNotEmpty() && it != book.title }
+                    .also { knownChapter = chapterKey(book) to it }
+            } finally {
+                repository.closeIndexedContent(session)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun coverFileFor(book: Book): File? {
         val name = book.coverFileName ?: return null
         coverCache[book.id]?.let { (cachedName, cachedFile) ->
@@ -247,6 +280,35 @@ class LibraryViewModel(
 
     fun consumeArrival() {
         _arrived.value = null
+    }
+
+    private val _dismissedHeroKey = MutableStateFlow(
+        application?.let { app ->
+            runCatching {
+                app.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_DISMISSED_HERO, null)
+            }.getOrNull()
+        },
+    )
+
+    /**
+     * Key (`"${book.id}:${book.lastOpenedAtMillis ?: 0L}"`) of a hero book the user
+     * swiped away from the bottom dock. Automatically stops matching as soon as the
+     * user opens this or any other book (updating `lastOpenedAtMillis`).
+     */
+    val dismissedHeroKey: StateFlow<String?> = _dismissedHeroKey.asStateFlow()
+
+    fun dismissHero(book: Book) {
+        val key = heroDismissKey(book)
+        _dismissedHeroKey.value = key
+        application?.let { app ->
+            runCatching {
+                app.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_DISMISSED_HERO, key)
+                    .apply()
+            }
+        }
     }
 
     fun answerConflict(choice: ConflictChoice, applyToRest: Boolean = false) {
@@ -335,10 +397,12 @@ class LibraryViewModel(
         var committed = false
         try {
             val duplicate = staged.duplicateOf
-            val mode = if (duplicate == null) {
-                if (offerPreview && !offers.ask(staged)) null else ImportMode.New
-            } else {
-                when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
+            val mode = when {
+                duplicate == null -> if (offerPreview && !offers.ask(staged)) null else ImportMode.New
+                // In a batch the very same file simply comes back: nothing can go wrong, so there is nothing to ask.
+                !offerPreview && duplicate.book.archived && duplicate.match == DuplicateMatch.SAME_FILE ->
+                    ImportMode.Replace(duplicate.book.id)
+                else -> when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
                     ConflictChoice.CANCEL -> null
                     ConflictChoice.CLONE -> ImportMode.Clone
                     ConflictChoice.REPLACE -> ImportMode.Replace(duplicate.book.id)
@@ -348,10 +412,10 @@ class LibraryViewModel(
             val book = repository.commitImport(staged, mode)
             committed = true
             _arrived.value = book.id
-            return if (mode is ImportMode.Replace) {
-                LibraryMessage.Replaced(book.title)
-            } else {
-                LibraryMessage.Imported(book.title)
+            return when {
+                mode !is ImportMode.Replace -> LibraryMessage.Imported(book.title)
+                duplicate?.book?.archived == true -> LibraryMessage.Returned(book.title)
+                else -> LibraryMessage.Replaced(book.title)
             }
         } finally {
             if (!committed) withContext(NonCancellable) { repository.discardImport(staged) }
@@ -375,45 +439,36 @@ class LibraryViewModel(
 
     fun deleteBook(book: Book) {
         coverCache.remove(book.id)
-        viewModelScope.launch { repository.deleteBook(book.id) }
+        deleteBooks(listOf(book.id))
     }
 
-    fun addToReadingQueue(bookId: String) {
-        viewModelScope.launch {
-            try {
-                val added = repository.addLibraryBookToReadingQueue(bookId)
-                val title = books.value.firstOrNull { it.id == bookId }?.title.orEmpty()
-                _messages.send(LibraryMessage.ReadingQueueAdded(title, alreadyQueued = !added))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _messages.send(LibraryMessage.ReadingQueueFailed)
-            }
-        }
-    }
-
-    fun removeFromReadingQueue(bookId: String) {
-        viewModelScope.launch {
-            try {
-                repository.removeLibraryBookFromReadingQueue(bookId)
-                val title = books.value.firstOrNull { it.id == bookId }?.title.orEmpty()
-                _messages.send(LibraryMessage.ReadingQueueRemoved(title))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _messages.send(LibraryMessage.ReadingQueueFailed)
-            }
-        }
-    }
-
-    fun deleteBooks(bookIds: Collection<String>) {
-        if (bookIds.isEmpty()) return
-        val ids = bookIds.toList()
+    fun deleteBooks(bookIds: Collection<String>, shelfIds: Collection<String> = emptyList()) {
+        val ids = bookIds.toSet()
+        val shelves = shelfIds.toSet()
+        if (ids.isEmpty() && shelves.isEmpty()) return
         ids.forEach { coverCache.remove(it) }
-        viewModelScope.launch { ids.forEach { runCatching { repository.deleteBook(it) } } }
+        viewModelScope.launch {
+            try {
+                _messages.send(LibraryMessage.Removed(repository.archive(ids, shelves)))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _messages.send(LibraryMessage.ShelfUpdateFailed)
+            }
+        }
     }
 
-    // --------------------------------------------------------------- shelves
+    suspend fun resolveRemoval(receipt: BookRepository.Removal, undo: Boolean) =
+        withContext(NonCancellable) {
+            try {
+                repository.resolveRemoval(receipt, undo)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _messages.trySend(LibraryMessage.ShelfUpdateFailed)
+            }
+            Unit
+        }
 
     private val _openShelfRequest = MutableStateFlow<String?>(null)
 
@@ -452,14 +507,52 @@ class LibraryViewModel(
         viewModelScope.launch { runCatching { repository.removeFromShelf(shelfId, bookIds) } }
     }
 
+    fun renameBook(bookId: String, title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { runCatching { repository.renameBook(bookId, trimmed) } }
+    }
+
+    fun refreshMarkdownBundle(bookId: String, overrideTreeUri: Uri? = null) {
+        viewModelScope.launch {
+            val result = repository.refreshMarkdownBundleFromFolder(
+                bookId = bookId,
+                overrideTreeUri = overrideTreeUri,
+            )
+            when (result) {
+                is BookRepository.MarkdownBundleRefreshResult.Updated ->
+                    _messages.trySend(LibraryMessage.BundleRefreshed(result.book.title, result.noteCount))
+                is BookRepository.MarkdownBundleRefreshResult.UpToDate ->
+                    _messages.trySend(LibraryMessage.BundleUpToDate(result.book.title))
+                BookRepository.MarkdownBundleRefreshResult.AccessLost ->
+                    _messages.trySend(LibraryMessage.BundleRefreshAccessLost(bookId))
+                is BookRepository.MarkdownBundleRefreshResult.Failed ->
+                    _messages.trySend(LibraryMessage.BundleRefreshFailed)
+            }
+        }
+    }
+
     fun renameShelf(shelfId: String, name: String) {
         viewModelScope.launch { runCatching { repository.renameShelf(shelfId, name) } }
     }
 
-    fun setShelfSortMode(shelfId: String, mode: ShelfSortMode) {
+    fun setFolderColor(id: String, color: FolderColor) = updateFolder { repository.setFolderColor(id, color) }
+
+    fun setShelfSortMode(shelfId: String, mode: ShelfSortMode) = updateFolder {
+        repository.setShelfSortMode(shelfId, mode)
+    }
+
+    fun queueBooks(bookIds: List<String>) = updateFolder { repository.addLibraryBooksToReadingQueue(bookIds) }
+
+    fun unqueueBooks(bookIds: List<String>) = updateFolder { repository.removeLibraryBooksFromReadingQueue(bookIds) }
+
+    /** Dissolves the folder with Undo; its books stay in the library. */
+    fun removeFolder(shelfId: String) = deleteBooks(emptyList(), listOf(shelfId))
+
+    private fun updateFolder(save: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                repository.setShelfSortMode(shelfId, mode)
+                save()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -469,20 +562,19 @@ class LibraryViewModel(
     }
 
     /** Dissolves the shelf; the books it held go back on the grid. */
-    fun deleteShelf(shelfId: String) {
-        viewModelScope.launch { runCatching { repository.deleteShelf(shelfId) } }
-    }
 
     /** Dissolves the shelf and removes every book in it from the library. */
     fun deleteShelfWithBooks(shelfId: String) {
         val ids = repository.shelves.value.firstOrNull { it.id == shelfId }?.bookIds.orEmpty()
         ids.forEach { coverCache.remove(it) }
-        viewModelScope.launch { runCatching { repository.deleteShelfWithBooks(shelfId) } }
+        deleteBooks(ids, listOf(shelfId))
     }
 
     companion object {
         /** Long enough for the library to have drawn itself first. */
         private const val POST_STARTUP_HOUSEKEEPING_DELAY_MS = 2_500L
+        private const val UI_PREFS_NAME = "frogreader_ui_prefs"
+        private const val KEY_DISMISSED_HERO = "library_dismissed_hero"
 
         val Factory = viewModelFactory {
             initializer {

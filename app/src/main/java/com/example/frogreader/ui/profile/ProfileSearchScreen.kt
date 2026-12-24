@@ -1,28 +1,20 @@
 package com.example.frogreader.ui.profile
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,23 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragIndicator
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,10 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,51 +63,44 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.frogreader.R
-import com.example.frogreader.data.model.BookFormat
-import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.ProfileSearchCategory
-import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.search.BookmarkSearchHit
-import com.example.frogreader.data.search.MatchSpan
 import com.example.frogreader.data.search.QuoteSearchHit
 import com.example.frogreader.data.search.ReadingLogSearchHit
 import com.example.frogreader.data.search.ReadingQueueSearchHit
-import com.example.frogreader.data.search.SearchMatchHighlighter
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.ProfileSearchCategoryPalette
 import com.example.frogreader.ui.theme.ProfileSearchColors
+import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.texturedBackground
 
 private const val COLLAPSED_PREVIEW_LIMIT = 2
 
+private enum class SearchAnswer { PROMPT, HIDDEN, NOTHING, RESULTS }
+
 @Composable
 fun ProfileSearchScreen(
+    searchCorner: Dp,
     onBack: () -> Unit,
     onOpenQuote: (QuoteSearchHit) -> Unit,
     onOpenBookmark: (BookmarkSearchHit) -> Unit,
@@ -149,6 +116,7 @@ fun ProfileSearchScreen(
 
     ProfileSearchContent(
         state = state,
+        searchCorner = searchCorner,
         autoFocusSearch = true,
         onBack = onBack,
         onQueryChange = viewModel::setQuery,
@@ -169,6 +137,7 @@ fun ProfileSearchScreen(
 @Composable
 internal fun ProfileSearchContent(
     state: ProfileSearchUiState,
+    searchCorner: Dp = 14.dp,
     autoFocusSearch: Boolean = false,
     onBack: () -> Unit = {},
     onQueryChange: (String) -> Unit = {},
@@ -193,10 +162,11 @@ internal fun ProfileSearchContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.surface)
+            .texturedBackground(scheme.surface)
             .padding(topSystemPadding),
     ) {
         ProfileSearchTopBar(
+            searchCorner = searchCorner,
             query = state.query,
             searchColors = searchColors,
             autoFocus = autoFocusSearch,
@@ -215,6 +185,17 @@ internal fun ProfileSearchContent(
                 category !in state.hiddenCategories && state.results.countFor(category) > 0
             }
         }
+
+        val answer = when {
+            !hasQuery -> SearchAnswer.PROMPT
+            state.allCategoriesHidden -> SearchAnswer.HIDDEN
+            visibleNonEmptyCategories.isNotEmpty() -> SearchAnswer.RESULTS
+            isSearching -> null
+            else -> SearchAnswer.NOTHING
+        }
+        // Between two letters the page keeps what it says until the new answer is there, instead of blinking empty.
+        val shownAnswer = rememberLast(answer)
+        val moving = rememberMoving(listOf(shownAnswer, visibleNonEmptyCategories, state.results, state.expandedCategories))
 
         LazyColumn(
             modifier = Modifier
@@ -237,11 +218,7 @@ internal fun ProfileSearchContent(
             }
 
             item(key = "category_order_panel", contentType = "category_order") {
-                AnimatedVisibility(
-                    visible = state.isCategoryOrderExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
+                Unfolding(Unit.takeIf { state.isCategoryOrderExpanded }) {
                     Box(Modifier.padding(top = 16.dp)) {
                         CategoryOrderCard(
                             categoryOrder = state.categoryOrder,
@@ -255,29 +232,32 @@ internal fun ProfileSearchContent(
                 }
             }
 
-            when {
-                !hasQuery -> {
+            when (shownAnswer) {
+                SearchAnswer.PROMPT -> {
                     item(key = "empty_prompt", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
-                            icon = Icons.Rounded.Search,
+                            modifier = itemMotion(moving),
+                            icon = frogIcon(R.drawable.ic_fr_search),
                             title = stringResource(R.string.profile_search_empty_prompt_title),
                             subtitle = stringResource(R.string.profile_search_empty_prompt_subtitle),
                         )
                     }
                 }
-                state.allCategoriesHidden -> {
+                SearchAnswer.HIDDEN -> {
                     item(key = "all_hidden", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
-                            icon = Icons.Outlined.VisibilityOff,
+                            modifier = itemMotion(moving),
+                            icon = frogIcon(R.drawable.ic_fr_eye_off),
                             title = stringResource(R.string.profile_search_all_hidden_title),
                             subtitle = stringResource(R.string.profile_search_all_hidden_subtitle),
                         )
                     }
                 }
-                visibleNonEmptyCategories.isEmpty() && !isSearching -> {
+                SearchAnswer.NOTHING -> {
                     item(key = "no_results", contentType = "status_placeholder") {
                         ProfileSearchStatusPlaceholder(
-                            icon = Icons.Rounded.Search,
+                            modifier = itemMotion(moving),
+                            icon = frogIcon(R.drawable.ic_fr_search),
                             title = stringResource(R.string.profile_search_no_results_title, state.query.trim()),
                             subtitle = stringResource(R.string.profile_search_no_results_subtitle),
                         )
@@ -290,6 +270,7 @@ internal fun ProfileSearchContent(
                             query = state.results.query.ifBlank { state.query },
                             results = state.results,
                             expanded = category in state.expandedCategories,
+                            moving = moving,
                             palette = searchColors.paletteFor(category),
                             onToggleExpand = { onToggleCategoryExpanded(category) },
                             onOpenQuote = onOpenQuote,
@@ -310,6 +291,7 @@ internal fun ProfileSearchContent(
 
 @Composable
 private fun ProfileSearchTopBar(
+    searchCorner: Dp,
     query: String,
     searchColors: ProfileSearchColors,
     autoFocus: Boolean,
@@ -331,9 +313,8 @@ private fun ProfileSearchTopBar(
 
     Surface(
         modifier = modifier.heightIn(min = 52.dp),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(searchCorner),
         color = searchColors.searchBarContainer,
-        border = BorderStroke(1.dp, searchColors.searchBarBorder),
         tonalElevation = 0.dp,
     ) {
         Row(
@@ -347,7 +328,7 @@ private fun ProfileSearchTopBar(
                 modifier = Modifier.size(42.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = frogIcon(R.drawable.ic_fr_arrow_left),
                     contentDescription = stringResource(R.string.profile_search_back),
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(21.dp),
@@ -391,21 +372,20 @@ private fun ProfileSearchTopBar(
                 )
             }
 
-            if (query.isNotEmpty()) {
+            Popping(query.isNotEmpty()) {
                 IconButton(
                     onClick = onClear,
                     modifier = Modifier.size(42.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = frogIcon(R.drawable.ic_fr_x),
                         contentDescription = stringResource(R.string.profile_search_clear),
                         tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
-            } else {
-                Spacer(Modifier.width(10.dp))
             }
+            if (query.isEmpty()) Spacer(Modifier.width(10.dp))
         }
     }
 }
@@ -425,31 +405,23 @@ private fun ProfileSearchToolbarRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (hasQuery) {
+        Swapping(if (hasQuery) pluralStringResource(R.plurals.profile_search_results_count, visibleCount, visibleCount) else "") {
             Text(
-                text = pluralStringResource(
-                    R.plurals.profile_search_results_count,
-                    visibleCount,
-                    visibleCount,
-                ),
+                text = it,
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 6.dp),
             )
-        } else {
-            Spacer(Modifier.width(1.dp))
         }
 
-        Surface(
+        val fill by animateColorAsState(if (isCategoryOrderExpanded) scheme.highlightSurface else scheme.cardSurface,
+            FrogMotion.fade(), label = "order fill")
+        val ink by animateColorAsState(if (isCategoryOrderExpanded) scheme.onHighlightSurface else scheme.onSurface, FrogMotion.fade(), label = "order ink")
+        PressSurface(
             onClick = onToggleCategoryOrder,
             shape = CircleShape,
-            color = if (isCategoryOrderExpanded) scheme.secondaryContainer else Color.Transparent,
-            contentColor = if (isCategoryOrderExpanded) scheme.onSecondaryContainer else scheme.onSurface,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isCategoryOrderExpanded) scheme.outline else scheme.outlineVariant,
-            ),
-            tonalElevation = 0.dp,
+            color = fill,
+            contentColor = ink,
         ) {
             Row(
                 modifier = Modifier
@@ -459,7 +431,7 @@ private fun ProfileSearchToolbarRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SwapVert,
+                    imageVector = frogIcon(R.drawable.ic_fr_arrow_up_down),
                     contentDescription = null,
                     modifier = Modifier.size(17.dp),
                 )
@@ -473,210 +445,6 @@ private fun ProfileSearchToolbarRow(
     }
 }
 
-@Composable
-private fun CategoryOrderCard(
-    categoryOrder: List<ProfileSearchCategory>,
-    hiddenCategories: Set<ProfileSearchCategory>,
-    searchColors: ProfileSearchColors,
-    onToggleVisibility: (ProfileSearchCategory) -> Unit,
-    onMoveCategory: (Int, Int) -> Unit,
-    onDone: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val currentOrder by rememberUpdatedState(categoryOrder)
-    val currentOnMove by rememberUpdatedState(onMoveCategory)
-
-    var draggedCategory by remember { mutableStateOf<ProfileSearchCategory?>(null) }
-    var dragAccumulatedY by remember { mutableFloatStateOf(0f) }
-    var rowStepPx by remember { mutableFloatStateOf(132f) }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = searchColors.categoryOrderContainer,
-        border = BorderStroke(1.dp, searchColors.categoryOrderBorder),
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.profile_search_category_order_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.profile_search_category_order_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categoryOrder.forEachIndexed { index, category ->
-                    key(category) {
-                        val isVisible = category !in hiddenCategories
-                        val isDragged = draggedCategory == category
-                        val label = categoryDisplayName(category)
-                        val moveUpLabel = stringResource(R.string.profile_search_move_up, label)
-                        val moveDownLabel = stringResource(R.string.profile_search_move_down, label)
-
-                        val accessibilityMoves = buildList {
-                            if (index > 0) {
-                                add(
-                                    CustomAccessibilityAction(moveUpLabel) {
-                                        onMoveCategory(index, index - 1)
-                                        true
-                                    },
-                                )
-                            }
-                            if (index < categoryOrder.lastIndex) {
-                                add(
-                                    CustomAccessibilityAction(moveDownLabel) {
-                                        onMoveCategory(index, index + 1)
-                                        true
-                                    },
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .zIndex(if (isDragged) 2f else 0f)
-                                .onSizeChanged { size ->
-                                    if (size.height > 0) rowStepPx = size.height.toFloat()
-                                }
-                                .graphicsLayer {
-                                    translationY = if (isDragged) dragAccumulatedY else 0f
-                                    val scale = if (isDragged) 1.02f else 1f
-                                    scaleX = scale
-                                    scaleY = scale
-                                }
-                                .semantics {
-                                    if (accessibilityMoves.isNotEmpty()) {
-                                        customActions = accessibilityMoves
-                                    }
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = categoryHeaderIcon(category),
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isVisible) scheme.onSurface else scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleVisibility(category)
-                                },
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                                    contentDescription = stringResource(
-                                        if (isVisible) R.string.profile_search_hide_category else R.string.profile_search_show_category,
-                                        label,
-                                    ),
-                                    tint = if (isVisible) scheme.primary else scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(searchColors.dragHandleContainer)
-                                    .pointerInput(category) {
-                                        detectVerticalDragGestures(
-                                            onDragStart = {
-                                                draggedCategory = category
-                                                dragAccumulatedY = 0f
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            },
-                                            onDragEnd = {
-                                                draggedCategory = null
-                                                dragAccumulatedY = 0f
-                                            },
-                                            onDragCancel = {
-                                                draggedCategory = null
-                                                dragAccumulatedY = 0f
-                                            },
-                                            onVerticalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragAccumulatedY += dragAmount
-                                                val step = (rowStepPx + 8.dp.toPx()).coerceAtLeast(48f)
-                                                var idx = currentOrder.indexOf(category)
-                                                while (idx > 0 && dragAccumulatedY < -step * 0.55f) {
-                                                    currentOnMove(idx, idx - 1)
-                                                    dragAccumulatedY += step
-                                                    idx--
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                }
-                                                while (idx >= 0 && idx < currentOrder.lastIndex && dragAccumulatedY > step * 0.55f) {
-                                                    currentOnMove(idx, idx + 1)
-                                                    dragAccumulatedY -= step
-                                                    idx++
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                }
-                                            },
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DragIndicator,
-                                    contentDescription = stringResource(R.string.profile_search_drag_category, label),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Button(
-                onClick = onDone,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                ),
-            ) {
-                Text(
-                    text = stringResource(R.string.profile_search_category_done),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
-}
-
 private val CategoryCardCornerRadius = 22.dp
 
 private fun LazyListScope.profileSearchCategorySection(
@@ -684,6 +452,7 @@ private fun LazyListScope.profileSearchCategorySection(
     query: String,
     results: com.example.frogreader.data.search.ProfileSearchResults,
     expanded: Boolean,
+    moving: Boolean,
     palette: ProfileSearchCategoryPalette,
     onToggleExpand: () -> Unit,
     onOpenQuote: (QuoteSearchHit) -> Unit,
@@ -697,7 +466,7 @@ private fun LazyListScope.profileSearchCategorySection(
 
     item(key = "section_header_${category.name}", contentType = "category_header") {
         Row(
-            modifier = Modifier
+            modifier = itemMotion(moving)
                 .fillMaxWidth()
                 .padding(start = 2.dp, end = 2.dp, top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -716,12 +485,14 @@ private fun LazyListScope.profileSearchCategorySection(
                 color = palette.headerInk,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = totalCount.toString(),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.headerInk,
-            )
+            Swapping(totalCount) {
+                Text(
+                    text = it.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.headerInk,
+                )
+            }
         }
     }
 
@@ -734,6 +505,7 @@ private fun LazyListScope.profileSearchCategorySection(
                 contentType = { _, _ -> "quote_hit" },
             ) { index, hit ->
                 CategoryCardSlice(
+                    modifier = itemMotion(moving),
                     isFirst = index == 0,
                     isLast = index == shown.lastIndex && !hasFooter,
                     palette = palette,
@@ -757,6 +529,7 @@ private fun LazyListScope.profileSearchCategorySection(
                 contentType = { _, _ -> "bookmark_hit" },
             ) { index, hit ->
                 CategoryCardSlice(
+                    modifier = itemMotion(moving),
                     isFirst = index == 0,
                     isLast = index == shown.lastIndex && !hasFooter,
                     palette = palette,
@@ -779,6 +552,7 @@ private fun LazyListScope.profileSearchCategorySection(
                 contentType = { _, _ -> "queue_hit" },
             ) { index, hit ->
                 CategoryCardSlice(
+                    modifier = itemMotion(moving),
                     isFirst = index == 0,
                     isLast = index == shown.lastIndex && !hasFooter,
                     palette = palette,
@@ -801,6 +575,7 @@ private fun LazyListScope.profileSearchCategorySection(
                 contentType = { _, _ -> "log_hit" },
             ) { index, hit ->
                 CategoryCardSlice(
+                    modifier = itemMotion(moving),
                     isFirst = index == 0,
                     isLast = index == shown.lastIndex && !hasFooter,
                     palette = palette,
@@ -821,6 +596,7 @@ private fun LazyListScope.profileSearchCategorySection(
         val remaining = totalCount - COLLAPSED_PREVIEW_LIMIT
         item(key = "section_footer_${category.name}", contentType = "category_footer") {
             CategoryCardSlice(
+                modifier = itemMotion(moving),
                 isFirst = false,
                 isLast = true,
                 palette = palette,
@@ -835,16 +611,9 @@ private fun LazyListScope.profileSearchCategorySection(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(
-                        text = if (expanded) {
-                            stringResource(R.string.profile_search_show_less)
-                        } else {
-                            showMoreLabel(category, remaining)
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accentInk,
-                    )
+                    Swapping(if (expanded) stringResource(R.string.profile_search_show_less) else showMoreLabel(category, remaining)) {
+                        Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = palette.accentInk)
+                    }
                 }
             }
         }
@@ -857,6 +626,7 @@ private fun LazyListScope.profileSearchCategorySection(
  */
 @Composable
 private fun CategoryCardSlice(
+    modifier: Modifier,
     isFirst: Boolean,
     isLast: Boolean,
     palette: ProfileSearchCategoryPalette,
@@ -874,7 +644,7 @@ private fun CategoryCardSlice(
     }
     val borderColor = palette.cardBorder
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.cardContainer)
@@ -950,400 +720,15 @@ private fun CategoryCardDivider(
 }
 
 @Composable
-private fun CategoryItemBadge(
-    icon: ImageVector,
-    palette: ProfileSearchCategoryPalette,
-) {
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(palette.iconBadgeContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.iconInk,
-            modifier = Modifier.size(19.dp),
-        )
-    }
-}
-
-@Composable
-private fun QuoteResultRow(
-    hit: QuoteSearchHit,
-    query: String,
-    palette: ProfileSearchCategoryPalette,
-    onClick: () -> Unit,
-) {
-    val quotedAnnotated = remember(hit.quoteText, hit.quoteSpans, query, palette.highlightFill, palette.highlightInk) {
-        buildQuotedHighlightedText(
-            quoteText = hit.quoteText,
-            quoteSpans = hit.quoteSpans,
-            query = query,
-            highlightFill = palette.highlightFill,
-            highlightInk = palette.highlightInk,
-        )
-    }
-    val noteAnnotated = remember(hit.noteText, hit.noteSpans, palette.highlightFill, palette.highlightInk) {
-        hit.noteText?.let { note ->
-            SearchMatchHighlighter.buildHighlightedAnnotatedString(
-                text = note,
-                spans = hit.noteSpans,
-                highlightBackground = palette.highlightFill,
-                highlightTextColor = palette.highlightInk,
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        CategoryItemBadge(
-            icon = if (hit.noteText != null) Icons.Rounded.EditNote else Icons.Rounded.FormatQuote,
-            palette = palette,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Text(
-                text = quotedAnnotated,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                fontWeight = FontWeight.Medium,
-                color = palette.titleInk,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (noteAnnotated != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(palette.accentInk),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.quotes_bookmarks_my_thoughts),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.subtitleInk,
-                        )
-                        Text(
-                            text = noteAnnotated,
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                            color = palette.titleInk,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            val meta = passageLocationMeta(
-                bookTitle = hit.bookTitle,
-                bookFormat = hit.bookFormat,
-                documentLocation = hit.documentLocation,
-                chapterIndex = hit.chapterIndex,
-            )
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                    color = palette.subtitleInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.accentInk,
-            modifier = Modifier
-                .align(Alignment.CenterVertically)
-                .size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun BookmarkResultRow(
-    hit: BookmarkSearchHit,
-    palette: ProfileSearchCategoryPalette,
-    onClick: () -> Unit,
-) {
-    val snippetAnnotated = remember(hit.snippetText, hit.snippetSpans, palette.highlightFill, palette.highlightInk) {
-        SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = hit.snippetText,
-            spans = hit.snippetSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryItemBadge(
-            icon = Icons.Outlined.BookmarkBorder,
-            palette = palette,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = snippetAnnotated,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                fontWeight = FontWeight.Medium,
-                color = palette.titleInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            val meta = passageLocationMeta(
-                bookTitle = hit.bookTitle,
-                bookFormat = hit.bookFormat,
-                documentLocation = hit.documentLocation,
-                chapterIndex = hit.chapterIndex,
-            )
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                    color = palette.subtitleInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.accentInk,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun ReadingQueueResultRow(
-    hit: ReadingQueueSearchHit,
-    palette: ProfileSearchCategoryPalette,
-    onClick: () -> Unit,
-) {
-    val titleAnnotated = remember(hit.title, hit.titleSpans, palette.highlightFill, palette.highlightInk) {
-        SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = hit.title,
-            spans = hit.titleSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-    val authorAnnotated = remember(hit.author, hit.authorSpans, palette.highlightFill, palette.highlightInk) {
-        if (hit.author.isBlank()) null
-        else SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = hit.author,
-            spans = hit.authorSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-    val noteAnnotated = remember(hit.noteSnippet, hit.noteSpans, palette.highlightFill, palette.highlightInk) {
-        hit.noteSnippet?.let { snippet ->
-            SearchMatchHighlighter.buildHighlightedAnnotatedString(
-                text = snippet,
-                spans = hit.noteSpans,
-                highlightBackground = palette.highlightFill,
-                highlightTextColor = palette.highlightInk,
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryItemBadge(
-            icon = Icons.AutoMirrored.Rounded.MenuBook,
-            palette = palette,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = titleAnnotated,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                fontWeight = FontWeight.Medium,
-                color = palette.titleInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (authorAnnotated != null) {
-                Text(
-                    text = authorAnnotated,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                    color = palette.subtitleInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (noteAnnotated != null) {
-                Text(
-                    text = noteAnnotated,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                    color = palette.subtitleInk,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.accentInk,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun ReadingLogResultRow(
-    hit: ReadingLogSearchHit,
-    palette: ProfileSearchCategoryPalette,
-    onClick: () -> Unit,
-) {
-    val titleAnnotated = remember(hit.title, hit.titleSpans, palette.highlightFill, palette.highlightInk) {
-        SearchMatchHighlighter.buildHighlightedAnnotatedString(
-            text = hit.title,
-            spans = hit.titleSpans,
-            highlightBackground = palette.highlightFill,
-            highlightTextColor = palette.highlightInk,
-        )
-    }
-    val statusText = stringResource(
-        when (hit.status) {
-            ReadingLogStatus.FINISHED -> R.string.reading_log_finished
-            ReadingLogStatus.IN_PROGRESS -> R.string.reading_log_in_progress
-            ReadingLogStatus.ABANDONED -> R.string.reading_log_abandoned
-        },
-    )
-    val subtitleAnnotated = remember(
-        hit.author,
-        hit.authorSpans,
-        hit.series,
-        hit.seriesSpans,
-        statusText,
-        palette.highlightFill,
-        palette.highlightInk,
-    ) {
-        buildLogSubtitleAnnotated(hit, statusText, palette.highlightFill, palette.highlightInk)
-    }
-    val reviewAnnotated = remember(hit.reviewSnippet, hit.reviewSpans, palette.highlightFill, palette.highlightInk) {
-        hit.reviewSnippet?.let { snippet ->
-            SearchMatchHighlighter.buildHighlightedAnnotatedString(
-                text = snippet,
-                spans = hit.reviewSpans,
-                highlightBackground = palette.highlightFill,
-                highlightTextColor = palette.highlightInk,
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryItemBadge(
-            icon = Icons.AutoMirrored.Rounded.MenuBook,
-            palette = palette,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = titleAnnotated,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                fontWeight = FontWeight.Medium,
-                color = palette.titleInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitleAnnotated,
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = palette.subtitleInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (reviewAnnotated != null) {
-                Text(
-                    text = reviewAnnotated,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                    color = palette.subtitleInk,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.accentInk,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
 private fun ProfileSearchStatusPlaceholder(
+    modifier: Modifier,
     icon: ImageVector,
     title: String,
     subtitle: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 48.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1372,7 +757,7 @@ private fun ProfileSearchStatusPlaceholder(
 }
 
 @Composable
-private fun categoryDisplayName(category: ProfileSearchCategory): String = stringResource(
+internal fun categoryDisplayName(category: ProfileSearchCategory): String = stringResource(
     when (category) {
         ProfileSearchCategory.QUOTES -> R.string.profile_search_category_quotes
         ProfileSearchCategory.BOOKMARKS -> R.string.profile_search_category_bookmarks
@@ -1381,11 +766,12 @@ private fun categoryDisplayName(category: ProfileSearchCategory): String = strin
     },
 )
 
-private fun categoryHeaderIcon(category: ProfileSearchCategory): ImageVector = when (category) {
-    ProfileSearchCategory.QUOTES -> Icons.Rounded.FormatQuote
-    ProfileSearchCategory.BOOKMARKS -> Icons.Outlined.BookmarkBorder
-    ProfileSearchCategory.READING_QUEUE -> Icons.Rounded.Checklist
-    ProfileSearchCategory.READING_LOG -> Icons.Rounded.History
+@Composable
+internal fun categoryHeaderIcon(category: ProfileSearchCategory): ImageVector = when (category) {
+    ProfileSearchCategory.QUOTES -> frogIcon(R.drawable.ic_fr_quote)
+    ProfileSearchCategory.BOOKMARKS -> frogIcon(R.drawable.ic_fr_bookmark)
+    ProfileSearchCategory.READING_QUEUE -> frogIcon(R.drawable.ic_fr_list_start)
+    ProfileSearchCategory.READING_LOG -> frogIcon(R.drawable.ic_fr_notebook_text)
 }
 
 @Composable
@@ -1399,95 +785,3 @@ private fun showMoreLabel(category: ProfileSearchCategory, count: Int): String =
     count,
     count,
 )
-
-@Composable
-private fun passageLocationMeta(
-    bookTitle: String,
-    bookFormat: BookFormat,
-    documentLocation: DocumentLocation?,
-    chapterIndex: Int,
-): String {
-    if (bookTitle.isBlank()) return ""
-    return when (documentLocation) {
-        is DocumentLocation.Pdf ->
-            stringResource(R.string.profile_search_meta_page, bookTitle, documentLocation.pageIndex + 1)
-        is DocumentLocation.Reflowable ->
-            if (documentLocation.chapterIndex >= 0) {
-                stringResource(R.string.profile_search_meta_chapter, bookTitle, documentLocation.chapterIndex + 1)
-            } else {
-                bookTitle
-            }
-        null ->
-            if (bookFormat != BookFormat.PDF && chapterIndex >= 0) {
-                stringResource(R.string.profile_search_meta_chapter, bookTitle, chapterIndex + 1)
-            } else {
-                bookTitle
-            }
-    }
-}
-
-private fun buildQuotedHighlightedText(
-    quoteText: String,
-    quoteSpans: List<MatchSpan>,
-    query: String,
-    highlightFill: Color,
-    highlightInk: Color,
-): AnnotatedString {
-    // Long passages are windowed around the first word match so the highlighted word is always
-    // within the three visible lines instead of hiding behind the ellipsis.
-    val (displayBody, bodySpans) = if (quoteText.length > 160) {
-        val snippet = SearchMatchHighlighter.extractContextSnippet(
-            text = quoteText,
-            query = query,
-            beforeChars = 40,
-            afterChars = 110,
-            maxFallbackChars = 150,
-        )
-        snippet.text to snippet.spans
-    } else {
-        quoteText to quoteSpans
-    }
-    val wrapped = "“$displayBody”"
-    val shiftedSpans = bodySpans.map { MatchSpan(it.start + 1, it.endExclusive + 1) }
-    return SearchMatchHighlighter.buildHighlightedAnnotatedString(
-        text = wrapped,
-        spans = shiftedSpans,
-        highlightBackground = highlightFill,
-        highlightTextColor = highlightInk,
-    )
-}
-
-private fun buildLogSubtitleAnnotated(
-    hit: ReadingLogSearchHit,
-    statusText: String,
-    highlightFill: Color,
-    highlightInk: Color,
-): AnnotatedString {
-    val highlightStyle = SpanStyle(color = highlightInk, background = highlightFill)
-    return buildAnnotatedString {
-        var needsDot = false
-        if (hit.author.isNotBlank()) {
-            val startOffset = length
-            append(hit.author)
-            for (span in hit.authorSpans) {
-                val s = (startOffset + span.start).coerceIn(startOffset, length)
-                val e = (startOffset + span.endExclusive).coerceIn(s, length)
-                if (e > s) addStyle(highlightStyle, s, e)
-            }
-            needsDot = true
-        }
-        if (hit.series.isNotBlank() && (hit.seriesSpans.isNotEmpty() || hit.author.isBlank())) {
-            if (needsDot) append(" · ")
-            val startOffset = length
-            append(hit.series)
-            for (span in hit.seriesSpans) {
-                val s = (startOffset + span.start).coerceIn(startOffset, length)
-                val e = (startOffset + span.endExclusive).coerceIn(s, length)
-                if (e > s) addStyle(highlightStyle, s, e)
-            }
-            needsDot = true
-        }
-        if (needsDot) append(" · ")
-        append(statusText)
-    }
-}

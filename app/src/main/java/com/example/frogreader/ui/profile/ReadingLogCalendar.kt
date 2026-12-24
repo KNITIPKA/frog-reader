@@ -1,7 +1,9 @@
 package com.example.frogreader.ui.profile
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,20 +16,23 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -38,14 +43,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ReadingLogDate
-import com.example.frogreader.ui.theme.LocalFrogColors
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.components.rememberDirectPages
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.motion.TickOnSwipe
+import com.example.frogreader.ui.motion.turnedWhen
 import com.example.frogreader.ui.theme.floatingSurface
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
+import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.sheetControl
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -58,6 +72,8 @@ import java.time.temporal.WeekFields
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private val fullDateFormatters = ConcurrentHashMap<Locale, DateTimeFormatter>()
 
@@ -88,7 +104,7 @@ internal fun ReadingLogCalendar(
     val monthNames = remember(locale) { Month.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale) } }
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(1f)
-    val haptic = LocalHapticFeedback.current
+    val haptic = LocalFrogHaptics.current
     val scope = rememberCoroutineScope()
     val gridHeight = (292.dp * fontScale).coerceAtLeast(288.dp)
 
@@ -101,19 +117,27 @@ internal fun ReadingLogCalendar(
         ChronoUnit.MONTHS.between(minYm, YearMonth.of(year, month)).toInt().coerceIn(0, pageCount - 1)
     }
     val pagerState = rememberPagerState(initialPage = targetPage) { pageCount }
+    // "Today" from a far month turns one page, not every month between.
+    val pages = rememberDirectPages(pagerState)
 
+    val turn: (Int) -> Unit = { page -> scope.launch { pages.goTo(page) } }
+    val shownPanel = remember { arrayOf(panel) }
     LaunchedEffect(targetPage, panel) {
-        if (panel == ReadingCalendarPanel.DAYS && pagerState.currentPage != targetPage) {
-            pagerState.scrollToPage(targetPage)
+        val wasOpen = shownPanel[0] == ReadingCalendarPanel.DAYS
+        shownPanel[0] = panel
+        if (panel == ReadingCalendarPanel.DAYS && pages.current != targetPage) {
+            // A month picked in the chooser is there when the days come back.
+            if (wasOpen) turn(targetPage) else pagerState.scrollToPage(targetPage)
         }
     }
+    TickOnSwipe(pagerState) { detent() }
 
     val currentYear by rememberUpdatedState(year)
     val currentMonth by rememberUpdatedState(month)
     val currentChangePeriod by rememberUpdatedState(changePeriod)
     LaunchedEffect(pagerState, minYm, panel) {
         if (panel != ReadingCalendarPanel.DAYS) return@LaunchedEffect
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pages.settled }
             .distinctUntilChanged()
             .collect { settled ->
                 val settledYm = minYm.plusMonths(settled.toLong())
@@ -123,224 +147,101 @@ internal fun ReadingLogCalendar(
             }
     }
 
-    val visibleYm = if (panel == ReadingCalendarPanel.DAYS) {
-        minYm.plusMonths(pagerState.currentPage.toLong())
-    } else {
-        YearMonth.of(year, month)
-    }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PeriodChip(
-                    text = monthNames[visibleYm.monthValue - 1],
-                    expanded = panel == ReadingCalendarPanel.MONTHS,
-                    onClick = {
-                        if (panel == ReadingCalendarPanel.DAYS && (visibleYm.year != year || visibleYm.monthValue != month)) {
-                            changePeriod(visibleYm.year, visibleYm.monthValue)
-                        }
-                        changePanel(if (panel == ReadingCalendarPanel.MONTHS) ReadingCalendarPanel.DAYS else ReadingCalendarPanel.MONTHS)
-                    },
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                PeriodChip(
-                    text = visibleYm.year.toString(),
-                    expanded = panel == ReadingCalendarPanel.YEARS,
-                    onClick = {
-                        if (panel == ReadingCalendarPanel.DAYS && (visibleYm.year != year || visibleYm.monthValue != month)) {
-                            changePeriod(visibleYm.year, visibleYm.monthValue)
-                        }
-                        changePanel(if (panel == ReadingCalendarPanel.YEARS) ReadingCalendarPanel.DAYS else ReadingCalendarPanel.YEARS)
-                    },
-                )
-            }
-
-            if (panel == ReadingCalendarPanel.DAYS) {
-                val canPrev = pagerState.currentPage > 0
-                val canNext = pagerState.currentPage < pageCount - 1
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PeriodStepButton(
-                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        description = stringResource(R.string.reading_log_previous_month),
-                        enabled = canPrev,
-                        onClick = {
-                            if (canPrev) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                            }
+    AnimatedContent(panel == ReadingCalendarPanel.DAYS, Modifier.fillMaxWidth(), label = "calendar panel",
+        transitionSpec = { FrogMotion.swap() using SizeTransform(clip = false) { _, _ -> FrogMotion.resize } }) { days ->
+        if (!days) ReadingLogMonthChooser(
+            year = year, month = month, today = today, locale = locale, pickingYear = panel == ReadingCalendarPanel.YEARS,
+            onPickYear = { changePanel(if (it) ReadingCalendarPanel.YEARS else ReadingCalendarPanel.MONTHS) },
+            onYear = { chosen -> readingLogCalendarPeriod(chosen, month, today).let { changePeriod(it.year, it.monthValue) } },
+            onMonth = { chosen -> changePeriod(year, chosen); changePanel(ReadingCalendarPanel.DAYS) },
+        ) else Column(Modifier.fillMaxWidth()) {
+            val visible = minYm.plusMonths(pages.current.toLong())
+            PeriodHeader(
+                text = "${monthNames[visible.monthValue - 1]} ${visible.year}", open = false,
+                previous = stringResource(R.string.reading_log_previous_month), next = stringResource(R.string.reading_log_next_month),
+                canGoBack = pages.current > 0, canGoOn = pages.current < pageCount - 1,
+                // A second tap goes on from the month that is already on its way.
+                onStep = { step -> (pages.target + step).takeIf { it in 0 until pageCount }?.let { haptic.detent(); turn(it) } },
+                onOpen = {
+                    if (visible.year != year || visible.monthValue != month) changePeriod(visible.year, visible.monthValue)
+                    changePanel(ReadingCalendarPanel.MONTHS)
+                },
+            )
+            val firstWeekday = remember(regionLocale) { WeekFields.of(regionLocale).firstDayOfWeek }
+            BoxWithConstraints(Modifier.fillMaxWidth().height(gridHeight)) {
+                val markerSize = minOf((maxWidth / 7).coerceAtLeast(0.dp), 38.dp * fontScale)
+                HorizontalPager(
+                    state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                    key = { slot -> pages.pageAt(slot) },
+                ) { slot ->
+                    val pageYm = minYm.plusMonths(pages.pageAt(slot).toLong())
+                    CalendarDays(
+                        year = pageYm.year, month = pageYm.monthValue, selectedDate = selectedDate, anchorDate = anchorDate,
+                        isEndDate = isEndDate, locale = locale, firstDay = firstWeekday, today = today, fontScale = fontScale, markerSize = markerSize,
+                        changeDay = { day ->
+                            if (day != selectedDate) haptic.tick()
+                            changeDay(day)
                         },
                     )
-                    PeriodStepButton(
-                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        description = stringResource(R.string.reading_log_next_month),
-                        enabled = canNext,
-                        onClick = {
-                            if (canNext) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        Box(Modifier.fillMaxWidth().height(gridHeight)) {
-            when (panel) {
-                ReadingCalendarPanel.MONTHS -> {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.TopCenter) {
-                        ReadingLogMonthGrid(
-                            year = year,
-                            selectedMonth = month,
-                            today = today,
-                            locale = locale,
-                            onSelectMonth = { selected ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                changePeriod(year, selected)
-                                changePanel(ReadingCalendarPanel.DAYS)
-                            },
-                        )
-                    }
-                }
-                ReadingCalendarPanel.YEARS -> {
-                    ReadingLogYearWheel(
-                        selectedYear = year,
-                        currentYear = today.year,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp),
-                        onYearChanged = { chosenYear ->
-                            val period = readingLogCalendarPeriod(chosenYear, month, today)
-                            changePeriod(period.year, period.monthValue)
-                        },
-                        onYearConfirmed = { chosenYear ->
-                            val period = readingLogCalendarPeriod(chosenYear, month, today)
-                            changePeriod(period.year, period.monthValue)
-                            changePanel(ReadingCalendarPanel.DAYS)
-                        },
-                    )
-                }
-                ReadingCalendarPanel.DAYS -> {
-                    val firstWeekday = remember(regionLocale) { WeekFields.of(regionLocale).firstDayOfWeek }
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val dayCellWidth = ((maxWidth - 32.dp) / 7).coerceAtLeast(0.dp)
-                        val markerSize = minOf(dayCellWidth, 38.dp * fontScale)
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
-                            beyondViewportPageCount = 1,
-                            key = { page -> minYm.plusMonths(page.toLong()).let { it.year * 12 + it.monthValue } },
-                        ) { page ->
-                            val pageYm = minYm.plusMonths(page.toLong())
-                            CalendarDays(
-                                year = pageYm.year,
-                                month = pageYm.monthValue,
-                                selectedDate = selectedDate,
-                                anchorDate = anchorDate,
-                                isEndDate = isEndDate,
-                                locale = locale,
-                                firstDay = firstWeekday,
-                                today = today,
-                                fontScale = fontScale,
-                                markerSize = markerSize,
-                                changeDay = { day ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    changeDay(day)
-                                },
-                            )
-                        }
-                    }
                 }
             }
         }
     }
 }
 
+/** A year with its months; the year itself opens as a wheel. */
 @Composable
-private fun PeriodChip(
-    text: String,
-    expanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+internal fun ReadingLogMonthChooser(
+    year: Int, month: Int, today: LocalDate, locale: Locale, pickingYear: Boolean,
+    onPickYear: (Boolean) -> Unit, onYear: (Int) -> Unit, onMonth: (Int) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(180),
-        label = "CalendarPeriodChevron",
-    )
-    Surface(
-        onClick = onClick,
-        modifier = modifier
-            .heightIn(min = 36.dp)
-            .semantics { selected = expanded },
-        shape = CircleShape,
-        color = if (expanded) colors.primaryContainer else logColors.noteContainer,
-        contentColor = if (expanded) colors.onPrimaryContainer else colors.onSurface,
-        border = BorderStroke(1.dp, if (expanded) colors.primary else logColors.noteBorder),
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(18.dp)
-                    .graphicsLayer { rotationZ = chevronRotation },
-            )
+    val haptic = LocalFrogHaptics.current
+    Column(Modifier.fillMaxWidth()) {
+        PeriodHeader(
+            text = year.toString(), open = pickingYear,
+            previous = stringResource(R.string.reading_log_previous_year), next = stringResource(R.string.reading_log_next_year),
+            canGoBack = year > 1900 && !pickingYear, canGoOn = year < today.year && !pickingYear,
+            onStep = { haptic.detent(); onYear((year + it).coerceIn(1900, today.year)) }, onOpen = { onPickYear(!pickingYear) },
+        )
+        Spacer(Modifier.height(6.dp))
+        Swapping(pickingYear, Modifier.fillMaxWidth()) { picking ->
+            if (picking) ReadingLogYearWheel(year, today.year, Modifier.fillMaxWidth().height(236.dp), onYearChanged = onYear,
+                onYearConfirmed = { onYear(it); onPickYear(false) })
+            else ReadingLogMonthGrid(year, month, today, locale) { if (it != month) haptic.tick(); onMonth(it) }
         }
     }
 }
 
+/** ‹ December 2026 ⌄ › */
 @Composable
-private fun PeriodStepButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
+private fun PeriodHeader(
+    text: String, open: Boolean, previous: String, next: String, canGoBack: Boolean, canGoOn: Boolean,
+    onStep: (Int) -> Unit, onOpen: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(36.dp),
-        shape = CircleShape,
-        color = logColors.noteContainer,
-        contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.34f),
-        border = BorderStroke(1.dp, if (enabled) logColors.noteBorder else logColors.noteBorder.copy(alpha = 0.45f)),
-        tonalElevation = 0.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, description, Modifier.size(20.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PeriodStep(R.drawable.ic_fr_chevron_left, previous, canGoBack) { onStep(-1) }
+        Box(Modifier.weight(1f), Alignment.Center) {
+            PressSurface(onOpen, Modifier.semantics { selected = open }, shape = RoundedCornerShape(14.dp), color = Color.Transparent) {
+                Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Swapping(text, Modifier.weight(1f, fill = false), Alignment.Center) {
+                        Text(it, fontSize = 15.5.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
+                    }
+                    Icon(frogIcon(R.drawable.ic_fr_chevron_down), null, Modifier.size(16.dp).turnedWhen(open), tint = colors.onSurfaceVariant)
+                }
+            }
         }
+        PeriodStep(R.drawable.ic_fr_chevron_right, next, canGoOn) { onStep(1) }
     }
+}
+
+@Composable
+private fun PeriodStep(icon: Int, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink by animateColorAsState(if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .3f), FrogMotion.fade(), label = "step ink")
+    IconButton(onClick, enabled = enabled) { Icon(frogIcon(icon), description, Modifier.size(19.dp), tint = ink) }
 }
 
 /** Twelve months arranged chronologically in four three-month rows. */
@@ -353,7 +254,6 @@ internal fun ReadingLogMonthGrid(
     onSelectMonth: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
     val shortNames = remember(locale) { Month.entries.map { it.getDisplayName(TextStyle.SHORT_STANDALONE, locale) } }
     val fullNames = remember(locale) { Month.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale) } }
 
@@ -364,7 +264,13 @@ internal fun ReadingLogMonthGrid(
                     val enabled = readingLogMonthSelectable(ReadingLogDate(year, m), today)
                     val isSelected = m == selectedMonth
                     val fullName = fullNames[m - 1]
-                    Surface(
+                    val fill by animateColorAsState(if (isSelected) colors.primary else colors.sheetControl, FrogMotion.fade(), label = "month fill")
+                    val ink by animateColorAsState(when {
+                        !enabled -> colors.onSurface.copy(alpha = 0.34f)
+                        isSelected -> colors.onPrimary
+                        else -> colors.onSurface
+                    }, FrogMotion.fade(), label = "month ink")
+                    PressSurface(
                         onClick = { onSelectMonth(m) },
                         enabled = enabled,
                         modifier = Modifier
@@ -374,18 +280,9 @@ internal fun ReadingLogMonthGrid(
                                 contentDescription = fullName
                                 selected = isSelected
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) colors.primary else logColors.noteContainer,
-                        contentColor = when {
-                            !enabled -> colors.onSurface.copy(alpha = 0.34f)
-                            isSelected -> colors.onPrimary
-                            else -> colors.onSurface
-                        },
-                        border = if (isSelected) null else BorderStroke(
-                            1.dp,
-                            if (enabled) logColors.noteBorder else logColors.noteBorder.copy(alpha = 0.38f),
-                        ),
-                        tonalElevation = 0.dp,
+                        shape = RoundedCornerShape(15.dp),
+                        color = fill,
+                        contentColor = ink,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -413,7 +310,7 @@ internal fun ReadingLogYearWheel(
     onYearConfirmed: ((Int) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val haptic = LocalFrogHaptics.current
     val scope = rememberCoroutineScope()
     val years = remember(currentYear) { readingLogPickerYears(currentYear) }
     val itemHeight = 46.dp
@@ -451,14 +348,21 @@ internal fun ReadingLogYearWheel(
                 if (yearValue != lastEmitted) {
                     lastEmitted = yearValue
                     if (listState.isScrollInProgress) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptic.detent()
                     }
                     currentOnYearChanged(yearValue)
                 }
             }
     }
 
-    BoxWithConstraints(modifier = modifier) {
+    // The wheel keeps its own fling: what is left of it at 1900 or this year must not drag the panel.
+    val contained = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+        }
+    }
+    BoxWithConstraints(modifier = modifier.nestedScroll(contained)) {
         val verticalPad = ((maxHeight - itemHeight) / 2).coerceAtLeast(0.dp)
         val density = LocalDensity.current
         val itemHeightPx = with(density) { itemHeight.toPx() }
@@ -471,8 +375,7 @@ internal fun ReadingLogYearWheel(
                 .fillMaxWidth()
                 .height(itemHeight),
             shape = RoundedCornerShape(14.dp),
-            color = colors.primaryContainer,
-            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+            color = colors.highlightSurface,
             tonalElevation = 0.dp,
         ) {}
 
@@ -504,8 +407,7 @@ internal fun ReadingLogYearWheel(
                         }
                         .clickable(role = Role.Button) {
                             if (isCentered) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onYearConfirmed?.invoke(candidate)
+                                onYearConfirmed?.let { haptic.tick(); it(candidate) }
                             } else {
                                 scope.launch { listState.animateScrollToItem(index) }
                             }
@@ -518,7 +420,7 @@ internal fun ReadingLogYearWheel(
                         fontSize = 19.sp,
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = if (isCentered) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isCentered) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        color = if (isCentered) colors.onHighlightSurface else colors.onSurfaceVariant,
                     )
                 }
             }
@@ -572,13 +474,20 @@ private fun CalendarDays(
     val anchorLocal = remember(anchorDate) {
         anchorDate?.takeIf { it.isValid() && it.day != null }?.toLocalDate()
     }
-    val rangeStart = if (isEndDate) anchorLocal else selectedLocal
-    val rangeEnd = if (isEndDate) selectedLocal else anchorLocal
-    val hasValidRange = rangeStart != null && rangeEnd != null && !rangeStart.isAfter(rangeEnd) && rangeStart != rangeEnd
-    val rangeFill = colors.primaryContainer.copy(alpha = 0.5f)
+    // Only two days move when another one is chosen: the new marker lands while the old one fades.
+    val chosen = remember { arrayOf(selectedLocal, selectedLocal) }
+    if (chosen[1] != selectedLocal) { chosen[0] = chosen[1]; chosen[1] = selectedLocal }
+    val before = chosen[0]
+    val opened = remember { booleanArrayOf(false) }
+    val change = remember(selectedLocal) { Animatable(if (opened[0]) 0f else 1f) }
+    LaunchedEffect(change) {
+        opened[0] = true
+        change.animateTo(1f, FrogMotion.pop(.002f))
+    }
+    val progress = remember(change) { { change.value } }
     val cellHeight = 42.dp * fontScale
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row {
             weekdays.indices.forEach { index ->
                 val fullName = weekdayFullNames[index]
@@ -601,76 +510,86 @@ private fun CalendarDays(
                     if (day == null) {
                         Spacer(Modifier.weight(1f).height(cellHeight))
                     } else {
-                        val isSelected = selectedLocal == day
-                        val isAnchor = !isSelected && anchorLocal == day
-                        val enabled = !day.isAfter(today)
-                        val inRange = hasValidRange && !day.isBefore(rangeStart) && !day.isAfter(rangeEnd)
-                        val isRangeStart = hasValidRange && day == rangeStart
-                        val isRangeEnd = hasValidRange && day == rangeEnd
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(cellHeight),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (inRange) {
-                                Row(Modifier.fillMaxWidth().height(markerSize)) {
-                                    Box(
-                                        Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .background(if (!isRangeStart) rangeFill else Color.Transparent),
-                                    )
-                                    Box(
-                                        Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .background(if (!isRangeEnd) rangeFill else Color.Transparent),
-                                    )
-                                }
-                            }
-                            Surface(
-                                onClick = { changeDay(ReadingLogDate(day.year, day.monthValue, day.dayOfMonth)) },
-                                enabled = enabled,
-                                modifier = Modifier
-                                    .size(markerSize)
-                                    .semantics {
-                                        contentDescription = dayLabels[day.dayOfMonth]
-                                            ?: formatter.format(day).also { dayLabels[day.dayOfMonth] = it }
-                                        selected = isSelected
-                                    },
-                                shape = CircleShape,
-                                color = when {
-                                    isSelected -> colors.primary
-                                    isAnchor -> colors.primaryContainer
-                                    else -> Color.Transparent
-                                },
-                                contentColor = when {
-                                    !enabled -> colors.onSurface.copy(alpha = 0.30f)
-                                    isSelected -> colors.onPrimary
-                                    isAnchor -> colors.onPrimaryContainer
-                                    day == today -> colors.primary
-                                    else -> colors.onSurface
-                                },
-                                border = when {
-                                    isAnchor -> BorderStroke(1.dp, colors.primary)
-                                    day == today && !isSelected -> BorderStroke(1.5.dp, colors.primary)
-                                    else -> null
-                                },
-                                tonalElevation = 0.dp,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = day.dayOfMonth.toString(),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = if (isSelected || isAnchor || day == today) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                }
-                            }
-                        }
+                        CalendarDay(day, isSelected = selectedLocal == day, wasSelected = before == day && before != selectedLocal,
+                            isAnchor = selectedLocal != day && anchorLocal == day, isToday = day == today, enabled = !day.isAfter(today),
+                            range = calendarRangeHalves(day, selectedLocal, anchorLocal, isEndDate),
+                            rangeBefore = calendarRangeHalves(day, before, anchorLocal, isEndDate),
+                            progress = progress, markerSize = markerSize, modifier = Modifier.weight(1f).height(cellHeight),
+                            description = { dayLabels[day.dayOfMonth] ?: formatter.format(day).also { dayLabels[day.dayOfMonth] = it } },
+                            choose = { changeDay(ReadingLogDate(day.year, day.monthValue, day.dayOfMonth)) })
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Which halves of a day's cell the reading covers: bit 1 before the day, bit 2 after it. */
+private fun calendarRangeHalves(day: LocalDate, selected: LocalDate?, anchor: LocalDate?, isEndDate: Boolean): Int {
+    val start = (if (isEndDate) anchor else selected) ?: return 0
+    val end = (if (isEndDate) selected else anchor) ?: return 0
+    if (!start.isBefore(end) || day.isBefore(start) || day.isAfter(end)) return 0
+    return (if (day != start) 1 else 0) or (if (day != end) 2 else 0)
+}
+
+@Composable
+private fun CalendarDay(
+    day: LocalDate, isSelected: Boolean, wasSelected: Boolean, isAnchor: Boolean, isToday: Boolean, enabled: Boolean,
+    range: Int, rangeBefore: Int, progress: () -> Float, markerSize: Dp, modifier: Modifier,
+    description: () -> String, choose: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val rangeFill = colors.primaryContainer.copy(alpha = 0.5f)
+    val rest = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.30f)
+        isAnchor -> colors.onPrimaryContainer
+        isToday -> colors.primary
+        else -> colors.onSurface
+    }
+    // Only the two days that change read the animation.
+    val marked = if (isSelected) progress() else if (wasSelected) 1f - progress() else 0f
+    Box(
+        modifier = modifier.drawBehind {
+            if (range or rangeBefore == 0) return@drawBehind
+            val band = markerSize.toPx()
+            val top = (size.height - band) / 2
+            val amount = if (range == rangeBefore) 1f else progress().coerceIn(0f, 1f)
+            for (half in 0..1) {
+                val alpha = lerp(((rangeBefore shr half) and 1).toFloat(), ((range shr half) and 1).toFloat(), amount)
+                if (alpha <= 0f) continue
+                val left = (half == 0) == (layoutDirection == LayoutDirection.Ltr)
+                drawRect(rangeFill, Offset(if (left) 0f else size.width / 2, top), Size(size.width / 2, band), alpha)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        PressSurface(
+            onClick = choose,
+            enabled = enabled,
+            modifier = Modifier
+                .size(markerSize)
+                .drawBehind {
+                    if (marked > 0f) drawCircle(colors.primary, size.minDimension / 2 * lerp(.6f, 1f, marked), alpha = marked.coerceAtMost(1f))
+                }
+                .semantics {
+                    contentDescription = description()
+                    selected = isSelected
+                },
+            shape = CircleShape,
+            color = if (isAnchor) colors.primaryContainer else Color.Transparent,
+            contentColor = lerp(rest, colors.onPrimary, marked.coerceIn(0f, 1f)),
+            border = when {
+                isAnchor -> BorderStroke(1.dp, colors.primary)
+                isToday && !isSelected -> BorderStroke(1.5.dp, colors.primary)
+                else -> null
+            },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = day.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (isSelected || isAnchor || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }

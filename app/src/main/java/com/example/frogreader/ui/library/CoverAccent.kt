@@ -1,8 +1,11 @@
 package com.example.frogreader.ui.library
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.get
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -21,15 +24,25 @@ import kotlinx.coroutines.withContext
 internal object CoverAccent {
 
     suspend fun of(bytes: ByteArray): Color? = withContext(Dispatchers.Default) {
-        runCatching { extract(bytes) }.getOrNull()
+        runCatching { extract { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) } }.getOrNull()
     }
 
-    private fun extract(bytes: ByteArray): Color? {
+    /** A new cover always gets a new file name, so an answer never goes stale. */
+    private val known = ConcurrentHashMap<String, Color>()
+
+    /** The answer found earlier, for a card that has to be drawn in its color from the first frame. */
+    fun cached(file: File): Color? = known[file.path]
+
+    suspend fun of(file: File): Color? = cached(file) ?: withContext(Dispatchers.IO) {
+        runCatching { extract { BitmapFactory.decodeFile(file.path, it) } }.getOrNull()?.also { known[file.path] = it }
+    }
+
+    private inline fun extract(decode: (BitmapFactory.Options) -> Bitmap?): Color? {
         // Measure first, then decode straight down to thumbnail size: a full
         // 1600px cover would be several megabytes of bitmap to answer one
         // question about it.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        decode(bounds)
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
         if (largest <= 0) return null
 
@@ -37,7 +50,7 @@ internal object CoverAccent {
         while (largest / sample > TARGET_PIXELS) sample *= 2
 
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val bitmap = decode(options) ?: return null
 
         // Hue buckets rather than a running average: averaging red and blue
         // gives grey, which is the one answer that is never right.

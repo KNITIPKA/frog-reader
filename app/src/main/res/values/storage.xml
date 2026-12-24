@@ -47,14 +47,14 @@
     <string name="storage_optimizing_preparing">Optimizing library…</string>
     <string name="storage_optimizing_reassurance">Reading progress, quotes, and bookmarks stay untouched.</string>
     <string name="storage_optimized_title">Library is optimized</string>
-    <string name="storage_optimized_subtitle">All books and covers are stored in compact formats.</string>
+    <string name="storage_optimized_subtitle">Books and covers take as little space as they can.</string>
 
     <string name="storage_footer_reassurance">Clearing cache never removes books, reading progress, quotes, or bookmarks. Cached layouts and illustrations are rebuilt automatically when needed.</string>
 
     <string name="storage_snackbar_cache_cleared">Freed %1$s</string>
     <string name="storage_snackbar_cache_already_clear">Cache is already clear</string>
     <string name="storage_snackbar_optimized_freed">Library optimized · Freed %1$s</string>
-    <string name="storage_snackbar_optimized_no_savings">Library optimization finished</string>
+    <string name="storage_snackbar_optimized_no_savings">Everything is already as compact as it gets</string>
     <string name="storage_snackbar_clear_failed">Couldn\'t clear reader cache. Please try again.</string>
     <string name="storage_snackbar_optimize_failed">Couldn\'t finish optimizing your library. Please try again.</string>
 
@@ -75,7 +75,7 @@
         <item quantity="other">%1$d uncompressed FB2 books</item>
     </plurals>
     <plurals name="storage_oversized_covers_count">
-        <item quantity="one">%1$d oversized cover</item>
-        <item quantity="other">%1$d oversized covers</item>
+        <item quantity="one">%1$d large cover</item>
+        <item quantity="other">%1$d large covers</item>
     </plurals>
 </resources>

@@ -3,7 +3,6 @@
     <string name="reading_log_filter_all">All</string>
     <string name="reading_log_filter_reading">Reading</string>
     <string name="reading_log_no_dates">Dates not recorded</string>
-    <string name="reading_log_last_opened_short">Opened %1$s</string>
     <string name="reading_log_filter_empty">No readings here yet</string>
     <string name="reading_log_filter_empty_hint">Readings with this status will appear here.</string>
     <string name="reading_log_show_all">Show all readings</string>

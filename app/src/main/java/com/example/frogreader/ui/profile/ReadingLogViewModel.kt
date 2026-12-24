@@ -85,11 +85,14 @@ internal fun ReadingLogEntry.withEditedEndDate(date: ReadingLogDate?): ReadingLo
     finishedAtMillis = finishedAtMillis.takeIf { date == finishedOn },
 )
 
-internal fun ReadingLogEntry.withEditedStatus(status: ReadingLogStatus): ReadingLogEntry = copy(
-    status = status,
-    finishedOn = if (status == ReadingLogStatus.IN_PROGRESS) null else finishedOn,
-    finishedAtMillis = if (status == ReadingLogStatus.FINISHED) finishedAtMillis else null,
-)
+/** Trying another status and coming back keeps the ending the [original] had. */
+internal fun ReadingLogEntry.withEditedStatus(status: ReadingLogStatus, original: ReadingLogEntry? = null): ReadingLogEntry {
+    val end = if (status == ReadingLogStatus.IN_PROGRESS) null else finishedOn ?: original?.finishedOn
+    return copy(
+        status = status, finishedOn = end,
+        finishedAtMillis = if (status == ReadingLogStatus.FINISHED) finishedAtMillis ?: original?.finishedAtMillis?.takeIf { end == original.finishedOn } else null,
+    )
+}
 
 internal fun datesInOrder(start: ReadingLogDate?, end: ReadingLogDate?): Boolean {
     if (start == null || end == null || !start.isValid() || !end.isValid()) return true
@@ -125,26 +128,34 @@ internal fun sortedReadingLog(entries: List<ReadingLogEntry>, sort: ReadingLogSo
 
 internal sealed interface ReadingLogEvent {
     data object Failed : ReadingLogEvent
-    data class Deleted(val entry: ReadingLogEntry, val index: Int, val previousReading: Book? = null) : ReadingLogEvent
+    /** The entry in the editor was saved, or could not be. */
+    data class Saved(val ok: Boolean) : ReadingLogEvent
+    /** [elsewhere]: removed on its details page, which has already answered the tap. */
+    data class Deleted(val entry: ReadingLogEntry, val index: Int, val previousReading: Book? = null,
+        val elsewhere: Boolean = false) : ReadingLogEvent
 }
 
 internal class ReadingLogViewModel(private val repository: BookRepository, private val savedState: SavedStateHandle,
     private val settings: SettingsRepository? = null, private val cameraDirectory: File? = null,
 ) : ViewModel() {
-    private val _entries = MutableStateFlow<List<ReadingLogEntry>>(emptyList())
+    val sort = savedState.getStateFlow("readingLogSort", (lastSort ?: ReadingLogSort.FINISHED_NEWEST).name)
+    /** Until the saved order is known the list waits: books must not change places right after it opens. */
+    private val sortKnown = MutableStateFlow(settings == null || lastSort != null || "readingLogSort" in savedState)
+    // The library is normally loaded by now: the first frame already shows the readings.
+    private val loadedAtStart = repository.isLoaded.value
+    private val _entries = MutableStateFlow(if (loadedAtStart) repository.readingLog.value else emptyList())
     val entries = _entries.asStateFlow()
-    private val _loaded = MutableStateFlow(false)
-    private val _sortedEntries = MutableStateFlow<List<ReadingLogEntry>>(emptyList())
+    private val _loaded = MutableStateFlow(loadedAtStart)
+    private val _sortedEntries = MutableStateFlow(if (sortKnown.value) sortedReadingLog(_entries.value, sortOf(sort.value)) else emptyList())
     val sortedEntries = _sortedEntries.asStateFlow()
-    private val _activeProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    private val _activeProgress = MutableStateFlow(if (loadedAtStart) readingLogActiveProgress(repository.books.value) else emptyMap())
     val activeProgress = _activeProgress.asStateFlow()
-    private val _ready = MutableStateFlow(false)
+    private val _ready = MutableStateFlow(loadedAtStart && sortKnown.value)
     val ready = _ready.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     private val _editor = MutableStateFlow(restoreEditor())
     val editor = _editor.asStateFlow()
-    val sort = savedState.getStateFlow("readingLogSort", ReadingLogSort.FINISHED_NEWEST.name)
     val addedEntryId = savedState.getStateFlow<String?>("readingLogScrollTarget", null)
     private val channel = Channel<ReadingLogEvent>(Channel.BUFFERED)
     val events = channel.receiveAsFlow()
@@ -163,9 +174,8 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
             }
         }
         viewModelScope.launch {
-            combine(_entries, sort, _loaded) { entries, sortName, loaded ->
-                val selectedSort = ReadingLogSort.entries.firstOrNull { it.name == sortName } ?: ReadingLogSort.FINISHED_NEWEST
-                sortedReadingLog(entries, selectedSort) to loaded
+            combine(_entries, sort, _loaded, sortKnown) { entries, sortName, loaded, known ->
+                sortedReadingLog(entries, sortOf(sortName)) to (loaded && known)
             }
                 .flowOn(Dispatchers.Default)
                 .collect { (sorted, loaded) ->
@@ -183,17 +193,23 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
                 .collect { _activeProgress.value = it }
         }
         settings?.let { preferences -> viewModelScope.launch { preferences.appSettings.collect { value ->
-            val knownSort = ReadingLogSort.entries.firstOrNull { it.name == value.readingLogSort }?.name ?: ReadingLogSort.FINISHED_NEWEST.name
-            if (pendingSort == knownSort) pendingSort = null
-            if (pendingSort == null && !reordering) savedState["readingLogSort"] = knownSort
+            val saved = sortOf(value.readingLogSort)
+            if (pendingSort == saved.name) pendingSort = null
+            if (pendingSort == null && !reordering) savedState["readingLogSort"] = saved.name
+            lastSort = saved
+            sortKnown.value = true
         } } }
         savedState.get<String>("readingLogPendingCover")?.let { attachCover(it.toUri()) }
     }
 
     fun coverFor(entry: ReadingLogEntry) = repository.coverFileFor(entry)
+    fun bookFor(entry: ReadingLogEntry) = entry.linkedBookId?.let(repository::bookById)
     fun setSort(value: ReadingLogSort) {
         if (_busy.value || reordering) return
         savedState["readingLogSort"] = value.name
+        lastSort = value
+        // At once, not after a trip through a background thread: the list is waiting to show it.
+        _sortedEntries.value = sortedReadingLog(_entries.value, value)
         val preferences = settings ?: return
         pendingSort = value.name
         viewModelScope.launch {
@@ -264,20 +280,26 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
                         bookFormat = identity.bookFormat)
                 }
                 val draft = if (latest != null) withIdentity.copy(readingSeconds = latest.readingSeconds,
-                    lastOpenedAtMillis = latest.lastOpenedAtMillis) else withIdentity
+                    lastOpenedAtMillis = latest.lastOpenedAtMillis,
+                    progressFraction = if (withIdentity.progressFraction == current.original.progressFraction) latest.progressFraction
+                        else withIdentity.progressFraction) else withIdentity
                 val id = repository.saveReadingLogEntry(draft)
                 setEditor(null)
+                channel.send(ReadingLogEvent.Saved(ok = true))
                 if (current.isNew) savedState["readingLogScrollTarget"] = id
                 current.original.coverFileName?.takeIf { it != current.draft.coverFileName }?.let(::cleanup)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _editor.value?.let { setEditor(it.copy(failed = true)) } }
+            catch (_: Exception) {
+                _editor.value?.let { setEditor(it.copy(failed = true)) }
+                channel.send(ReadingLogEvent.Saved(ok = false))
+            }
             finally { _busy.value = false; drainUndos() }
         }
     }
     fun acknowledgeAddedEntry(id: String) { if (addedEntryId.value == id) savedState["readingLogScrollTarget"] = null }
     /** A details screen already removed it durably; expose the same Undo as a list removal. */
     suspend fun announceDeletedReading(deletion: ReadingLogDeletion) {
-        channel.send(ReadingLogEvent.Deleted(deletion.entry, deletion.index, deletion.previousReading))
+        channel.send(ReadingLogEvent.Deleted(deletion.entry, deletion.index, deletion.previousReading, elsewhere = true))
     }
     fun delete(entry: ReadingLogEntry) {
         if (_busy.value || reordering || _editor.value != null) return
@@ -396,6 +418,9 @@ internal class ReadingLogViewModel(private val repository: BookRepository, priva
         _editor.value = editor
     }
     companion object {
+        /** The order this app run has already read from Settings, for the first frame of the next visit. */
+        private var lastSort: ReadingLogSort? = null
+        private fun sortOf(name: String) = ReadingLogSort.entries.firstOrNull { it.name == name } ?: ReadingLogSort.FINISHED_NEWEST
         val Factory = viewModelFactory { initializer {
             val app = this[APPLICATION_KEY] as FrogReaderApp
             ReadingLogViewModel(app.bookRepository, createSavedStateHandle(), app.settingsRepository, File(app.cacheDir, "reading-log-camera"))

@@ -1,7 +1,6 @@
 package com.example.frogreader.ui.profile
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.StarHalf
 import androidx.compose.material.icons.rounded.*
@@ -90,40 +89,6 @@ internal fun readingLogDateSummary(entry: ReadingLogEntry, locale: Locale = read
 internal fun readingLogDateRange(entry: ReadingLogEntry): String {
     val unknown = stringResource(R.string.reading_log_unknown_date)
     return readingLogDateSummary(entry).range(unknown)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ReadingLogBadges(entry: ReadingLogEntry, modifier: Modifier = Modifier, format: String? = null) {
-    val colors = MaterialTheme.colorScheme
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(shape = RoundedCornerShape(7.dp), color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(when (entry.source) { ReadingLogSource.PAPER -> Icons.Rounded.AutoStories; ReadingLogSource.FROGREADER -> Icons.Rounded.Book; ReadingLogSource.EXTERNAL -> Icons.Rounded.ImportContacts }, null, Modifier.size(11.dp))
-                Text(stringResource(sourceLabel(entry.source)), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        format?.takeIf { it.isNotBlank() }?.let { value ->
-            val label = stringResource(R.string.details_format)
-            Surface(modifier = Modifier.clearAndSetSemantics { contentDescription = "$label: $value" },
-                shape = RoundedCornerShape(7.dp), color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant) {
-                Text(value, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        Surface(shape = RoundedCornerShape(7.dp),
-            color = if (entry.status != ReadingLogStatus.ABANDONED) colors.primaryContainer else colors.surfaceContainerHigh,
-            contentColor = if (entry.status != ReadingLogStatus.ABANDONED) colors.onPrimaryContainer else colors.onSurfaceVariant) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(when (entry.status) {
-                    ReadingLogStatus.FINISHED -> Icons.Rounded.CheckCircleOutline
-                    ReadingLogStatus.IN_PROGRESS -> Icons.Rounded.PlayArrow
-                    ReadingLogStatus.ABANDONED -> Icons.Rounded.PauseCircleOutline
-                }, null, Modifier.size(11.dp))
-                Text(stringResource(statusLabel(entry.status)), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
 }
 
 internal fun ratingText(halfStars: Int): String = if (halfStars % 2 == 0) (halfStars / 2).toString() else "${halfStars / 2}.5"

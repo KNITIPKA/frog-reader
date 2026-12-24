@@ -1,47 +1,45 @@
 package com.example.frogreader.ui.library
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import com.example.frogreader.ui.components.NameSheet
+import com.example.frogreader.ui.components.NoteSheet
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.components.showMessage
+import com.example.frogreader.ui.components.MessageTone
+import com.example.frogreader.ui.components.QuestionSheet
+import com.example.frogreader.ui.motion.Unfolding
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,9 +49,14 @@ import com.example.frogreader.data.BookSharing
 import com.example.frogreader.data.ReadingLogDeletion
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.EditableBookMetadata
-import com.example.frogreader.ui.profile.readingLogProgressPercent
-import com.example.frogreader.ui.theme.LocalFrogColors
-import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.data.model.MarkdownBundleOrigin
+import com.example.frogreader.ui.components.FrogSnackbarHost
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockPage
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,22 +64,35 @@ fun BookInfoScreen(
     bookId: String,
     onBack: () -> Unit,
     readingLogId: String? = null,
+    initialPassId: String? = null,
     reviewRequested: Boolean = false,
     editRequested: Boolean = false,
+    startReadingTab: Boolean = false,
+    onPassages: (() -> Unit)? = null,
     onOpenBook: (() -> Unit)? = null,
+    onOpenMarkdownNote: ((String) -> Unit)? = null,
     onEditReadingLog: (String) -> Unit = {},
-    onOpenReadingLog: (String) -> Unit = {},
     onReadingLogDeleted: ((ReadingLogDeletion) -> Unit)? = null,
 ) {
     val model: BookInfoViewModel = viewModel(factory = BookInfoViewModel.factory(bookId, readingLogId))
     val state by model.state.collectAsStateWithLifecycle()
+    var chosenPass by rememberSaveable(bookId, readingLogId) { mutableStateOf(initialPassId) }
+    val pass = state.readingHistory.firstOrNull { it.id == chosenPass } ?: state.readingLogEntry
+        ?: state.readingHistory.firstOrNull { it.id == state.book?.activeReadingLogId }
+        ?: state.readingHistory.maxByOrNull { it.createdAtMillis }
+    var reviewTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var removalTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf(editRequested && readingLogId == null) }
     var pendingEditorDirty by remember { mutableStateOf(false) }
     var discard by rememberSaveable { mutableStateOf(false) }
     var removingReading by rememberSaveable { mutableStateOf(false) }
+    var renamingBundle by rememberSaveable { mutableStateOf(false) }
     val readingDeletedCallback by rememberUpdatedState(onReadingLogDeleted ?: { _: ReadingLogDeletion -> onBack() })
+    val scope = rememberCoroutineScope()
+    val haptics = LocalFrogHaptics.current
     LaunchedEffect(state.readingRemoved) {
         if (state.readingRemoved) {
+            haptics.confirm()
             val receipt = state.removedReading
             model.readingRemovalHandled()
             if (receipt != null) readingDeletedCallback(receipt) else onBack()
@@ -91,6 +107,7 @@ fun BookInfoScreen(
     LaunchedEffect(metadata) { metadata?.startEditing() }
     LaunchedEffect(editor?.savedGeneration) {
         if (editor != null && editor.savedGeneration > savedAtEntry) {
+            haptics.confirm()
             pendingEditorDirty = false
             editing = false
         }
@@ -109,13 +126,45 @@ fun BookInfoScreen(
             if (editor?.dirty == true || pendingEditorDirty) discard = true else cancelEdit()
         }
     }
-    BackHandler(editing, onBack = closeEdit)
     BackHandler(state.removingReading) { }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) metadata?.pickCover(uri)
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) metadata?.export(uri)
+    }
+    val relinkFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        model.dismissBundleAccessLost()
+        if (treeUri != null) model.refreshBundleFromFolder(overrideTreeUri = treeUri)
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(state.bundleRefreshFeedback, resources) {
+        val feedback = state.bundleRefreshFeedback ?: return@LaunchedEffect
+        model.clearBundleRefreshFeedback()
+        when (feedback) {
+            is BookInfoRefreshFeedback.Updated -> haptics.confirm()
+            BookInfoRefreshFeedback.Failed -> haptics.reject()
+            BookInfoRefreshFeedback.UpToDate -> Unit
+        }
+        val message = when (feedback) {
+            is BookInfoRefreshFeedback.Updated -> {
+                val notes = resources.getQuantityString(
+                    R.plurals.markdown_bundle_note_count,
+                    feedback.noteCount,
+                    feedback.noteCount,
+                )
+                resources.getString(R.string.markdown_bundle_refreshed, notes)
+            }
+
+            BookInfoRefreshFeedback.UpToDate -> resources.getString(R.string.markdown_bundle_up_to_date)
+            BookInfoRefreshFeedback.Failed -> resources.getString(R.string.markdown_bundle_refresh_failed)
+        }
+        snackbarHostState.showMessage(message, when (feedback) {
+            is BookInfoRefreshFeedback.Updated -> MessageTone.DONE
+            BookInfoRefreshFeedback.UpToDate -> MessageTone.NOTE
+            BookInfoRefreshFeedback.Failed -> MessageTone.PROBLEM
+        })
     }
     val actions = BookDetailsEditActions(
         change = { metadata?.change(it) },
@@ -137,51 +186,31 @@ fun BookInfoScreen(
     var originalReview by rememberSaveable { mutableStateOf("") }
     var discardReview by rememberSaveable { mutableStateOf(false) }
     val reviewDirty = draftReview.trim() != originalReview.trim()
-    val currentReviewBusy by rememberUpdatedState(state.reviewSaving)
-    val currentReviewDirty by rememberUpdatedState(reviewDirty)
-    val closeReview = {
-        if (!state.reviewSaving) {
-            if (reviewDirty) discardReview = true else reviewSheet = false
-        }
-    }
-    val reviewSheetState = key(reviewSheet) {
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-            confirmValueChange = { target ->
-                if (target != SheetValue.Hidden) true
-                else if (currentReviewBusy) false
-                else if (currentReviewDirty) {
-                    discardReview = true
-                    false
-                } else true
-            },
-        )
-    }
+    // Set once the panel is meant to go, saved or discarded: from then on nothing in it holds it back.
+    var reviewLeaving by remember { mutableStateOf(false) }
+    val leaveReview = { reviewLeaving = true }
     val openReviewSheet = {
-        val text = if (readingLogId != null) state.readingLogEntry?.review else state.book?.let { it.review.orEmpty() }
-        if (text != null && !state.reviewSaving) {
+        reviewTarget = pass?.id
+        val text = pass?.review ?: state.book?.review.orEmpty()
+        if (!state.reviewSaving) {
             draftReview = text
             originalReview = text
+            reviewLeaving = false
             reviewSheet = true
         }
-    }
-    val editReview = {
-        val reading = state.readingLogEntry
-        if (reading != null) onEditReadingLog(reading.id)
-        else openReviewSheet()
     }
     LaunchedEffect(reviewRequested, state.loading) {
         if (reviewRequested && !reviewHandled && !state.loading && state.book != null) {
             reviewHandled = true
-            editReview()
+            openReviewSheet()
         }
     }
     var seenReviewSave by remember(model) { mutableIntStateOf(state.reviewSavedGeneration) }
     LaunchedEffect(state.reviewSavedGeneration) {
         if (seenReviewSave != state.reviewSavedGeneration) {
             seenReviewSave = state.reviewSavedGeneration
-            reviewSheet = false
+            haptics.confirm()
+            if (reviewSheet) leaveReview()
         }
     }
     val context = LocalContext.current
@@ -204,205 +233,113 @@ fun BookInfoScreen(
             model.shareFinished(error.message ?: "No app could open the share menu.")
         }
     }
-    BookInfoContent(
-        state = state,
-        onBack = { if (!state.removingReading) { if (editing) closeEdit() else onBack() } },
-        onEdit = { if (state.readingLogEntry != null) editReview() else editing = true },
-        onShare = model::share,
-        onReview = editReview,
-        onOpenBook = onOpenBook,
-        onRateBook = model::saveBookRating,
-        onOpenReadingLog = onOpenReadingLog,
-        onRemoveReading = { removingReading = true },
-        onRateReadingLog = model::saveReadingLogRating,
-        onEditReadingLogReview = openReviewSheet,
-        editor = editor,
-        editActions = actions,
-        onPendingEditorDirtyChange = { pendingEditorDirty = it },
+    Box(Modifier.fillMaxSize()) {
+        BookInfoContent(
+            state = state,
+            startReadingTab = startReadingTab,
+            readingOnly = readingLogId != null,
+            onPassages = onPassages,
+            onBack = { if (!state.removingReading) { if (editing) closeEdit() else onBack() } },
+            onEdit = { editing = true },
+            onRename = if (readingLogId == null && state.book?.isMarkdownBundle == true) {
+                {
+                    renamingBundle = true
+                }
+            } else {
+                null
+            },
+            onRefreshBundle = if (readingLogId == null && state.book?.canRefreshMarkdownBundleFromFolder == true) {
+                { model.refreshBundleFromFolder() }
+            } else {
+                null
+            },
+            onShare = model::share,
+            onReview = openReviewSheet,
+            onOpenBook = onOpenBook,
+            onOpenMarkdownNote = onOpenMarkdownNote,
+            onRateBook = model::saveBookRating,
+            activePass = pass,
+            onChoosePass = { chosenPass = it },
+            onEditPass = onEditReadingLog,
+            onRemoveReading = { removalTarget = pass?.id; removingReading = true },
+            onRateReadingLog = { model.saveReadingLogRating(it, pass?.id) },
+            editor = editor,
+            editActions = actions,
+            onPendingEditorDirtyChange = { pendingEditorDirty = it },
+        )
+        FrogSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        )
+    }
+    if (state.bundleRefreshAccessLost) QuestionSheet(
+        title = stringResource(R.string.markdown_bundle_refresh_access_lost_title),
+        detail = stringResource(R.string.markdown_bundle_refresh_access_lost_message),
+        confirm = stringResource(R.string.markdown_bundle_refresh_pick_folder),
+        danger = false,
+        onConfirm = { relinkFolderPicker.launch(null) },
+        onDismiss = model::dismissBundleAccessLost,
     )
-    if (removingReading) {
-        AlertDialog(
-            onDismissRequest = { if (!state.removingReading) removingReading = false },
-            containerColor = MaterialTheme.colorScheme.floatingSurface,
-            title = { Text(stringResource(R.string.reading_log_delete_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.reading_log_delete_hint))
-                    if (state.readingRemovalError) {
-                        Text(
-                            text = stringResource(R.string.reading_log_action_failed),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = model::removeReading, enabled = !state.removingReading) {
-                    if (state.removingReading) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = stringResource(if (state.readingRemovalError) R.string.metadata_retry else R.string.reading_log_remove_action),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { removingReading = false }, enabled = !state.removingReading) {
-                    Text(stringResource(R.string.library_delete_cancel))
-                }
-            },
-        )
+    if (renamingBundle) NameSheet(
+        title = stringResource(markdownOriginRenameTitleRes(state.book?.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP)),
+        placeholder = stringResource(R.string.markdown_bundle_name_hint),
+        confirm = stringResource(R.string.markdown_bundle_rename_save),
+        initial = state.book?.title.orEmpty(),
+        onConfirm = model::renameBook,
+        onDismiss = { renamingBundle = false },
+    )
+    if (removingReading) QuestionSheet(
+        title = stringResource(R.string.reading_log_delete_title),
+        detail = stringResource(R.string.reading_log_delete_hint),
+        confirm = stringResource(if (state.readingRemovalError) R.string.metadata_retry else R.string.reading_log_remove_action),
+        icon = R.drawable.ic_fr_trash_2,
+        waits = true,
+        busy = state.removingReading,
+        error = stringResource(R.string.reading_log_action_failed).takeIf { state.readingRemovalError },
+        onConfirm = { model.removeReading(removalTarget) },
+        onDismiss = { removingReading = false },
+    )
+    if (reviewSheet) ReviewSheet(
+        title = stringResource(if (originalReview.isBlank()) R.string.reading_log_add_review else R.string.reading_log_edit_review),
+        text = draftReview,
+        onChange = { draftReview = it.take(20_000) },
+        open = !reviewLeaving,
+        dirty = reviewDirty,
+        saving = state.reviewSaving,
+        failed = state.reviewError,
+        onSave = { model.saveReview(draftReview, reviewTarget) },
+        onAskToDiscard = { discardReview = true },
+        onDismiss = { reviewSheet = false },
+    )
+    if (discard || discardReview) QuestionSheet(
+        title = stringResource(R.string.metadata_discard_title),
+        detail = stringResource(R.string.metadata_discard_hint),
+        confirm = stringResource(R.string.metadata_discard),
+        cancel = stringResource(R.string.metadata_keep_editing),
+        onConfirm = if (discard) cancelEdit else ({ leaveReview() }),
+        onDismiss = { discard = false; discardReview = false },
+    )
+    if (state.shareError != null) NoteSheet(stringResource(R.string.book_info_share_error), onDismiss = model::dismissError,
+        action = stringResource(R.string.metadata_retry), onAction = model::share) {
+        Text(stringResource(R.string.book_info_share_error_hint))
+        ErrorDetails(rememberLast(state.shareError).orEmpty())
     }
-    if (reviewSheet) {
-        ModalBottomSheet(
-            onDismissRequest = closeReview,
-            sheetState = reviewSheetState,
-            containerColor = MaterialTheme.colorScheme.floatingSurface,
-            sheetGesturesEnabled = !state.reviewSaving,
-            modifier = Modifier.imePadding(),
-        ) {
-            val sheetFocus = LocalFocusManager.current
-            val sheetKeyboard = LocalSoftwareKeyboardController.current
-            val reviewFocus = remember { FocusRequester() }
-            val reviewLabel = stringResource(R.string.reading_log_review)
-            var focusPending by rememberSaveable { mutableStateOf(true) }
-            LaunchedEffect(reviewSheetState.currentValue, state.reviewSaving) {
-                if (focusPending && reviewSheetState.currentValue == SheetValue.Expanded && !state.reviewSaving) {
-                    focusPending = false
-                    reviewFocus.requestFocus()
-                }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(if (originalReview.isBlank()) R.string.reading_log_add_review else R.string.reading_log_edit_review),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    IconButton(onClick = closeReview, enabled = !state.reviewSaving) {
-                        Icon(Icons.Rounded.Close, stringResource(R.string.reading_queue_close))
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    val logColors = LocalFrogColors.current.readingLog
-                    val sheetColors = MaterialTheme.colorScheme
-                    OutlinedTextField(
-                        value = draftReview,
-                        onValueChange = { draftReview = it.take(20_000) },
-                        modifier = Modifier.fillMaxWidth().focusRequester(reviewFocus)
-                            .semantics { contentDescription = reviewLabel },
-                        enabled = !state.reviewSaving,
-                        placeholder = { Text(stringResource(R.string.reading_log_review_prompt)) },
-                        minLines = 3,
-                        maxLines = 8,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = logColors.noteContainer,
-                            unfocusedContainerColor = logColors.noteContainer,
-                            disabledContainerColor = logColors.noteContainer,
-                            focusedBorderColor = sheetColors.primary,
-                            unfocusedBorderColor = logColors.noteBorder,
-                            disabledBorderColor = logColors.noteBorder,
-                        ),
-                    )
-                    if (state.reviewError) {
-                        Text(
-                            text = stringResource(R.string.reading_log_save_failed),
-                            color = sheetColors.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
-                        sheetFocus.clearFocus()
-                        sheetKeyboard?.hide()
-                        model.saveReview(draftReview)
-                    },
-                    enabled = !state.reviewSaving && reviewDirty,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                        .heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Text(stringResource(R.string.edit_save))
-                }
-            }
+}
+
+/** What went wrong in the program's own words, out of the way until asked for. */
+@Composable
+private fun ErrorDetails(text: String) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = !open }.heightIn(min = 40.dp).padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.metadata_error_details), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            Icon(frogIcon(R.drawable.ic_fr_chevron_down), null, Modifier.size(16.dp).turnedWhen(open), tint = MaterialTheme.colorScheme.primary)
         }
-    }
-    if (discard || discardReview) {
-        AlertDialog(
-            onDismissRequest = { discard = false; discardReview = false },
-            containerColor = MaterialTheme.colorScheme.floatingSurface,
-            title = { Text(stringResource(R.string.metadata_discard_title)) },
-            text = { Text(stringResource(R.string.metadata_discard_hint)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (discard) {
-                        discard = false
-                        cancelEdit()
-                    } else {
-                        discardReview = false
-                        reviewSheet = false
-                    }
-                }) {
-                    Text(stringResource(R.string.metadata_discard))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { discard = false; discardReview = false }) {
-                    Text(stringResource(R.string.metadata_keep_editing))
-                }
-            },
-        )
-    }
-    if (state.shareError != null) {
-        var details by remember(state.shareError) { mutableStateOf(false) }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.floatingSurface,
-            tonalElevation = 0.dp,
-            onDismissRequest = model::dismissError,
-            title = { Text(stringResource(R.string.book_info_share_error)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.book_info_share_error_hint))
-                    TextButton(onClick = { details = !details }) { Text(stringResource(R.string.metadata_error_details)) }
-                    if (details) {
-                        SelectionContainer {
-                            Text(
-                                text = state.shareError.orEmpty(),
-                                modifier = Modifier
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { model.dismissError(); model.share() }) {
-                    Text(stringResource(R.string.metadata_retry))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = model::dismissError) {
-                    Text(stringResource(R.string.metadata_close))
-                }
-            },
-        )
+        Unfolding(open) { SelectionContainer { Text(text, fontSize = 13.sp, lineHeight = 18.sp) } }
     }
 }
 
@@ -412,49 +349,41 @@ internal fun BookInfoContent(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
+    onRename: (() -> Unit)? = null,
+    onRefreshBundle: (() -> Unit)? = null,
     onReview: () -> Unit = {},
     onOpenBook: (() -> Unit)? = null,
+    onOpenMarkdownNote: ((String) -> Unit)? = null,
     onRateBook: ((Int?) -> Unit)? = null,
-    onOpenReadingLog: (String) -> Unit = {},
+    activePass: com.example.frogreader.data.model.ReadingLogEntry? = null,
+    onChoosePass: (String) -> Unit = {},
+    onEditPass: (String) -> Unit = {},
     onRemoveReading: () -> Unit = {},
     onRateReadingLog: ((Int?) -> Unit)? = null,
-    onEditReadingLogReview: (() -> Unit)? = null,
     editor: MetadataEditorState? = null,
     editActions: BookDetailsEditActions = BookDetailsEditActions(),
     onPendingEditorDirtyChange: (Boolean) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
+    startReadingTab: Boolean = false,
+    readingOnly: Boolean = state.readingLogEntry != null,
+    onPassages: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val book = state.book ?: editor?.book
 
-    // Reading Log entry detail view keeps its dedicated ReadingLog layout.
-    if (state.readingLogEntry != null) {
-        ReadingLogEntryInfoContent(
-            state = state,
-            book = book,
-            onBack = onBack,
-            onEdit = onEdit,
-            onShare = onShare,
-            onReview = onReview,
-            onOpenReadingLog = onOpenReadingLog,
-            onRemoveReading = onRemoveReading,
-            onRateReadingLog = onRateReadingLog,
-            onEditReadingLogReview = onEditReadingLogReview,
-            scrollState = scrollState,
-        )
-        return
-    }
-
+    var readingTab by rememberSaveable { mutableStateOf(startReadingTab || readingOnly) }
+    val readingScroll = rememberScrollState()
     var aboutSaving by rememberSaveable { mutableStateOf(false) }
     var errorDetails by rememberSaveable(editor?.error) { mutableStateOf(false) }
 
+    Box(Modifier.fillMaxSize()) {
     when {
         state.loading && book == null -> {
             Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Column(Modifier.fillMaxSize().texturedBackground(colors.surface).statusBarsPadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.metadata_back))
+                            Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.metadata_back))
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -465,10 +394,10 @@ internal fun BookInfoContent(
         }
         book == null -> {
             Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Column(Modifier.fillMaxSize().texturedBackground(colors.surface).statusBarsPadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.metadata_back))
+                            Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.metadata_back))
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -478,204 +407,70 @@ internal fun BookInfoContent(
             }
         }
         else -> {
-            val editScrollState = rememberScrollState()
-            val canEdit = state.fileAvailable && book.format.supportsLibraryMetadataEditing
+            val canEdit = !readingOnly && state.fileAvailable && book.format.supportsLibraryMetadataEditing
 
-            AnimatedContent(
-                targetState = editor != null,
-                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
-                label = "bookInfoEditTransition",
-            ) { isEditing ->
-                if (isEditing && editor != null) {
-                    BookMetadataEditorView(
-                        book = book,
-                        cover = state.cover,
-                        editor = editor,
-                        actions = editActions,
-                        onShowAboutSaving = { aboutSaving = true },
-                        onShowErrorDetails = { errorDetails = true },
-                        onPendingDirtyChange = onPendingEditorDirtyChange,
-                        scrollState = editScrollState,
-                    )
-                } else {
-                    LibraryBookInfoView(
-                        state = state,
-                        book = book,
-                        canEdit = canEdit,
-                        onBack = onBack,
-                        onEdit = onEdit,
-                        onShare = onShare,
-                        onOpenBook = onOpenBook,
-                        onRateBook = onRateBook,
-                        onEditReview = onReview,
-                        onOpenReadingLog = onOpenReadingLog,
-                        scrollState = scrollState,
-                    )
-                }
-            }
+            LibraryBookInfoView(
+                readingTab = readingTab,
+                readingOnly = readingOnly,
+                onPassages = onPassages,
+                state = state,
+                book = book,
+                canEdit = canEdit,
+                onBack = onBack,
+                onEdit = onEdit,
+                onRename = onRename,
+                onRefreshBundle = onRefreshBundle,
+                onShare = onShare,
+                onOpenBook = onOpenBook,
+                onOpenMarkdownNote = onOpenMarkdownNote,
+                onRateBook = onRateBook,
+                onEditReview = onReview,
+                activePass = activePass,
+                onChoosePass = onChoosePass,
+                onEditPass = onEditPass,
+                onRatePass = onRateReadingLog,
+                onRemovePass = onRemoveReading,
+                scrollState = scrollState,
+                readingScroll = readingScroll,
+            )
+        }
+    }
+        ScreenDock(if (readingOnly || book == null && !state.loading) DockSpec.None else bookTabs(readingTab) { readingTab = it })
+        // Over the book, which keeps its place and its open parts underneath.
+        DockPage(stringResource(R.string.book_details_edit_title), editor, onBack) { editing ->
+            val edited = book ?: editing.book
+            if (edited != null) BookMetadataEditorView(
+                book = edited,
+                cover = state.cover,
+                editor = editing,
+                actions = editActions,
+                onShowAboutSaving = { aboutSaving = true },
+                onShowErrorDetails = { errorDetails = true },
+                onPendingDirtyChange = onPendingEditorDirtyChange,
+                scrollState = rememberScrollState(),
+            )
         }
     }
 
-    if (aboutSaving) {
-        AlertDialog(
-            onDismissRequest = { aboutSaving = false },
-            containerColor = colors.floatingSurface,
-            title = { Text(stringResource(R.string.metadata_about_saving)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(if (book?.format == BookFormat.PDF) R.string.pdf_metadata_hint else R.string.metadata_file_hint))
-                    if (editor?.fileInfo?.titleOnly == true) {
-                        Text(stringResource(R.string.metadata_palmdoc_hint))
-                    } else {
-                        editor?.fileInfo?.charset?.takeIf { it != "UTF-8" }?.let {
-                            Text(stringResource(R.string.metadata_charset_hint, it))
-                        }
-                        if (book?.format == BookFormat.MOBI) {
-                            Text(stringResource(R.string.metadata_mobi_hint))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { aboutSaving = false }) {
-                    Text(stringResource(R.string.metadata_close))
-                }
-            },
-        )
+    if (aboutSaving) NoteSheet(stringResource(R.string.metadata_about_saving), onDismiss = { aboutSaving = false }) {
+        Text(stringResource(if (book?.format == BookFormat.PDF) R.string.pdf_metadata_hint else R.string.metadata_file_hint))
+        if (editor?.fileInfo?.titleOnly == true) Text(stringResource(R.string.metadata_palmdoc_hint))
+        else {
+            editor?.fileInfo?.charset?.takeIf { it != "UTF-8" }?.let { Text(stringResource(R.string.metadata_charset_hint, it)) }
+            if (book?.format == BookFormat.MOBI) Text(stringResource(R.string.metadata_mobi_hint))
+        }
     }
 
-    if (errorDetails && editor?.error != null) {
-        AlertDialog(
-            onDismissRequest = { errorDetails = false },
-            containerColor = colors.floatingSurface,
-            title = { Text(stringResource(R.string.metadata_error_details)) },
-            text = {
-                SelectionContainer {
-                    Text(
-                        text = editor.error,
-                        modifier = Modifier
-                            .heightIn(max = 300.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { errorDetails = false }) {
-                    Text(stringResource(R.string.metadata_close))
-                }
-            },
-        )
+    if (errorDetails && editor?.error != null) NoteSheet(stringResource(R.string.metadata_error_details), onDismiss = { errorDetails = false }) {
+        SelectionContainer { Text(editor.error) }
     }
 }
 
 @Composable
-private fun ReadingLogEntryInfoContent(
-    state: BookInfoState,
-    book: com.example.frogreader.data.model.Book?,
-    onBack: () -> Unit,
-    onEdit: () -> Unit,
-    onShare: () -> Unit,
-    onReview: () -> Unit,
-    onOpenReadingLog: (String) -> Unit,
-    onRemoveReading: () -> Unit,
-    onRateReadingLog: ((Int?) -> Unit)?,
-    onEditReadingLogReview: (() -> Unit)?,
-    scrollState: ScrollState,
-) {
-    val colors = MaterialTheme.colorScheme
-    val enabled = !state.removingReading
-    var menu by remember { mutableStateOf(false) }
-    val reading = state.readingLogEntry ?: return
-
-    Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, enabled = enabled) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.metadata_back))
-                }
-                Text(
-                    text = stringResource(R.string.reading_log_details),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                FilledTonalButton(
-                    onClick = onEdit,
-                    enabled = enabled && !state.sharing,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.library_menu_edit))
-                }
-                Box {
-                    IconButton(onClick = { menu = true }, enabled = enabled && !state.sharing) {
-                        if (state.sharing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Rounded.MoreVert, stringResource(R.string.metadata_more_actions))
-                    }
-                    DropdownMenu(menu, { menu = false }, containerColor = colors.floatingSurface, tonalElevation = 0.dp) {
-                        if (state.fileAvailable) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_info_share)) },
-                                leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                                onClick = { menu = false; onShare() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.reading_log_remove_action), color = colors.error) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = colors.error) },
-                            onClick = { menu = false; onRemoveReading() },
-                        )
-                    }
-                }
-            }
-
-            if (book == null) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.book_info_missing), style = MaterialTheme.typography.bodyLarge)
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(scrollState),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        val resolvedFormat = if (!state.logOnly) state.fileInfo?.label ?: book.format.name else reading.bookFormat?.name
-                        val resolvedProgress = readingLogProgressPercent(reading, state.activeProgressFraction)
-                        ReadingLogHeroHeader(
-                            entry = reading,
-                            cover = state.cover,
-                            progressPercent = resolvedProgress,
-                            format = resolvedFormat,
-                        )
-                        ReadingLogDetails(
-                            entry = reading,
-                            onEdit = onReview,
-                            format = resolvedFormat,
-                            progressPercent = resolvedProgress,
-                            onRate = onRateReadingLog,
-                            onEditReview = onEditReadingLogReview ?: onReview,
-                        )
-                        val history = state.readingHistory.filter { it.id != reading.id }
-                        if (history.isNotEmpty()) ReadingLogHistory(history, onOpenReadingLog)
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
-            }
-        }
-    }
-}
+private fun bookTabs(reading: Boolean, select: (Boolean) -> Unit) = DockSpec(listOf(
+    DockItem("book:info", frogIcon(R.drawable.ic_fr_info), stringResource(R.string.fr_book), selected = !reading) { select(false) },
+    DockItem("book:reading", frogIcon(R.drawable.ic_fr_chart_column), stringResource(R.string.fr_my_reading), selected = reading) { select(true) },
+))
 
 @Composable
 internal fun BookPublicationSection(
@@ -718,7 +513,7 @@ internal fun BookPublicationSection(
         TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
             Text(stringResource(R.string.book_details_more))
             Spacer(Modifier.width(6.dp))
-            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(20.dp))
+            Icon(if (expanded) frogIcon(R.drawable.ic_fr_chevron_up) else frogIcon(R.drawable.ic_fr_chevron_down), null, Modifier.size(20.dp))
         }
         if (expanded) {
             BookDetailPair(first = { modifier ->
@@ -745,5 +540,5 @@ internal fun BookPublicationSection(
     }
 }
 
-private val BookYearRegex = Regex("[0-9]{4}")
-private val BookLanguageRegex = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+internal val BookYearRegex = Regex("[0-9]{4}")
+internal val BookLanguageRegex = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")

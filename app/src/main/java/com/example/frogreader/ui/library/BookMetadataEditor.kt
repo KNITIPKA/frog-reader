@@ -1,14 +1,18 @@
 package com.example.frogreader.ui.library
 
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.FrogField
+import com.example.frogreader.ui.components.FrogMenu
+import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.rememberLast
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,11 +20,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -38,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -46,23 +53,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
-import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.EditableBookMetadata
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockAccessory
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.dock.dockSave
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.profile.ReadingLogRatingEditor
-import com.example.frogreader.ui.profile.ReadingLogSection
-import com.example.frogreader.ui.theme.LocalFrogColors
-import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.theme.cardInsetSurface
+import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.theme.onHighlightSurface
 import java.io.File
 
-/**
- * Purpose-built Book Metadata & Details editor screen.
- *
- * Replaces raw inline underlines with crisp rounded Material 3 fields, direct cover actions,
- * dynamic multi-author rows, interactive tag/chip editors for genres & translators,
- * proportion-weighted edition field pairs, and transparent file-vs-personal saving separation.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookMetadataEditorView(
@@ -76,7 +86,6 @@ internal fun BookMetadataEditorView(
     scrollState: ScrollState,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -88,6 +97,7 @@ internal fun BookMetadataEditorView(
     var pendingGenre by rememberSaveable(book.id) { mutableStateOf("") }
     var pendingTranslator by rememberSaveable(book.id) { mutableStateOf("") }
     var extraAuthorSlots by rememberSaveable(book.id) { mutableIntStateOf(0) }
+    var extraTranslatorSlots by rememberSaveable(book.id) { mutableIntStateOf(0) }
     var overflowMenu by remember { mutableStateOf(false) }
 
     fun mergePendingTags(base: EditableBookMetadata): EditableBookMetadata {
@@ -123,22 +133,24 @@ internal fun BookMetadataEditorView(
     }
 
     Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .texturedBackground(colors.surface)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            // Editor Top Bar
+            // Editor Top Bar (matches prototype beTopBar: arrow-left + bold title, no divider)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = actions.cancel, enabled = !editor.busy) {
-                    Icon(Icons.Rounded.Close, stringResource(R.string.library_delete_cancel))
+                    Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.metadata_back), Modifier.size(22.dp))
                 }
                 Column(
                     modifier = Modifier
@@ -148,12 +160,12 @@ internal fun BookMetadataEditorView(
                 ) {
                     Text(
                         text = stringResource(R.string.book_details_edit_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    AnimatedVisibility(visible = effectiveDirty) {
+                    Unfolding(effectiveDirty) {
                         Text(
                             text = stringResource(R.string.metadata_unsaved),
                             style = MaterialTheme.typography.labelSmall,
@@ -164,240 +176,133 @@ internal fun BookMetadataEditorView(
                 }
                 Box {
                     IconButton(onClick = { overflowMenu = true }, enabled = enabled) {
-                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.metadata_more_actions))
+                        Icon(frogIcon(R.drawable.ic_fr_ellipsis_vertical), stringResource(R.string.metadata_more_actions), Modifier.size(20.dp))
                     }
-                    DropdownMenu(
-                        expanded = overflowMenu,
-                        onDismissRequest = { overflowMenu = false },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = colors.floatingSurface,
-                        tonalElevation = 0.dp,
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.metadata_export)) },
-                            leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
-                            enabled = editable && !effectiveDirty,
-                            onClick = { overflowMenu = false; actions.export() },
-                        )
-                        if (effectiveDirty) {
-                            Text(
-                                text = stringResource(R.string.metadata_export_after_save),
-                                modifier = Modifier
-                                    .widthIn(max = 260.dp)
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.metadata_about_saving)) },
-                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                            onClick = { overflowMenu = false; onShowAboutSaving() },
-                        )
+                    FrogMenu(overflowMenu, { overflowMenu = false }) {
+                        FrogMenuItem(R.drawable.ic_fr_share_2, stringResource(R.string.metadata_export), { overflowMenu = false; actions.export() },
+                            enabled = editable && !effectiveDirty, detail = stringResource(R.string.metadata_export_after_save).takeIf { effectiveDirty })
+                        FrogMenuItem(R.drawable.ic_fr_info, stringResource(R.string.metadata_about_saving), { overflowMenu = false; onShowAboutSaving() })
                     }
                 }
             }
 
-            HorizontalDivider(color = logColors.cardBorder)
-
-            if (editor.loading && editor.draft == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(scrollState),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (editor.error != null) {
-                            MetadataErrorCard(editor.errorAction, onShowErrorDetails)
-                            if (editor.draft == null) {
-                                OutlinedButton(onClick = actions.retry) {
-                                    Text(stringResource(R.string.metadata_retry))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize()) {
+                    if (editor.loading && editor.draft == null) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 680.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Column {
+                                val failed = rememberLast(editor.takeIf { it.error != null })
+                                Unfolding(editor.error != null) {
+                                    Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        if (failed != null) MetadataErrorCard(failed.errorAction, onShowErrorDetails)
+                                        if (failed?.draft == null) {
+                                            FrogButton(onClick = actions.retry, tone = ButtonTone.QUIET) {
+                                                Text(stringResource(R.string.metadata_retry))
+                                            }
+                                        }
+                                    }
                                 }
+
+                                // Cover + stacked Title & Author + Series / Book #
+                                CoverAndIdentityEditorCard(
+                                    book = book,
+                                    draft = draft,
+                                    cover = cover,
+                                    editor = editor,
+                                    editable = editable,
+                                    enabled = enabled,
+                                    titleOnly = titleOnly,
+                                    extraAuthorSlots = extraAuthorSlots,
+                                    onAddAuthorSlot = { extraAuthorSlots += 1 },
+                                    onShrinkAuthorSlot = { if (extraAuthorSlots > 0) extraAuthorSlots -= 1 },
+                                    onChange = actions.change,
+                                    onPickCover = actions.pickCover,
+                                    onRemoveCover = actions.removeCover,
+                                    onRestoreCover = actions.resetCover,
+                                )
+                                }
+
+                                if (!titleOnly) {
+                                    // Genres, Language selector, Description
+                                    AboutEditorCard(
+                                        draft = draft,
+                                        pendingGenre = pendingGenre,
+                                        onPendingGenreChange = { pendingGenre = it },
+                                        enabled = enabled && editable,
+                                        onChange = actions.change,
+                                    )
+
+                                    // Edition details: Publisher, Year, ISBN, Translators
+                                    EditionEditorCard(
+                                        draft = draft,
+                                        extraTranslatorSlots = extraTranslatorSlots,
+                                        onAddTranslatorSlot = { extraTranslatorSlots += 1 },
+                                        onShrinkTranslatorSlot = { if (extraTranslatorSlots > 0) extraTranslatorSlots -= 1 },
+                                        enabled = enabled && editable,
+                                        onChange = actions.change,
+                                    )
+                                }
+
+                                // Personal rating & review
+                                PersonalReviewEditorCard(
+                                    ratingHalfStars = editor.ratingHalfStars,
+                                    review = editor.review,
+                                    enabled = enabled,
+                                    onChange = actions.changeReview,
+                                )
+
+                                Spacer(Modifier.height(100.dp))
                             }
                         }
-
-                        // Compact transparent saving hint strip
-                        SaveScopeBanner(
-                            book = book,
-                            formatLabel = editor.fileInfo?.label ?: book.format.name,
-                            titleOnly = titleOnly,
-                            onClick = onShowAboutSaving,
-                        )
-
-                        // Card 1: Cover & Identity
-                        CoverAndIdentityEditorCard(
-                            book = book,
-                            draft = draft,
-                            cover = cover,
-                            editor = editor,
-                            editable = editable,
-                            enabled = enabled,
-                            titleOnly = titleOnly,
-                            extraAuthorSlots = extraAuthorSlots,
-                            onAddAuthorSlot = { extraAuthorSlots += 1 },
-                            onShrinkAuthorSlot = { if (extraAuthorSlots > 0) extraAuthorSlots -= 1 },
-                            onChange = actions.change,
-                            onPickCover = actions.pickCover,
-                            onRemoveCover = actions.removeCover,
-                            onRestoreCover = actions.resetCover,
-                        )
-
-                        // Card 2: Description & Genres
-                        if (!titleOnly) {
-                            AboutEditorCard(
-                                draft = draft,
-                                pendingGenre = pendingGenre,
-                                onPendingGenreChange = { pendingGenre = it },
-                                enabled = enabled && editable,
-                                onChange = actions.change,
-                            )
-
-                            // Card 3: Series & Edition
-                            EditionEditorCard(
-                                draft = draft,
-                                pendingTranslator = pendingTranslator,
-                                onPendingTranslatorChange = { pendingTranslator = it },
-                                enabled = enabled && editable,
-                                onChange = actions.change,
-                            )
-                        }
-
-                        // Card 4: Personal rating & review
-                        PersonalReviewEditorCard(
-                            ratingHalfStars = editor.ratingHalfStars,
-                            review = editor.review,
-                            enabled = enabled,
-                            onChange = actions.changeReview,
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
-            }
-
-            // Sticky bottom Save Bar
-            HorizontalDivider(color = logColors.cardBorder)
-            Surface(color = colors.surface, tonalElevation = 0.dp) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (effectiveDirty && !draftValid && !editor.loading) {
-                        Row(
-                            modifier = Modifier.widthIn(max = 648.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(15.dp), tint = colors.error)
-                            Text(
-                                text = stringResource(R.string.book_details_fix_fields),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error,
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = commitAndSave,
-                        enabled = canSave,
-                        modifier = Modifier
-                            .widthIn(max = 648.dp)
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        if (editor.busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = colors.onPrimary,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(
-                            text = stringResource(if (editor.busy) R.string.metadata_saving else R.string.book_details_save_changes),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    if (editor.exported) {
-                        Text(
-                            text = stringResource(R.string.metadata_exported),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.primary,
-                        )
                     }
                 }
             }
         }
+        val invalid = effectiveDirty && !draftValid && !editor.loading
+        ScreenDock(DockSpec(
+            items = listOf(dockSave(commitAndSave, enabled = canSave, busy = editor.busy)),
+            accessory = if (invalid || editor.exported) DockAccessory("metadata:$invalid") { MetadataDockNote(invalid) } else null,
+        ))
+        }
     }
 }
 
+/** What stands in the way of saving, or that a copy was exported, right above the button. */
 @Composable
-private fun SaveScopeBanner(
-    book: Book,
-    formatLabel: String,
-    titleOnly: Boolean,
-    onClick: () -> Unit,
-) {
+private fun MetadataDockNote(invalid: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    val message = when {
-        titleOnly -> stringResource(R.string.metadata_palmdoc_hint)
-        book.format == BookFormat.PDF -> stringResource(R.string.book_details_saved_to_library)
-        else -> stringResource(R.string.book_details_saved_to_file, formatLabel)
-    }
-
-    Surface(
-        onClick = onClick,
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = logColors.noteContainer,
-        border = BorderStroke(1.dp, logColors.noteBorder),
-        tonalElevation = 0.dp,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-                tint = colors.primary,
-            )
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = stringResource(R.string.metadata_about_saving),
-                modifier = Modifier.size(16.dp),
-                tint = colors.onSurfaceVariant,
-            )
-        }
+        if (invalid) Icon(frogIcon(R.drawable.ic_fr_circle_alert), null, Modifier.size(15.dp), tint = colors.error)
+        Text(
+            text = stringResource(if (invalid) R.string.book_details_fix_fields else R.string.metadata_exported),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (invalid) colors.error else colors.primary,
+        )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CoverAndIdentityEditorCard(
     book: Book,
@@ -416,7 +321,6 @@ private fun CoverAndIdentityEditorCard(
     onRestoreCover: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
     val largeText = LocalDensity.current.fontScale > 1.25f
 
     val pickedUri = editor.pickedCover?.let(Uri::parse)
@@ -424,118 +328,297 @@ private fun CoverAndIdentityEditorCard(
     val hasAnyCover = pickedUri != null || effectiveCoverFile != null
     val coverModified = pickedUri != null || editor.removeCover
     val canEditCover = editable && enabled && !titleOnly
+    var coverMenuOpen by remember { mutableStateOf(false) }
 
-    ReadingLogSection {
-        Text(
-            text = stringResource(R.string.metadata_basics),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val identityFields: @Composable () -> Unit = {
+            val titleError = draft.title.isBlank()
+            var titleFocused by remember { mutableStateOf(false) }
+            val lightMode = colors.surface.luminance() > 0.5f
+            val titleBorder = when {
+                titleError -> colors.error
+                titleFocused -> colors.primary
+                lightMode -> colors.outlineVariant.copy(alpha = 0.45f)
+                else -> Color.Transparent
+            }
 
-        if (!titleOnly) {
-            val coverThumb: @Composable () -> Unit = {
-                Box(
-                    modifier = Modifier
-                        .width(82.dp)
-                        .aspectRatio(2f / 3f)
+            Column {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 57.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, logColors.noteBorder, RoundedCornerShape(12.dp))
-                        .background(logColors.noteContainer)
-                        .then(
-                            if (canEditCover) Modifier.clickable(role = Role.Button, onClick = onPickCover)
-                            else Modifier
-                        ),
+                        .background(colors.cardSurface)
+                        .fieldOutline(titleBorder, if (titleFocused || titleError) 1.5.dp else 1.dp, 12.dp)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    when {
-                        pickedUri != null -> AsyncImage(
-                            model = pickedUri,
-                            contentDescription = stringResource(R.string.metadata_cover_preview),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        effectiveCoverFile != null -> BookCover(
-                            book = book.copy(title = draft.title.ifBlank { book.title }),
-                            coverFile = effectiveCoverFile,
-                            titleSize = 11.sp,
-                            padding = 6.dp,
-                        )
-                        else -> BookCover(
-                            book = book.copy(title = draft.title.ifBlank { book.title }),
-                            coverFile = null,
-                            titleSize = 11.sp,
-                            padding = 6.dp,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.edit_field_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (titleError) colors.error else colors.onSurfaceVariant,
+                    )
+                    BasicTextField(
+                        value = draft.title,
+                        onValueChange = { next ->
+                            onChange(draft.copy(title = next.replace('\n', ' ').replace('\r', ' ')))
+                        },
+                        enabled = enabled && editable,
+                        textStyle = TextStyle(
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                        ),
+                        maxLines = 3,
+                        cursorBrush = SolidColor(colors.primary),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { titleFocused = it.isFocused },
+                        decorationBox = { inner ->
+                            if (draft.title.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.metadata_title_required),
+                                    fontSize = 16.sp,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Unfolding(titleError, gap = 4.dp) {
+                    Text(
+                        stringResource(R.string.metadata_title_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
             }
 
-            val coverActions: @Composable ColumnScope.() -> Unit = {
-                if (coverModified) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (editor.removeCover) colors.errorContainer else logColors.inProgress.leadingFill,
-                        contentColor = if (editor.removeCover) colors.onErrorContainer else logColors.inProgress.leadingInk,
-                        border = if (editor.removeCover) null else BorderStroke(1.dp, logColors.inProgress.border),
-                        tonalElevation = 0.dp,
+            if (!titleOnly) {
+                val minRows = (draft.authors.size + extraAuthorSlots).coerceAtLeast(1)
+                val rows = List(minRows) { index -> draft.authors.getOrElse(index) { "" } }
+                val lastHasValue = rows.lastOrNull()?.isNotBlank() == true
+                var authorFocused by remember { mutableStateOf(false) }
+                val authorBorder = when {
+                    authorFocused -> colors.primary
+                    lightMode -> colors.outlineVariant.copy(alpha = 0.45f)
+                    else -> Color.Transparent
+                }
+
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 57.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.cardSurface)
+                        .fieldOutline(authorBorder, if (authorFocused) 1.5.dp else 1.dp, 12.dp)
+                        .animateContentSize(FrogMotion.resize)
+                        .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(
-                                if (editor.removeCover) R.string.book_details_cover_removed
-                                else R.string.book_details_cover_changed,
-                            ),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = stringResource(if (rows.size > 1) R.string.metadata_authors else R.string.reading_queue_author),
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurfaceVariant,
                         )
+                        if (rows.size > 1) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = enabled && editable && lastHasValue, role = Role.Button, onClick = onAddAuthorSlot),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    frogIcon(R.drawable.ic_fr_plus),
+                                    stringResource(R.string.book_details_add_author),
+                                    Modifier.size(17.dp),
+                                    tint = if (lastHasValue && enabled && editable) colors.primary else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    rows.forEachIndexed { index, authorValue ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            BasicTextField(
+                                value = authorValue,
+                                onValueChange = { typed ->
+                                    val clean = typed.replace('\n', ' ').replace('\r', ' ')
+                                    val updated = rows.toMutableList()
+                                    updated[index] = clean
+                                    val trimmed = updated.dropLastWhile { it.isBlank() }
+                                    if (index >= draft.authors.size && clean.isNotBlank()) {
+                                        onShrinkAuthorSlot()
+                                    }
+                                    onChange(draft.copy(authors = trimmed))
+                                },
+                                enabled = enabled && editable,
+                                textStyle = TextStyle(
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onSurface,
+                                ),
+                                maxLines = 2,
+                                cursorBrush = SolidColor(colors.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Next,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { if (it.isFocused) authorFocused = true else if (!it.hasFocus) authorFocused = false },
+                                decorationBox = { inner ->
+                                    if (authorValue.isEmpty()) {
+                                        Text(
+                                            if (rows.size > 1) stringResource(R.string.book_details_author_numbered, index + 1)
+                                            else "Optional",
+                                            fontSize = 15.sp,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    inner()
+                                },
+                            )
+                            if (rows.size == 1) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            enabled = enabled && editable && lastHasValue,
+                                            role = Role.Button,
+                                            onClick = onAddAuthorSlot,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        frogIcon(R.drawable.ic_fr_plus),
+                                        stringResource(R.string.book_details_add_author),
+                                        Modifier.size(19.dp),
+                                        tint = if (lastHasValue && enabled && editable) colors.primary else colors.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = enabled && editable, role = Role.Button) {
+                                            if (index < draft.authors.size) {
+                                                val nextAuthors = draft.authors.toMutableList().apply { removeAt(index) }
+                                                onChange(draft.copy(authors = nextAuthors))
+                                            } else {
+                                                onShrinkAuthorSlot()
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        frogIcon(R.drawable.ic_fr_x),
+                                        stringResource(R.string.book_details_remove_author),
+                                        Modifier.size(15.dp),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-                FilledTonalButton(
-                    onClick = onPickCover,
-                    enabled = canEditCover,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(if (hasAnyCover) R.string.edit_change_cover else R.string.metadata_add_cover),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (hasAnyCover && !editor.removeCover) {
-                        TextButton(
-                            onClick = onRemoveCover,
-                            enabled = canEditCover,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 36.dp),
+            }
+        }
+
+        if (titleOnly) {
+            identityFields()
+        } else {
+            val coverThumbWithBadge: @Composable () -> Unit = {
+                Box(Modifier.size(width = 86.dp, height = 124.dp)) {
+                    val onCoverTap = {
+                        if (hasAnyCover || coverModified) {
+                            coverMenuOpen = true
+                        } else {
+                            onPickCover()
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 80.dp, height = 120.dp)
+                            .align(Alignment.TopStart)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(colors.cardSurface)
+                            .then(
+                                if (canEditCover) Modifier.clickable(role = Role.Button, onClick = onCoverTap)
+                                else Modifier,
+                            ),
+                    ) {
+                        // The cover there was stays until the new picture is decoded, and comes back from under it.
+                        Swap(effectiveCoverFile, alignment = Alignment.TopStart) { file ->
+                            BookCover(
+                                book = book.copy(title = draft.title.ifBlank { book.title }),
+                                coverFile = file,
+                                titleSize = 11.sp,
+                                padding = 6.dp,
+                            )
+                        }
+                        val picked = rememberLast(pickedUri)
+                        androidx.compose.animation.AnimatedVisibility(
+                            pickedUri != null,
+                            enter = fadeIn(FrogMotion.fadeAlpha),
+                            exit = fadeOut(FrogMotion.fadeAlpha),
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(15.dp), tint = colors.error)
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.reading_log_cover_remove),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.error,
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current).data(picked).crossfade(true).build(),
+                                contentDescription = stringResource(R.string.metadata_cover_preview),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
-                    if (coverModified) {
-                        TextButton(
-                            onClick = onRestoreCover,
-                            enabled = canEditCover,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 36.dp),
+                    run {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary)
+                                .border(2.dp, colors.surface, CircleShape)
+                                .clickable(enabled = canEditCover, role = Role.Button, onClick = onCoverTap),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Restore, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.metadata_restore_cover),
-                                style = MaterialTheme.typography.labelMedium,
+                            Icon(
+                                frogIcon(R.drawable.ic_fr_camera),
+                                stringResource(if (hasAnyCover) R.string.edit_change_cover else R.string.metadata_add_cover),
+                                Modifier.size(15.dp),
+                                tint = colors.onPrimary,
                             )
                         }
+                    }
+                    FrogMenu(coverMenuOpen, { coverMenuOpen = false }) {
+                        FrogMenuItem(R.drawable.ic_fr_camera, stringResource(if (hasAnyCover) R.string.edit_change_cover else R.string.metadata_add_cover),
+                            { coverMenuOpen = false; onPickCover() })
+                        if (coverModified) FrogMenuItem(R.drawable.ic_fr_rotate_ccw, stringResource(R.string.metadata_restore_cover),
+                            { coverMenuOpen = false; onRestoreCover() })
+                        if (hasAnyCover && !editor.removeCover) FrogMenuItem(R.drawable.ic_fr_trash_2, stringResource(R.string.reading_log_cover_remove),
+                            { coverMenuOpen = false; onRemoveCover() }, danger = true)
                     }
                 }
             }
@@ -543,142 +626,68 @@ private fun CoverAndIdentityEditorCard(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (largeText && maxWidth < 300.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        coverThumb()
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), content = coverActions)
+                        coverThumbWithBadge()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { identityFields() }
                     }
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        coverThumb()
+                        coverThumbWithBadge()
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            content = coverActions,
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = logColors.noteBorder)
-        }
-
-        // Title field
-        val titleError = draft.title.isBlank()
-        EditorOutlinedField(
-            value = draft.title,
-            onValueChange = { next ->
-                onChange(draft.copy(title = next.replace('\n', ' ').replace('\r', ' ')))
-            },
-            label = stringResource(R.string.edit_field_title),
-            enabled = enabled && editable,
-            isError = titleError,
-            supportingText = stringResource(R.string.metadata_title_required).takeIf { titleError },
-            maxLines = 3,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                imeAction = ImeAction.Next,
-            ),
-        )
-
-        // Dynamic Authors list
-        if (!titleOnly) {
-            val minRows = (draft.authors.size + extraAuthorSlots).coerceAtLeast(1)
-            val rows = List(minRows) { index -> draft.authors.getOrElse(index) { "" } }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEachIndexed { index, authorValue ->
-                    val label = if (rows.size == 1) {
-                        stringResource(R.string.reading_queue_author)
-                    } else {
-                        stringResource(R.string.book_details_author_numbered, index + 1)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        EditorOutlinedField(
-                            value = authorValue,
-                            onValueChange = { typed ->
-                                val clean = typed.replace('\n', ' ').replace('\r', ' ')
-                                val updated = rows.toMutableList()
-                                updated[index] = clean
-                                // Trim trailing empty slots from draft while preserving non-empty entries
-                                val trimmed = updated.dropLastWhile { it.isBlank() }
-                                if (index >= draft.authors.size && clean.isNotBlank()) {
-                                    onShrinkAuthorSlot()
-                                }
-                                onChange(draft.copy(authors = trimmed))
-                            },
-                            label = label,
-                            enabled = enabled && editable,
-                            maxLines = 2,
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Next,
-                            ),
-                        )
-                        if (rows.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    if (index < draft.authors.size) {
-                                        val nextAuthors = draft.authors.toMutableList().apply { removeAt(index) }
-                                        onChange(draft.copy(authors = nextAuthors))
-                                    } else {
-                                        onShrinkAuthorSlot()
-                                    }
-                                },
-                                enabled = enabled && editable,
-                                modifier = Modifier
-                                    .padding(bottom = 8.dp)
-                                    .size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.book_details_remove_author),
-                                    modifier = Modifier.size(18.dp),
-                                    tint = colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Add co-author pill (shown when last row has text so users aren't stuck with empty boxes)
-                val lastHasValue = rows.lastOrNull()?.isNotBlank() == true
-                if (lastHasValue) {
-                    Surface(
-                        onClick = onAddAuthorSlot,
-                        enabled = enabled && editable,
-                        shape = CircleShape,
-                        color = logColors.noteContainer,
-                        contentColor = colors.primary,
-                        border = BorderStroke(1.dp, logColors.noteBorder),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
-                            Text(
-                                text = stringResource(R.string.book_details_add_author),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            identityFields()
                         }
                     }
                 }
             }
+
+            val seriesNumberError = draft.seriesNumber.isNotBlank() &&
+                (draft.series.isBlank() || draft.seriesNumber.toFloatOrNull()?.let { it.isFinite() && it >= 0 } != true)
+            EditorWeightedPair(
+                firstWeight = 2.6f,
+                secondWeight = 1f,
+                first = { mod ->
+                    FrogField(
+                        value = draft.series,
+                        onChange = { onChange(draft.copy(series = it.replace('\n', ' ').replace('\r', ' '))) },
+                        label = stringResource(R.string.details_series),
+                        singleLine = false,
+                        placeholder = "Optional",
+                        enabled = enabled && editable,
+                        maxLines = 2,
+                        modifier = mod,
+                        options = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                },
+                second = { mod ->
+                    FrogField(
+                        value = draft.seriesNumber,
+                        onChange = { onChange(draft.copy(seriesNumber = it)) },
+                        label = stringResource(R.string.book_details_series_number_short),
+                        placeholder = "#",
+                        enabled = enabled && editable,
+                        error = stringResource(R.string.metadata_series_hint).takeIf { seriesNumberError },
+                        modifier = mod,
+                        options = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                },
+            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AboutEditorCard(
     draft: EditableBookMetadata,
@@ -688,56 +697,167 @@ private fun AboutEditorCard(
     onChange: (EditableBookMetadata) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
+    val haptics = LocalFrogHaptics.current
+    var addingGenre by rememberSaveable { mutableStateOf(false) }
+    var choosingLanguage by rememberSaveable { mutableStateOf(false) }
+    val cleanGenres = remember(draft.genres) { draft.genres.filter { it.isNotBlank() } }
 
-    ReadingLogSection {
-        Text(
-            text = stringResource(R.string.book_details_about),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+    val languageError = draft.language.isNotBlank() &&
+        !draft.language.matches(BookLanguageRegex)
+    val languageDisplay = remember(draft.language) {
+        if (draft.language.isBlank()) ""
+        else formatLanguageDisplay(draft.language, includeCode = false)
+    }
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+    if (addingGenre) GenreSheet(
+        genres = cleanGenres, typed = pendingGenre, onTyped = onPendingGenreChange,
+        onGenres = { onChange(draft.copy(genres = it)) }, onDismiss = { onPendingGenreChange(""); addingGenre = false },
+    )
+    if (choosingLanguage) LanguageSheet(draft.language, onChoose = { onChange(draft.copy(language = it)) },
+        onDismiss = { choosingLanguage = false })
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Genres chips + inline "+ Add genre" chip
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(
+                text = stringResource(R.string.details_genres),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+            GlidingChips(
+                cleanGenres,
+                gap = 7.dp,
+                last = {
+                    Surface(
+                        onClick = { addingGenre = true },
+                        enabled = enabled,
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.cardInsetSurface,
+                        contentColor = colors.primary,
+                        tonalElevation = 0.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(frogIcon(R.drawable.ic_fr_plus), null, Modifier.size(15.dp), tint = colors.primary)
+                            Text(
+                                text = stringResource(R.string.book_edit_add_genre),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                },
+            ) { tag ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.highlightSurface,
+                    contentColor = colors.onHighlightSurface,
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.heightIn(min = 40.dp).padding(start = 11.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatGenreDisplay(tag),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val removeCd = stringResource(R.string.book_details_remove_tag, tag)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = enabled, role = Role.Button) {
+                                    val next = cleanGenres - tag
+                                    onChange(draft.copy(genres = next))
+                                }
+                                .semantics { contentDescription = removeCd },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(frogIcon(R.drawable.ic_fr_x), null, Modifier.size(14.dp), tint = colors.onHighlightSurface)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Language selector row (human-readable display + chevron-down)
+        Column {
+            Text(
+                text = stringResource(R.string.details_language),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (languageError) colors.error else colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 6.dp),
+            )
+            val lightMode = colors.surface.luminance() > 0.5f
+            Surface(
+                onClick = { choosingLanguage = true },
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                color = colors.cardSurface,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fieldOutline(
+                        when {
+                            languageError -> colors.error
+                            lightMode -> colors.outlineVariant.copy(alpha = 0.45f)
+                            else -> Color.Transparent
+                        },
+                        if (languageError) 1.5.dp else 1.dp,
+                        14.dp,
+                    ),
             ) {
-                Text(
-                    text = stringResource(R.string.metadata_description),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-                if (draft.description.length > 500) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = draft.description.length.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
+                        text = languageDisplay.ifBlank { stringResource(R.string.book_edit_choose_language) },
+                        fontSize = 16.sp,
+                        color = if (languageDisplay.isNotBlank()) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        frogIcon(R.drawable.ic_fr_chevron_down),
+                        null,
+                        Modifier.size(19.dp),
+                        tint = colors.onSurfaceVariant,
                     )
                 }
             }
-            EditorOutlinedField(
-                value = draft.description,
-                onValueChange = { onChange(draft.copy(description = it)) },
-                placeholder = stringResource(R.string.book_details_description_hint),
-                enabled = enabled,
-                minLines = 4,
-                maxLines = 10,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+            Unfolding(languageError, gap = 6.dp) {
+                Text(
+                    stringResource(R.string.metadata_language_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
         }
 
-        HorizontalDivider(color = logColors.noteBorder)
-
-        EditorTagField(
-            label = stringResource(R.string.details_genres),
-            placeholder = stringResource(R.string.book_details_add_genre_hint),
-            tags = draft.genres.filter { it.isNotBlank() },
-            pendingInput = pendingGenre,
-            onPendingInputChange = onPendingGenreChange,
-            onTagsChange = { updated -> onChange(draft.copy(genres = updated)) },
+        // Description
+        FrogField(
+            value = draft.description,
+            onChange = { onChange(draft.copy(description = it)) },
+            label = stringResource(R.string.metadata_description),
+            singleLine = false,
+            placeholder = stringResource(R.string.book_details_description_hint),
             enabled = enabled,
-            capitalization = KeyboardCapitalization.Sentences,
+            minLines = 4,
+            options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
     }
 }
@@ -745,100 +865,55 @@ private fun AboutEditorCard(
 @Composable
 private fun EditionEditorCard(
     draft: EditableBookMetadata,
-    pendingTranslator: String,
-    onPendingTranslatorChange: (String) -> Unit,
+    extraTranslatorSlots: Int,
+    onAddTranslatorSlot: () -> Unit,
+    onShrinkTranslatorSlot: () -> Unit,
     enabled: Boolean,
     onChange: (EditableBookMetadata) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
+    val yearError = draft.year.isNotBlank() && !draft.year.matches(BookYearRegex)
 
-    val seriesNumberError = draft.seriesNumber.isNotBlank() &&
-        (draft.series.isBlank() || draft.seriesNumber.toFloatOrNull()?.let { it.isFinite() && it >= 0 } != true)
-    val yearError = draft.year.isNotBlank() && !draft.year.matches(Regex("[0-9]{4}"))
-    val languageError = draft.language.isNotBlank() &&
-        !draft.language.matches(Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*"))
-
-    val hasExtraContent = draft.language.isNotBlank() ||
-        draft.isbn.isNotBlank() ||
-        draft.translators.any { it.isNotBlank() } ||
-        pendingTranslator.isNotBlank() ||
-        languageError
-    var moreExpanded by rememberSaveable { mutableStateOf(hasExtraContent) }
-    LaunchedEffect(languageError) { if (languageError) moreExpanded = true }
-
-    ReadingLogSection {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Text(
-            text = stringResource(R.string.metadata_edition),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            text = stringResource(R.string.book_details_edition),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface,
         )
 
-        // Series (wide) + Book # (compact)
         EditorWeightedPair(
-            firstWeight = 2.3f,
+            firstWeight = 2.6f,
             secondWeight = 1f,
             first = { mod ->
-                EditorOutlinedField(
-                    value = draft.series,
-                    onValueChange = { onChange(draft.copy(series = it.replace('\n', ' ').replace('\r', ' '))) },
-                    label = stringResource(R.string.details_series),
-                    enabled = enabled,
-                    maxLines = 2,
-                    modifier = mod,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-            },
-            second = { mod ->
-                EditorOutlinedField(
-                    value = draft.seriesNumber,
-                    onValueChange = { onChange(draft.copy(seriesNumber = it)) },
-                    label = stringResource(R.string.book_details_series_number_short),
-                    enabled = enabled,
-                    singleLine = true,
-                    isError = seriesNumberError,
-                    supportingText = stringResource(R.string.metadata_series_hint).takeIf { seriesNumberError },
-                    modifier = mod,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-            },
-        )
-
-        // Publisher (wide) + Year (compact)
-        EditorWeightedPair(
-            firstWeight = 2.3f,
-            secondWeight = 1f,
-            first = { mod ->
-                EditorOutlinedField(
+                FrogField(
                     value = draft.publisher,
-                    onValueChange = { onChange(draft.copy(publisher = it.replace('\n', ' ').replace('\r', ' '))) },
+                    onChange = { onChange(draft.copy(publisher = it.replace('\n', ' ').replace('\r', ' '))) },
                     label = stringResource(R.string.details_publisher),
+                    singleLine = false,
+                    placeholder = "Optional",
                     enabled = enabled,
                     maxLines = 2,
                     modifier = mod,
-                    keyboardOptions = KeyboardOptions(
+                    options = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Next,
                     ),
                 )
             },
             second = { mod ->
-                EditorOutlinedField(
+                FrogField(
                     value = draft.year,
-                    onValueChange = { onChange(draft.copy(year = it.take(4))) },
+                    onChange = { onChange(draft.copy(year = it.take(4))) },
                     label = stringResource(R.string.details_year),
+                    placeholder = "YYYY",
                     enabled = enabled,
-                    singleLine = true,
-                    isError = yearError,
-                    supportingText = stringResource(R.string.metadata_year_hint).takeIf { yearError },
+                    error = stringResource(R.string.metadata_year_hint).takeIf { yearError },
                     modifier = mod,
-                    keyboardOptions = KeyboardOptions(
+                    options = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Next,
                     ),
@@ -846,97 +921,106 @@ private fun EditionEditorCard(
             },
         )
 
-        HorizontalDivider(color = logColors.noteBorder)
+        FrogField(
+            value = draft.isbn,
+            onChange = { onChange(draft.copy(isbn = it.replace('\n', ' ').replace('\r', ' '))) },
+            label = stringResource(R.string.details_isbn),
+            placeholder = "Optional",
+            enabled = enabled,
+            options = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Next,
+            ),
+        )
 
-        // Expandable publication details (Language, ISBN, Translators)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = { moreExpanded = !moreExpanded })
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        // Translators rows + "+ Add translator" pill
+        val minTrans = (draft.translators.size + extraTranslatorSlots).coerceAtLeast(1)
+        val transRows = List(minTrans) { idx -> draft.translators.getOrElse(idx) { "" } }
+        val lastTransFilled = transRows.lastOrNull()?.isNotBlank() == true
+
+        Column {
+        Column(Modifier.animateContentSize(FrogMotion.resize), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.book_details_publication_more),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.primary,
+                text = stringResource(R.string.details_translators),
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
-            Icon(
-                imageVector = if (moreExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = moreExpanded,
-            enter = fadeIn(tween(150)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
-        ) {
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val languagePreview = remember(draft.language, languageError) {
-                    if (!languageError && draft.language.isNotBlank()) formatLanguageDisplay(draft.language, includeCode = false)
-                    else null
-                }
-
-                // Language (compact) + ISBN (wide)
-                EditorWeightedPair(
-                    firstWeight = 1f,
-                    secondWeight = 2.15f,
-                    first = { mod ->
-                        EditorOutlinedField(
-                            value = draft.language,
-                            onValueChange = { onChange(draft.copy(language = it.trim())) },
-                            label = stringResource(R.string.details_language),
-                            enabled = enabled,
-                            singleLine = true,
-                            isError = languageError,
-                            supportingText = when {
-                                languageError -> stringResource(R.string.metadata_language_hint)
-                                languagePreview != null -> languagePreview
-                                else -> null
+            transRows.forEachIndexed { index, transValue ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FrogField(
+                        value = transValue,
+                        onChange = { typed ->
+                            val clean = typed.replace('\n', ' ').replace('\r', ' ')
+                            val updated = transRows.toMutableList()
+                            updated[index] = clean
+                            val trimmed = updated.dropLastWhile { it.isBlank() }
+                            if (index >= draft.translators.size && clean.isNotBlank()) {
+                                onShrinkTranslatorSlot()
+                            }
+                            onChange(draft.copy(translators = trimmed))
+                        },
+                        label = null,
+                        placeholder = "Optional",
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                        options = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                    if (transRows.size > 1) {
+                        Surface(
+                            onClick = {
+                                if (index < draft.translators.size) {
+                                    val next = draft.translators.toMutableList().apply { removeAt(index) }
+                                    onChange(draft.copy(translators = next))
+                                } else {
+                                    onShrinkTranslatorSlot()
+                                }
                             },
-                            modifier = mod,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Ascii,
-                                imeAction = ImeAction.Next,
-                            ),
-                        )
-                    },
-                    second = { mod ->
-                        EditorOutlinedField(
-                            value = draft.isbn,
-                            onValueChange = { onChange(draft.copy(isbn = it.replace('\n', ' ').replace('\r', ' '))) },
-                            label = stringResource(R.string.details_isbn),
                             enabled = enabled,
-                            singleLine = true,
-                            modifier = mod,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Ascii,
-                                imeAction = ImeAction.Next,
-                            ),
-                        )
-                    },
-                )
-
-                EditorTagField(
-                    label = stringResource(R.string.details_translators),
-                    placeholder = stringResource(R.string.book_details_add_translator_hint),
-                    tags = draft.translators.filter { it.isNotBlank() },
-                    pendingInput = pendingTranslator,
-                    onPendingInputChange = onPendingTranslatorChange,
-                    onTagsChange = { updated -> onChange(draft.copy(translators = updated)) },
+                            shape = RoundedCornerShape(13.dp),
+                            color = colors.cardSurface,
+                            contentColor = colors.onSurfaceVariant,
+                            modifier = Modifier.size(44.dp),
+                            tonalElevation = 0.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(frogIcon(R.drawable.ic_fr_x), null, Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+            Unfolding(lastTransFilled, gap = 8.dp) {
+                Surface(
+                    onClick = onAddTranslatorSlot,
                     enabled = enabled,
-                    capitalization = KeyboardCapitalization.Words,
-                )
+                    shape = CircleShape,
+                    color = colors.cardInsetSurface,
+                    contentColor = colors.primary,
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 38.dp).padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(frogIcon(R.drawable.ic_fr_plus), null, Modifier.size(15.dp), tint = colors.primary)
+                        Text(
+                            stringResource(R.string.book_edit_add_translator),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
     }
@@ -950,14 +1034,17 @@ private fun PersonalReviewEditorCard(
     onChange: (Int?, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
 
-    ReadingLogSection {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = stringResource(R.string.book_details_your_reading),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
             )
             Text(
                 text = stringResource(R.string.book_details_personal_note),
@@ -966,248 +1053,36 @@ private fun PersonalReviewEditorCard(
             )
         }
 
-        ReadingLogRatingEditor(
-            rating = ratingHalfStars,
-            change = { onChange(it, review) },
-            enabled = enabled,
-            editable = true,
-            compact = true,
-        )
-
-        HorizontalDivider(color = logColors.noteBorder)
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.reading_log_review),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-                if (review.length > 500) {
-                    Text(
-                        text = "${review.length} / 20000",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            EditorOutlinedField(
-                value = review,
-                onValueChange = { onChange(ratingHalfStars, it.take(20_000)) },
-                placeholder = stringResource(R.string.reading_log_review_hint),
-                enabled = enabled,
-                minLines = 3,
-                maxLines = 8,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EditorTagField(
-    label: String,
-    placeholder: String,
-    tags: List<String>,
-    pendingInput: String,
-    onPendingInputChange: (String) -> Unit,
-    onTagsChange: (List<String>) -> Unit,
-    enabled: Boolean,
-    capitalization: KeyboardCapitalization,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    var hadFocus by remember { mutableStateOf(false) }
-
-    fun commitPending() {
-        val added = splitTagInput(pendingInput)
-        if (added.isNotEmpty()) {
-            onTagsChange(appendUniqueTags(tags, added))
-            onPendingInputChange("")
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(tween(180)),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
-        )
-
-        if (tags.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                tags.forEachIndexed { index, tag ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                        border = BorderStroke(1.dp, logColors.noteBorder),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = tag,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val removeCd = stringResource(R.string.book_details_remove_tag, tag)
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = enabled, role = Role.Button) {
-                                        val next = tags.toMutableList().apply { removeAt(index) }
-                                        onTagsChange(next)
-                                    }
-                                    .semantics { contentDescription = removeCd },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.Close, null, Modifier.size(14.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val fieldColors = editorFieldColors(colors, logColors)
-        OutlinedTextField(
-            value = pendingInput,
-            onValueChange = { typed ->
-                if (typed.contains(',') || typed.contains('\n')) {
-                    val parts = splitTagInput(typed)
-                    if (parts.isNotEmpty()) {
-                        onTagsChange(appendUniqueTags(tags, parts))
-                    }
-                    onPendingInputChange("")
-                } else {
-                    onPendingInputChange(typed)
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { state ->
-                    if (hadFocus && !state.isFocused) commitPending()
-                    hadFocus = state.isFocused
-                },
-            enabled = enabled,
-            placeholder = { Text(placeholder) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = fieldColors,
-            keyboardOptions = KeyboardOptions(
-                capitalization = capitalization,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { commitPending() }),
-            trailingIcon = {
-                if (pendingInput.isNotBlank()) {
-                    IconButton(onClick = { commitPending() }, enabled = enabled) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.book_details_add_tag),
-                            tint = colors.primary,
-                        )
-                    }
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun EditorOutlinedField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    label: String? = null,
-    placeholder: String? = null,
-    enabled: Boolean = true,
-    singleLine: Boolean = false,
-    minLines: Int = 1,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    isError: Boolean = false,
-    supportingText: String? = null,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (label != null) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isError) colors.error else colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = colors.cardSurface,
+            tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(),
-            enabled = enabled,
-            placeholder = placeholder?.let { { Text(it) } },
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
-            isError = isError,
-            shape = RoundedCornerShape(14.dp),
-            colors = editorFieldColors(colors, logColors),
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-        )
-        if (supportingText != null) {
-            Text(
-                text = supportingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isError) colors.error else colors.onSurfaceVariant,
-                maxLines = if (isError) 3 else 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+        ) {
+            Box(Modifier.padding(14.dp)) {
+                ReadingLogRatingEditor(
+                    rating = ratingHalfStars,
+                    change = { onChange(it, review) },
+                    enabled = enabled,
+                    editable = true,
+                    compact = true,
+                )
+            }
         }
+
+        FrogField(
+            value = review,
+            onChange = { onChange(ratingHalfStars, it.take(20_000)) },
+            label = stringResource(R.string.reading_log_review),
+            singleLine = false,
+            placeholder = stringResource(R.string.reading_log_review_hint),
+            enabled = enabled,
+            minLines = 3,
+            maxLines = 8,
+            options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
     }
 }
-
-@Composable
-private fun editorFieldColors(
-    colors: ColorScheme,
-    logColors: com.example.frogreader.ui.theme.ReadingLogColors,
-) = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = logColors.noteContainer,
-    unfocusedContainerColor = logColors.noteContainer,
-    disabledContainerColor = logColors.noteContainer,
-    errorContainerColor = logColors.noteContainer,
-    focusedBorderColor = colors.primary,
-    unfocusedBorderColor = logColors.noteBorder,
-    disabledBorderColor = logColors.noteBorder,
-    errorBorderColor = colors.error,
-)
 
 @Composable
 private fun EditorWeightedPair(
@@ -1234,21 +1109,4 @@ private fun EditorWeightedPair(
             }
         }
     }
-}
-
-private fun splitTagInput(raw: String): List<String> =
-    raw.split(',', '\n', ';')
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-
-private fun appendUniqueTags(existing: List<String>, additions: List<String>): List<String> {
-    if (additions.isEmpty()) return existing
-    val seen = existing.map { it.lowercase() }.toMutableSet()
-    val result = existing.toMutableList()
-    additions.forEach { candidate ->
-        if (seen.add(candidate.lowercase())) {
-            result += candidate
-        }
-    }
-    return result
 }

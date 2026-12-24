@@ -462,6 +462,8 @@ class BookInfoAndMetadataTest {
 
         model.saveBookRating(9)
         withTimeout(5000) { model.state.first { it.book?.effectiveRatingHalfStars == 9 && !it.reviewSaving } }
+        // The page hears of the change a moment before the repository's own snapshot is swapped.
+        withTimeout(5000) { while (repository.bookById(book.id)?.effectiveRatingHalfStars != 9) kotlinx.coroutines.delay(5) }
 
         val updated = repository.bookById(book.id)!!
         assertEquals(9, updated.effectiveRatingHalfStars)

@@ -1,27 +1,9 @@
 package com.example.frogreader.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Brightness6
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SwipeUp
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +25,9 @@ import com.example.frogreader.data.StartupDestination
 import com.example.frogreader.data.translation.EXTERNAL_TEXT_ASK_EVERY_TIME
 import com.example.frogreader.data.translation.ExternalTextAction
 import com.example.frogreader.data.translation.resolveExternalTextApp
+import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.lock.canUseAppLock
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.translation.ExternalTextAppPickerDialog
 import com.example.frogreader.ui.translation.descriptionRes
 import com.example.frogreader.ui.translation.rememberAllExternalTextApps
@@ -71,7 +55,6 @@ internal fun ReadingSettingsPage(
             scope.launch {
                 try {
                     saveExternalApp { it.withDefaultApp(action, id) }
-                    choosingAction = null
                 } catch (_: IOException) {
                     onExternalAppSaveFailed()
                 } catch (failure: RuntimeException) {
@@ -113,7 +96,7 @@ internal fun ReadingSettingsPage(
         SettingsSectionLabel(stringResource(R.string.settings_controls_gestures_section))
         SettingsCard {
             SettingsSwitchRow(
-                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                icon = frogIcon(R.drawable.ic_fr_volume_2),
                 title = stringResource(R.string.settings_volume_keys),
                 subtitle = stringResource(R.string.settings_volume_keys_subtitle),
                 checked = settings.volumeKeyPaging,
@@ -123,7 +106,7 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Brightness6,
+                icon = frogIcon(R.drawable.ic_fr_sun),
                 title = stringResource(R.string.settings_reader_brightness_swipe),
                 subtitle = stringResource(R.string.settings_reader_brightness_swipe_subtitle),
                 checked = settings.brightnessSwipeEnabled,
@@ -133,7 +116,7 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Vibration,
+                icon = frogIcon(R.drawable.ic_fr_vibrate),
                 title = stringResource(R.string.settings_haptics),
                 subtitle = stringResource(R.string.settings_haptics_subtitle),
                 checked = settings.haptics,
@@ -179,7 +162,7 @@ internal fun ReadingSettingsPage(
         SettingsSectionLabel(stringResource(R.string.settings_screen_startup_section))
         SettingsCard {
             SettingsControlRow(
-                icon = Icons.AutoMirrored.Rounded.Login,
+                icon = frogIcon(R.drawable.ic_fr_log_in),
                 title = stringResource(R.string.settings_startup_title),
                 subtitle = stringResource(R.string.settings_startup_subtitle),
                 selected = settings.startupDestination,
@@ -193,7 +176,7 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Visibility,
+                icon = frogIcon(R.drawable.ic_fr_eye),
                 title = stringResource(R.string.settings_keep_screen_on),
                 subtitle = stringResource(R.string.settings_keep_screen_on_subtitle),
                 checked = settings.keepScreenOn,
@@ -203,7 +186,7 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Timer,
+                icon = frogIcon(R.drawable.ic_fr_timer),
                 title = stringResource(R.string.settings_reader_load_hud),
                 subtitle = stringResource(R.string.settings_reader_load_hud_subtitle),
                 checked = settings.showReaderLoadHud,
@@ -224,9 +207,9 @@ internal fun ExternalTextActionSettingsRow(
 ) {
     SettingsNavigationRow(
         icon = when (action) {
-            ExternalTextAction.TRANSLATE -> Icons.Rounded.Translate
-            ExternalTextAction.DEFINE -> Icons.AutoMirrored.Rounded.MenuBook
-            ExternalTextAction.SEARCH -> Icons.Rounded.Search
+            ExternalTextAction.TRANSLATE -> frogIcon(R.drawable.ic_fr_languages)
+            ExternalTextAction.DEFINE -> frogIcon(R.drawable.ic_fr_book_open)
+            ExternalTextAction.SEARCH -> frogIcon(R.drawable.ic_fr_search)
         },
         title = stringResource(action.titleRes),
         subtitle = stringResource(
@@ -256,7 +239,7 @@ internal fun ReaderPanelBehaviorSettingsRows(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     SettingsSwitchRow(
-        icon = Icons.Rounded.DragHandle,
+        icon = frogIcon(R.drawable.ic_fr_grip_horizontal),
         title = stringResource(R.string.settings_reader_collapsed_handle),
         subtitle = stringResource(R.string.settings_reader_collapsed_handle_subtitle),
         checked = settings.showCollapsedReaderHandle,
@@ -264,7 +247,7 @@ internal fun ReaderPanelBehaviorSettingsRows(
     )
     SettingsDivider()
     SettingsSwitchRow(
-        icon = Icons.Rounded.SwipeUp,
+        icon = frogIcon(R.drawable.ic_fr_pointer),
         title = stringResource(R.string.settings_reader_expand_on_swipe),
         subtitle = stringResource(R.string.settings_reader_expand_on_swipe_subtitle),
         checked = settings.expandReaderPanelsOnSwipe,
@@ -272,7 +255,7 @@ internal fun ReaderPanelBehaviorSettingsRows(
     )
     SettingsDivider()
     SettingsSwitchRow(
-        icon = Icons.Rounded.Timer,
+        icon = frogIcon(R.drawable.ic_fr_timer),
         title = stringResource(R.string.settings_auto_hide_return),
         subtitle = stringResource(R.string.settings_auto_hide_return_subtitle),
         checked = settings.autoHideReturnButton,
@@ -295,7 +278,7 @@ internal fun PrivacySettingsPage(
         SettingsSectionLabel(stringResource(R.string.settings_app_lock_section))
         SettingsCard {
             SettingsSwitchRow(
-                icon = Icons.Rounded.Fingerprint,
+                icon = frogIcon(R.drawable.ic_fr_fingerprint_pattern),
                 title = stringResource(R.string.app_lock_title),
                 subtitle = stringResource(
                     if (biometricsAvailable) {
@@ -311,15 +294,11 @@ internal fun PrivacySettingsPage(
                 },
             )
 
-            AnimatedVisibility(
-                visible = settings.appLock,
-                enter = expandVertically(tween(200)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
-            ) {
+            AnimatedVisibility(settings.appLock, enter = FrogMotion.unfold(), exit = FrogMotion.fold()) {
                 Column {
                     SettingsDivider()
                     SettingsControlRow(
-                        icon = Icons.Rounded.Timer,
+                        icon = frogIcon(R.drawable.ic_fr_timer),
                         title = stringResource(R.string.settings_lock_delay_title),
                         subtitle = stringResource(R.string.settings_lock_delay_subtitle),
                         selected = settings.appLockDelay,

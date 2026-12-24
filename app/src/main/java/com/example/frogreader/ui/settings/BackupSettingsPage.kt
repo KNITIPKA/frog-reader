@@ -1,10 +1,20 @@
 package com.example.frogreader.ui.settings
 
-import com.example.frogreader.ui.theme.floatingSurface
+import androidx.compose.ui.graphics.Color
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.FrogSheet
+import com.example.frogreader.ui.components.NoteSheet
+import com.example.frogreader.ui.components.SheetConfirm
+import com.example.frogreader.ui.components.SheetQuestion
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.highlightSurface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,37 +26,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,6 +59,12 @@ import com.example.frogreader.data.BackupFrequency
 import com.example.frogreader.data.backup.BackupRepository
 import com.example.frogreader.data.model.BackupManifest
 import com.example.frogreader.data.model.BackupMode
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.sheetControl
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,6 +89,16 @@ internal fun BackupSettingsPage(
     val operationInProgress by viewModel.operationInProgress.collectAsStateWithLifecycle()
     val folderChanging by viewModel.folderChanging.collectAsStateWithLifecycle()
     val controlsEnabled = !operationInProgress && !folderChanging
+    val haptics = LocalFrogHaptics.current
+    val stateOnOpening = remember { state }
+    LaunchedEffect(state) {
+        if (state === stateOnOpening) return@LaunchedEffect
+        when (state) {
+            is BackupViewModel.State.ExportDone, is BackupViewModel.State.RestoreDone -> haptics.confirm()
+            is BackupViewModel.State.Failed -> haptics.reject()
+            else -> Unit
+        }
+    }
     val createBackup = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri -> uri?.let { viewModel.export(it, settings.backupMode) } }
@@ -131,10 +144,9 @@ internal fun BackupSettingsPage(
                 selected = settings.backupMode == BackupMode.FULL,
                 title = stringResource(R.string.backup_mode_full_short),
                 subtitle = stringResource(R.string.backup_mode_full_compact_desc),
-                estimate = stringResource(
-                    R.string.backup_size_approximate,
-                    formatBytes(librarySummary.fullBackupEstimatedBytes),
-                ),
+                estimate = librarySummary?.let {
+                    stringResource(R.string.backup_size_approximate, formatBytes(it.fullBackupEstimatedBytes))
+                }.orEmpty(),
                 enabled = controlsEnabled,
                 onClick = { onUpdate { it.copy(backupMode = BackupMode.FULL) } },
             )
@@ -151,7 +163,7 @@ internal fun BackupSettingsPage(
             )
             SettingsDivider()
             SettingsControlRow(
-                icon = Icons.Rounded.Schedule,
+                icon = frogIcon(R.drawable.ic_fr_clock),
                 title = stringResource(R.string.backup_frequency_title),
                 subtitle = pluralStringResource(R.plurals.backup_frequency_subtitle, BackupRepository.DEFAULT_KEEP, BackupRepository.DEFAULT_KEEP),
                 selected = frequency,
@@ -164,15 +176,19 @@ internal fun BackupSettingsPage(
                 enabled = folder != null && controlsEnabled,
             )
         }
-        if (folder == null) {
+        Unfolding(folder == null) {
             SettingsHelper(stringResource(R.string.backup_folder_hint))
         }
 
-        if (folder != null) {
-            Spacer(Modifier.height(24.dp))
+        Unfolding(folder != null, gap = 24.dp) {
             SnapshotHeader(count = snapshots.size)
-            when {
-                (snapshotsLoading || snapshotsFolderUri != folder) && snapshots.isEmpty() -> Box(
+            val list = when {
+                (snapshotsLoading || snapshotsFolderUri != folder) && snapshots.isEmpty() -> SnapshotList(loading = true)
+                snapshotsError != null -> SnapshotList(error = snapshotsError)
+                else -> SnapshotList(snapshots)
+            }
+            Swap(list, Modifier.fillMaxWidth(), Alignment.TopStart, contentKey = SnapshotList::key) { shown -> when {
+                shown.loading -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(88.dp),
@@ -181,15 +197,15 @@ internal fun BackupSettingsPage(
                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                 }
 
-                snapshotsError != null -> SnapshotError(
-                    message = snapshotsError.orEmpty(),
+                shown.error != null -> SnapshotError(
+                    message = shown.error,
                     onRetry = viewModel::refreshSnapshots,
                 )
 
-                snapshots.isEmpty() -> SettingsHelper(stringResource(R.string.backup_snapshots_empty))
+                shown.snapshots.isEmpty() -> SettingsHelper(stringResource(R.string.backup_snapshots_empty))
 
                 else -> SettingsCard {
-                    snapshots.forEachIndexed { index, snapshot ->
+                    shown.snapshots.forEachIndexed { index, snapshot ->
                         SnapshotRow(
                             snapshot = snapshot,
                             enabled = controlsEnabled &&
@@ -197,29 +213,37 @@ internal fun BackupSettingsPage(
                                 snapshotsFolderUri == folder,
                             onRestore = { viewModel.inspect(snapshot) },
                         )
-                        if (index != snapshots.lastIndex) SettingsDivider(start = 54.dp)
+                        if (index != shown.snapshots.lastIndex) SettingsDivider(start = 54.dp)
                     }
                 }
-            }
+            } }
             SettingsHelper(stringResource(R.string.backup_restore_warning))
         }
     }
 
     pendingRestore?.let { pending ->
-        RestoreConfirmDialog(
+        RestoreQuestion(
             manifest = pending.manifest,
             onDismiss = viewModel::cancelPending,
             onConfirm = viewModel::confirmRestore,
         )
     }
-    BackupResultDialog(state = state, onDismiss = viewModel::dismissResult)
+    BackupResult(state = state, onDismiss = viewModel::dismissResult)
+}
+
+private data class SnapshotList(
+    val snapshots: List<BackupViewModel.Snapshot> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+) {
+    val key get() = Triple(loading, error, snapshots.map { it.ref.id })
 }
 
 @Composable
 internal fun BackupHero(
     state: BackupViewModel.State,
     lastBackupAt: Long?,
-    summary: BackupViewModel.LibrarySummary,
+    summary: BackupViewModel.LibrarySummary?,
     enabled: Boolean,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
@@ -230,7 +254,7 @@ internal fun BackupHero(
             .fillMaxWidth()
             .heightIn(min = 156.dp),
         shape = SettingsCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.cardSurface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
@@ -239,70 +263,71 @@ internal fun BackupHero(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.CloudDone,
+                    imageVector = frogIcon(if (lastBackupAt == null) R.drawable.ic_fr_cloud_off else R.drawable.ic_fr_cloud_check),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(26.dp),
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        text = lastBackupAt?.let {
-                            stringResource(
-                                R.string.backup_last_compact,
-                                DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)),
-                            )
-                        } ?: stringResource(R.string.backup_last_never_compact),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.backup_library_summary,
-                            pluralStringResource(R.plurals.shelf_books_count, summary.bookCount, summary.bookCount),
-                            pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, summary.quoteCount, summary.quoteCount),
-                            pluralStringResource(R.plurals.backup_log_entries_count, summary.readingLogCount, summary.readingLogCount),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val lastBackup = remember(lastBackupAt) {
+                        lastBackupAt?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) }
+                    }
+                    Swap(lastBackup, Modifier.fillMaxWidth(), Alignment.TopStart) { date ->
+                        Text(
+                            text = date?.let { stringResource(R.string.backup_last_compact, it) }
+                                ?: stringResource(R.string.backup_last_never_compact),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
+                    Swap(summary, Modifier.fillMaxWidth(), Alignment.TopStart) { counted ->
+                        Text(
+                            // An empty line until the library is counted: zeros would be a lie.
+                            text = if (counted == null) " " else stringResource(
+                                R.string.backup_library_summary,
+                                pluralStringResource(R.plurals.shelf_books_count, counted.bookCount, counted.bookCount),
+                                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, counted.quoteCount, counted.quoteCount),
+                                pluralStringResource(R.plurals.backup_log_entries_count, counted.readingLogCount, counted.readingLogCount),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
-            if (working != null) {
-                BackupProgress(working)
+            Swap(working, Modifier.fillMaxWidth(), contentKey = { it != null }) { running -> if (running != null) {
+                BackupProgress(running)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
+                    FrogButton(
                         onClick = onBackup,
                         enabled = enabled,
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp),
                     ) {
-                        Icon(Icons.Rounded.Backup, contentDescription = null)
+                        Icon(frogIcon(R.drawable.ic_fr_cloud_upload), contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.backup_export))
                     }
-                    FilledTonalIconButton(
+                    FrogButton(
                         onClick = onRestore,
                         enabled = enabled,
-                        modifier = Modifier.size(52.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
+                        modifier = Modifier.height(52.dp),
+                        tone = ButtonTone.QUIET,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Restore,
+                            imageVector = frogIcon(R.drawable.ic_fr_rotate_ccw),
                             contentDescription = stringResource(R.string.backup_restore),
                         )
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -330,9 +355,10 @@ private fun BackupProgress(working: BackupViewModel.State.Working) {
                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
             }
         }
-        if (working.total > 0) {
+        val shown = animateFloatAsState(progress, FrogMotion.fill(.001f), label = "backupProgress")
+        Swap(working.total > 0) { known -> if (known) {
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { shown.value },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
@@ -345,7 +371,7 @@ private fun BackupProgress(working: BackupViewModel.State.Working) {
                     .height(8.dp)
                     .clip(CircleShape),
             )
-        }
+        } }
     }
 }
 
@@ -358,26 +384,31 @@ internal fun BackupScopeRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val haptics = LocalFrogHaptics.current
+    val scheme = MaterialTheme.colorScheme
+    val fill = animateColorAsState(if (selected) scheme.primaryContainer else scheme.cardSurface, FrogMotion.fade(), label = "scopeFill")
     Row(
         modifier = Modifier
             .padding(8.dp)
             .fillMaxWidth()
             .clip(SettingsRowShape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else
-                    MaterialTheme.colorScheme.surfaceContainerLowest,
-            )
+            .drawBehind { drawRect(fill.value) }
             .selectable(
                 selected = selected,
                 enabled = enabled,
                 role = Role.RadioButton,
-                onClick = onClick,
+                onClick = {
+                    if (!selected) {
+                        haptics.tick()
+                        onClick()
+                    }
+                },
             )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.alpha(if (enabled) 1f else 0.55f),
+            modifier = Modifier.dimmed(!enabled),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackupScopeRowContent(
@@ -398,18 +429,20 @@ private fun BackupScopeRowContent(
     estimate: String,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val titleColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface
-    val captionColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val titleColor by animateColorAsState(if (selected) scheme.onPrimaryContainer else scheme.onSurface, FrogMotion.fade(), label = "scopeTitle")
+    val captionColor by animateColorAsState(if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant, FrogMotion.fade(), label = "scopeCaption")
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (selected) scheme.onPrimaryContainer else scheme.outline,
-            modifier = Modifier.size(22.dp),
-        )
+        Swap(selected) { chosen ->
+            Icon(
+                imageVector = if (chosen) frogIcon(R.drawable.ic_fr_circle_check) else frogIcon(R.drawable.ic_fr_circle),
+                contentDescription = null,
+                tint = if (chosen) scheme.onPrimaryContainer else scheme.outline,
+                modifier = Modifier.size(22.dp),
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
@@ -420,11 +453,13 @@ private fun BackupScopeRowContent(
             )
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            estimate,
-            style = MaterialTheme.typography.labelSmall,
-            color = captionColor,
-        )
+        Swap(estimate) { size ->
+            Text(
+                size,
+                style = MaterialTheme.typography.labelSmall,
+                color = captionColor,
+            )
+        }
     }
 }
 
@@ -433,25 +468,27 @@ internal fun BackupFolderRow(folder: String?, enabled: Boolean, onChange: () -> 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsIconCircle(
-            icon = Icons.Rounded.Folder,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            icon = frogIcon(R.drawable.ic_fr_folder),
+            containerColor = MaterialTheme.colorScheme.highlightSurface,
+            tint = MaterialTheme.colorScheme.onHighlightSurface,
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.backup_folder_short), style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = folder?.let(::folderDisplayName)
-                    ?: stringResource(R.string.backup_folder_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Swap(folder, Modifier.fillMaxWidth(), Alignment.TopStart) { shown ->
+                Text(
+                    text = shown?.let(::folderDisplayName)
+                        ?: stringResource(R.string.backup_folder_none),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        FilledTonalButton(onClick = onChange, enabled = enabled) {
+        FrogButton(onClick = onChange, enabled = enabled, tone = ButtonTone.QUIET) {
             Text(stringResource(R.string.backup_folder_change))
         }
     }
@@ -492,11 +529,12 @@ private fun SnapshotRow(
         BackupMode.DATA -> stringResource(R.string.backup_scope_data_label)
         null -> stringResource(R.string.backup_scope_unknown_label)
     }
-    val timestampLabel = if (timestamp > 0L) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-            .format(Date(timestamp))
-    } else {
-        snapshot.ref.name
+    val timestampLabel = remember(timestamp, snapshot.ref.name) {
+        if (timestamp > 0L) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
+        } else {
+            snapshot.ref.name
+        }
     }
     val restoreDescription = stringResource(
         R.string.backup_restore_snapshot_description,
@@ -509,7 +547,7 @@ private fun SnapshotRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.FolderZip,
+            imageVector = frogIcon(R.drawable.ic_fr_folder_archive),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
@@ -526,10 +564,11 @@ private fun SnapshotRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledTonalButton(
+        FrogButton(
             onClick = onRestore,
             enabled = enabled,
             modifier = Modifier.semantics { contentDescription = restoreDescription },
+            tone = ButtonTone.QUIET,
         ) {
             Text(stringResource(R.string.backup_restore_short))
         }
@@ -553,7 +592,7 @@ private fun SnapshotError(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun RestoreConfirmDialog(
+internal fun RestoreQuestion(
     manifest: BackupManifest,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -561,63 +600,29 @@ private fun RestoreConfirmDialog(
     val made = remember(manifest.createdAtMillis) {
         DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(manifest.createdAtMillis))
     }
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.floatingSurface,
-        tonalElevation = 0.dp,
-        onDismissRequest = onDismiss,
-        shape = SettingsCardShape,
-        title = { Text(stringResource(R.string.backup_restore_title)) },
-        text = {
-            Column {
-                Text(
-                    stringResource(
-                        R.string.backup_restore_details,
-                        made,
-                        pluralStringResource(R.plurals.shelf_books_count, manifest.bookCount, manifest.bookCount),
-                        pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, manifest.quoteCount, manifest.quoteCount),
-                    ),
-                )
-                if (manifest.readingQueueCount > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.backup_reading_queue_count, manifest.readingQueueCount))
-                }
-                if (manifest.readingLogCount > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.backup_reading_log_count, manifest.readingLogCount))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(
-                        if (manifest.mode == BackupMode.FULL) {
-                            R.string.backup_restore_with_files
-                        } else {
-                            R.string.backup_restore_data_only
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(R.string.backup_restore_warning),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.backup_restore_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_cancel)) }
-        },
-    )
+    FrogSheet(onDismiss) { close ->
+        SheetQuestion(
+            stringResource(R.string.backup_restore_title),
+            stringResource(R.string.backup_restore_details, made,
+                pluralStringResource(R.plurals.shelf_books_count, manifest.bookCount, manifest.bookCount),
+                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, manifest.quoteCount, manifest.quoteCount)),
+        ) { close(onDismiss) }
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        @Composable fun line(text: String, color: Color = quiet) =
+            Text(text, Modifier.padding(bottom = 10.dp), fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp, color = color)
+        if (manifest.readingQueueCount > 0) line(stringResource(R.string.backup_reading_queue_count, manifest.readingQueueCount))
+        if (manifest.readingLogCount > 0) line(stringResource(R.string.backup_reading_log_count, manifest.readingLogCount))
+        line(stringResource(if (manifest.mode == BackupMode.FULL) R.string.backup_restore_with_files else R.string.backup_restore_data_only))
+        line(stringResource(R.string.backup_restore_warning), MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(6.dp))
+        // Replaces everything in the app, so it looks like what it is.
+        SheetConfirm(stringResource(R.string.backup_cancel), stringResource(R.string.backup_restore_confirm), onCancel = { close(onDismiss) },
+            onConfirm = { close(onConfirm) }, cancelColor = MaterialTheme.colorScheme.sheetControl, icon = null)
+    }
 }
 
 @Composable
-private fun BackupResultDialog(state: BackupViewModel.State, onDismiss: () -> Unit) {
+internal fun BackupResult(state: BackupViewModel.State, onDismiss: () -> Unit) {
     val message = when (state) {
         is BackupViewModel.State.ExportDone -> pluralStringResource(R.plurals.backup_export_done, state.books, state.books)
         is BackupViewModel.State.RestoreDone -> if (state.booksWithoutFile > 0) {
@@ -641,28 +646,19 @@ private fun BackupResultDialog(state: BackupViewModel.State, onDismiss: () -> Un
         )
         else -> return
     }
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.floatingSurface,
-        tonalElevation = 0.dp,
-        onDismissRequest = onDismiss,
-        shape = SettingsCardShape,
-        text = {
-            Column {
-                Text(message)
-                if (state is BackupViewModel.State.RestoreDone && state.readingQueueCount > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.backup_reading_queue_count, state.readingQueueCount))
-                }
-                if (state is BackupViewModel.State.RestoreDone && state.readingLogCount > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.backup_reading_log_count, state.readingLogCount))
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
-        },
-    )
+    val title = when (state) {
+        is BackupViewModel.State.ExportDone -> R.string.backup_result_saved
+        is BackupViewModel.State.RestoreDone -> R.string.backup_result_restored
+        is BackupViewModel.State.Failed -> if (state.restoring) R.string.backup_result_not_restored else R.string.backup_result_not_saved
+        else -> return
+    }
+    NoteSheet(stringResource(title), onDismiss) {
+        Text(message)
+        if (state is BackupViewModel.State.RestoreDone && state.readingQueueCount > 0)
+            Text(stringResource(R.string.backup_reading_queue_count, state.readingQueueCount))
+        if (state is BackupViewModel.State.RestoreDone && state.readingLogCount > 0)
+            Text(stringResource(R.string.backup_reading_log_count, state.readingLogCount))
+    }
 }
 
 private fun folderDisplayName(uri: String): String = Uri.decode(uri.substringAfterLast('/'))

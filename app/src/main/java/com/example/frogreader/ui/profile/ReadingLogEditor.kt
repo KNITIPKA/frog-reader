@@ -1,24 +1,36 @@
 package com.example.frogreader.ui.profile
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -27,21 +39,23 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
-import com.example.frogreader.data.model.ReadingLogDate
-import com.example.frogreader.data.model.ReadingLogEntry
-import com.example.frogreader.data.model.ReadingLogSource
 import com.example.frogreader.data.model.ReadingLogStatus
+import com.example.frogreader.ui.components.FrogField
 import com.example.frogreader.ui.components.FrogSnackbarHost
-import com.example.frogreader.ui.library.BookCover
-import com.example.frogreader.ui.theme.LocalFrogColors
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.dock.dockClearance
+import com.example.frogreader.ui.dock.dockSave
+import com.example.frogreader.ui.library.BookHeading
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.theme.cardInsetSurface
 import java.io.File
-import java.time.LocalDate
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Adding a reading and correcting one. [book] is the library book it belongs to, when it is still there. */
 @Composable
 internal fun ReadingLogEditorForm(
     editor: ReadingLogEditor,
@@ -50,417 +64,120 @@ internal fun ReadingLogEditorForm(
     actions: ReadingLogActions,
     close: () -> Unit,
     snackbar: SnackbarHostState? = null,
+    /** Off while the page is closing, so the dock already belongs to the list. */
+    current: Boolean = true,
+    book: Book? = null,
+    onRemove: () -> Unit = {},
 ) {
     val draft = editor.draft
     val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val leaveField = { focus.clearFocus(); keyboard?.hide(); Unit }
     var dateTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var titleTouched by rememberSaveable(draft.id) { mutableStateOf(false) }
-    val canEditIdentity = editor.canEditIdentity
-    val endLabel = stringResource(
-        when (draft.status) {
-            ReadingLogStatus.FINISHED -> R.string.reading_log_completed
-            ReadingLogStatus.ABANDONED -> R.string.reading_log_stopped
-            ReadingLogStatus.IN_PROGRESS -> R.string.reading_log_completed
-        },
-    )
+    // Saving takes a moment: the form keeps its look, the model ignores what is typed meanwhile.
+    val enabled = !rememberSlow(busy)
+    val endLabel = stringResource(if (draft.status == ReadingLogStatus.ABANDONED) R.string.reading_log_abandoned else R.string.reading_log_completed)
 
     Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = close, enabled = !busy) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.metadata_back))
+        Box(Modifier.fillMaxSize().texturedBackground(colors.surface)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(close) { Icon(frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.metadata_back), Modifier.size(22.dp)) }
+                    Text(stringResource(if (editor.isNew) R.string.reading_queue_add else R.string.reading_log_edit),
+                        Modifier.weight(1f).padding(horizontal = 4.dp), fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = (-.4).sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(
-                    text = stringResource(if (editor.isNew) R.string.reading_log_add else R.string.reading_log_edit),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (canEditIdentity) {
-                        ReadingLogBookFields(
-                            title = draft.title,
-                            author = draft.author.orEmpty(),
-                            cover = cover,
-                            enabled = !busy,
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
+                        if (editor.canEditIdentity) ReadingLogBookFields(
+                            title = draft.title, author = draft.author, cover = cover, enabled = enabled,
                             titleIsError = draft.title.isBlank() && (!editor.isNew || titleTouched),
-                            onTitleChange = {
-                                titleTouched = true
-                                actions.change(draft.copy(title = it.replace('\n', ' ').replace('\r', ' ').take(200)))
-                            },
-                            onAuthorChange = {
-                                actions.change(draft.copy(author = it.replace('\n', ' ').replace('\r', ' ').take(160)))
-                            },
-                            onGallery = { focus.clearFocus(); keyboard?.hide(); actions.gallery() },
-                            onCamera = { focus.clearFocus(); keyboard?.hide(); actions.camera() },
-                            onRemoveCover = if (cover != null) {
-                                { focus.clearFocus(); keyboard?.hide(); actions.removeCover() }
-                            } else null,
-                        )
-                    } else {
-                        LockedFrogReaderIdentityCard(draft = draft, cover = cover)
-                    }
+                            onTitleChange = { titleTouched = true; actions.change(draft.copy(title = it.oneLine(200))) },
+                            onAuthorChange = { actions.change(draft.copy(author = it.oneLine(160))) },
+                            onGallery = { leaveField(); actions.gallery() },
+                            onCamera = { leaveField(); actions.camera() },
+                            onRemoveCover = if (cover != null) ({ leaveField(); actions.removeCover() }) else null,
+                        ) else BookHeading(remember(book, draft.title, draft.author, draft.series) {
+                            book ?: Book(draft.id, draft.title, draft.author, draft.bookFormat ?: BookFormat.EPUB,
+                                addedAtMillis = draft.createdAtMillis, series = draft.series.ifBlank { null })
+                        }, cover as? File)
+                        Spacer(Modifier.height(16.dp))
 
-                    ReadingLogSection {
-                        Text(
-                            text = stringResource(R.string.reading_log_status_short),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        ReadingLogStatusSegmented(
-                            status = draft.status,
-                            enabled = !busy,
-                            onSelect = { status ->
-                                focus.clearFocus()
-                                actions.change(draft.withEditedStatus(status))
-                            },
-                        )
-
-                        if (canEditIdentity) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(R.string.reading_log_source),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                            ReadingLogSourceSegmented(
-                                source = draft.source,
-                                enabled = !busy,
-                                onSelect = { source ->
-                                    focus.clearFocus()
-                                    actions.change(draft.copy(source = source))
-                                },
-                            )
-                        }
-                    }
-
-                    ReadingLogSection {
-                        Text(
-                            text = stringResource(R.string.reading_log_period),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        val startText = formatReadingLogDate(draft.startedOn)
-                        val endText = formatReadingLogDate(draft.finishedOn)
-                        ReadingLogFieldPair(
-                            first = { modifier ->
-                                ReadingLogDetailControl(
-                                    label = stringResource(R.string.reading_log_started),
-                                    value = startText ?: stringResource(R.string.reading_log_date_not_set),
-                                    modifier = modifier,
-                                    enabled = !busy,
-                                    icon = Icons.Rounded.CalendarToday,
-                                    placeholder = startText == null,
-                                    onClear = if (draft.startedOn != null) {
-                                        { focus.clearFocus(); actions.change(draft.copy(startedOn = null)) }
-                                    } else null,
-                                    click = { focus.clearFocus(); dateTarget = "start" },
-                                )
-                            },
-                            second = { modifier ->
-                                ReadingLogDetailControl(
-                                    label = endLabel,
-                                    value = endText ?: stringResource(
-                                        if (draft.status == ReadingLogStatus.IN_PROGRESS) R.string.reading_log_not_finished
-                                        else R.string.reading_log_date_not_set,
-                                    ),
-                                    modifier = modifier,
-                                    enabled = !busy,
-                                    icon = Icons.Rounded.CalendarToday,
-                                    placeholder = endText == null,
-                                    onClear = if (draft.finishedOn != null) {
-                                        { focus.clearFocus(); actions.change(draft.withEditedEndDate(null)) }
-                                    } else null,
-                                    click = { focus.clearFocus(); dateTarget = "end" },
-                                )
-                            },
-                        )
-
-                        val showStartedToday = draft.startedOn == null
-                        val showEndedToday = draft.status != ReadingLogStatus.IN_PROGRESS && draft.finishedOn == null
-                        if (showStartedToday || showEndedToday) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (showStartedToday) {
-                                    QuickTodayChip(
-                                        label = stringResource(R.string.reading_log_started_today),
-                                        enabled = !busy,
-                                        onClick = {
-                                            focus.clearFocus()
-                                            val today = todayReadingLogDate()
-                                            actions.change(draft.copy(startedOn = today))
-                                        },
-                                    )
-                                }
-                                if (showEndedToday) {
-                                    QuickTodayChip(
-                                        label = stringResource(
-                                            if (draft.status == ReadingLogStatus.ABANDONED) R.string.reading_log_stopped_today
-                                            else R.string.reading_log_finished_today,
-                                        ),
-                                        enabled = !busy,
-                                        onClick = {
-                                            focus.clearFocus()
-                                            val today = todayReadingLogDate()
-                                            actions.change(draft.withEditedEndDate(today))
-                                        },
-                                    )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            EditorTile(first = true, last = false) {
+                                StatusChoice(draft.status, enabled) { focus.clearFocus(); actions.change(draft.withEditedStatus(it, editor.original)) }
+                                Unfolding(Unit.takeIf { draft.status != ReadingLogStatus.FINISHED }) {
+                                    // Still there while it folds away, so it must not turn into a finished reading's 100%.
+                                    val open = book?.activeReadingLogId == draft.id && draft.id.isNotEmpty()
+                                    val percent = rememberLast(readingLogProgressPercent(draft, book?.progress?.fraction?.takeIf { open })
+                                        ?.coerceAtMost(99)) ?: 0
+                                    val stopped = rememberLast((draft.status == ReadingLogStatus.ABANDONED)
+                                        .takeIf { draft.status != ReadingLogStatus.FINISHED }) ?: false
+                                    Column {
+                                        EditorDivider()
+                                        if (open) ProgressFact(percent, book?.takeUnless { it.isMarkdownBundle }?.progress?.totalPages ?: 0, stopped)
+                                        else ProgressChoice(draft.progressFraction, draft.pageCount, stopped, enabled) { fraction, pages ->
+                                            actions.change(draft.copy(progressFraction = fraction, pageCount = pages))
+                                        }
+                                    }
                                 }
                             }
-                        }
-
-                        if (!datesInOrder(draft.startedOn, draft.finishedOn)) {
-                            Text(
-                                text = stringResource(R.string.reading_log_date_order),
-                                color = colors.error,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-
-                    ReadingLogSection {
-                        ReadingLogRatingEditor(
-                            rating = draft.ratingHalfStars,
-                            change = { actions.change(draft.copy(ratingHalfStars = it)) },
-                            enabled = !busy,
-                            editable = true,
-                            compact = true,
-                        )
-                        HorizontalDivider(color = logColors.noteBorder)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.reading_log_review),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                if (draft.review.length > 500) {
-                                    Text(
-                                        text = "${draft.review.length} / 20000",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
+                            EditorTile(first = false, last = !editor.canEditIdentity) {
+                                DatesPart(draft, enabled, endLabel, onStart = { focus.clearFocus(); dateTarget = "start" },
+                                    onEnd = { focus.clearFocus(); dateTarget = "end" })
                             }
-                            OutlinedTextField(
-                                value = draft.review,
-                                onValueChange = { actions.change(draft.copy(review = it.take(20000))) },
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = !busy,
-                                placeholder = { Text(stringResource(R.string.reading_log_review_hint)) },
-                                minLines = 3,
-                                maxLines = 8,
-                                shape = RoundedCornerShape(14.dp),
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = logColors.noteContainer,
-                                    unfocusedContainerColor = logColors.noteContainer,
-                                    disabledContainerColor = logColors.noteContainer,
-                                    focusedBorderColor = colors.primary,
-                                    unfocusedBorderColor = logColors.noteBorder,
-                                    disabledBorderColor = logColors.noteBorder,
-                                ),
-                            )
+                            if (editor.canEditIdentity) EditorTile(first = false, last = true) {
+                                SourceChoice(draft.source, enabled) { focus.clearFocus(); actions.change(draft.copy(source = it)) }
+                            }
                         }
-                    }
-
-                    if (editor.failed) {
-                        Text(
-                            text = stringResource(R.string.reading_log_save_failed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
+                        Spacer(Modifier.height(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            EditorTile(first = true, last = false) {
+                                ReadingLogRatingEditor(draft.ratingHalfStars, { actions.change(draft.copy(ratingHalfStars = it)) },
+                                    enabled = enabled, compact = true, detailed = true)
+                            }
+                            EditorTile(first = false, last = true) {
+                                FrogField(draft.review, { actions.change(draft.copy(review = it.take(20000))) },
+                                    stringResource(R.string.reading_log_review), stringResource(R.string.reading_log_review_prompt), enabled,
+                                    fill = colors.cardInsetSurface, singleLine = false, minHeight = 98.dp,
+                                    note = "${draft.review.length} / 20000".takeIf { draft.review.length > 500 },
+                                    options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                            }
+                        }
+                        if (!editor.isNew) {
+                            Spacer(Modifier.height(12.dp))
+                            RemoveFromLogButton(enabled) { leaveField(); onRemove() }
+                        }
+                        Unfolding(Unit.takeIf { editor.failed }) {
+                            Text(stringResource(R.string.reading_log_save_failed), Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
+                                fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = colors.error)
+                        }
+                        Spacer(Modifier.height(dockClearance() + 16.dp))
                     }
                 }
             }
-
-            snackbar?.let { FrogSnackbarHost(it) }
-            HorizontalDivider(color = logColors.cardBorder)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Button(
-                    onClick = { focus.clearFocus(); keyboard?.hide(); actions.save() },
-                    enabled = editor.valid && !busy && (editor.isNew || editor.dirty),
-                    modifier = Modifier
-                        .widthIn(max = 648.dp)
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(18.dp), color = colors.onPrimary, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(stringResource(R.string.edit_save))
-                }
-            }
+            snackbar?.let { FrogSnackbarHost(it, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = dockClearance())) }
+            ScreenDock(DockSpec(listOf(dockSave(
+                onClick = { leaveField(); actions.save() },
+                enabled = editor.valid && (editor.isNew || editor.dirty),
+                busy = busy,
+                label = stringResource(if (editor.isNew) R.string.reading_log_add_action else R.string.book_details_save_changes),
+            ))), active = current, fades = true)
         }
     }
 
     dateTarget?.let { target ->
-        ReadingLogDateDialog(
-            value = if (target == "start") draft.startedOn else draft.finishedOn,
-            title = if (target == "start") stringResource(R.string.reading_log_started) else endLabel,
-            dismiss = { dateTarget = null },
-            otherDate = if (target == "start") draft.finishedOn else draft.startedOn,
-            isEndDate = target == "end",
-        ) { date ->
-            actions.change(if (target == "start") draft.copy(startedOn = date) else draft.withEditedEndDate(date))
-            dateTarget = null
-        }
+        val start = target == "start"
+        ReadingLogDateSheet(
+            value = if (start) draft.startedOn else draft.finishedOn,
+            title = if (start) stringResource(R.string.reading_log_started) else endLabel,
+            otherDate = if (start) draft.finishedOn else draft.startedOn,
+            isEndDate = !start,
+            onDismiss = { dateTarget = null },
+        ) { date -> actions.change(if (start) draft.copy(startedOn = date) else draft.withEditedEndDate(date)) }
     }
 }
 
-@Composable
-private fun LockedFrogReaderIdentityCard(
-    draft: ReadingLogEntry,
-    cover: Any?,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    val largeText = LocalDensity.current.fontScale > 1.25f
-    val coverWidth = if (largeText) 52.dp else 60.dp
-    val book = remember(draft.id, draft.title, draft.author, draft.bookFormat) {
-        Book(
-            id = draft.linkedBookId ?: draft.id,
-            title = draft.title,
-            author = draft.author,
-            format = draft.bookFormat ?: BookFormat.EPUB,
-            addedAtMillis = draft.createdAtMillis,
-        )
-    }
-
-    ReadingLogSection {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(coverWidth)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(8.dp)),
-            ) {
-                if (cover != null && cover !is File) {
-                    AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } else {
-                    BookCover(book, cover as? File, 9.sp, 5.dp)
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = draft.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (draft.author.isNotBlank()) {
-                    Text(
-                        text = draft.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = logColors.noteContainer,
-                    border = BorderStroke(1.dp, logColors.noteBorder),
-                    tonalElevation = 0.dp,
-                ) {
-                    Text(
-                        text = buildString {
-                            append(stringResource(sourceLabel(ReadingLogSource.FROGREADER)))
-                            draft.bookFormat?.let { append(" · ${it.name}") }
-                        },
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickTodayChip(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val logColors = LocalFrogColors.current.readingLog
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = logColors.noteContainer,
-        contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, logColors.noteBorder),
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Today,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = colors.primary,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-private fun todayReadingLogDate(): ReadingLogDate =
-    LocalDate.now().let { ReadingLogDate(it.year, it.monthValue, it.dayOfMonth) }
+private fun String.oneLine(limit: Int) = replace('\n', ' ').replace('\r', ' ').take(limit)

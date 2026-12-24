@@ -1,12 +1,16 @@
 package com.example.frogreader.ui.settings
 
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.highlightSurface
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,14 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -38,16 +36,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -55,47 +51,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.theme.cardSurface
 
-internal val SettingsCardShape = RoundedCornerShape(28.dp)
+internal val SettingsCardShape = RoundedCornerShape(22.dp)
 internal val SettingsRowShape = RoundedCornerShape(22.dp)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/** A row that cannot be used right now steps back instead of switching to pale. */
+@Composable
+internal fun Modifier.dimmed(dimmed: Boolean): Modifier {
+    val shown = animateFloatAsState(if (dimmed) 0.55f else 1f, FrogMotion.fadeAlpha, label = "dimmed")
+    return graphicsLayer { alpha = shown.value }
+}
+
 @Composable
 internal fun SettingsPageScaffold(
     title: String,
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 40.sp,
-                            letterSpacing = (-0.2).sp,
-                        ),
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_back),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
+    SettingsPageFrame(title, onBack) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -110,6 +88,54 @@ internal fun SettingsPageScaffold(
     }
 }
 
+/** The large title that folds away on scrolling. [content] brings its own scrolling, for example a lazy list. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SettingsPageFrame(
+    title: String,
+    onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .texturedBackground(MaterialTheme.colorScheme.surface)
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        bottomBar = bottomBar,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 34.sp,
+                            lineHeight = 40.sp,
+                            letterSpacing = (-0.8).sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = frogIcon(R.drawable.ic_fr_arrow_left),
+                            contentDescription = stringResource(R.string.reader_back),
+                        )
+                    }
+                },
+                // The page itself shows through, so the title and the page are one sheet of paper.
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        content = content,
+    )
+}
+
 @Composable
 internal fun SettingsCard(
     modifier: Modifier = Modifier,
@@ -118,13 +144,13 @@ internal fun SettingsCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SettingsCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.cardSurface,
         content = { Column(content = content) },
     )
 }
 
 @Composable
-internal fun SettingsDivider(start: androidx.compose.ui.unit.Dp = 76.dp) {
+internal fun SettingsDivider(start: androidx.compose.ui.unit.Dp = 70.dp) {
     HorizontalDivider(
         modifier = Modifier.padding(start = start),
         thickness = 1.dp,
@@ -139,8 +165,8 @@ internal fun SettingsNavigationRow(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconContainer: Color = MaterialTheme.colorScheme.secondaryContainer,
-    iconTint: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    iconContainer: Color = MaterialTheme.colorScheme.highlightSurface,
+    iconTint: Color = MaterialTheme.colorScheme.onHighlightSurface,
     trailing: (@Composable () -> Unit)? = null,
     showChevron: Boolean = true,
     enabled: Boolean = true,
@@ -149,8 +175,8 @@ internal fun SettingsNavigationRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .alpha(if (enabled) 1f else 0.55f),
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .dimmed(!enabled),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsIconCircle(icon, iconContainer, iconTint)
@@ -163,7 +189,7 @@ internal fun SettingsNavigationRow(
         if (showChevron) {
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = frogIcon(R.drawable.ic_fr_chevron_right),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
@@ -182,7 +208,7 @@ internal fun SettingsSwitchRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalFrogHaptics.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -191,20 +217,18 @@ internal fun SettingsSwitchRow(
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = { value ->
-                    haptics.performHapticFeedback(
-                        if (value) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
-                    )
+                    haptics.toggle(value)
                     onCheckedChange(value)
                 },
             )
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .alpha(if (enabled) 1f else 0.55f),
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .dimmed(!enabled),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsIconCircle(
             icon = icon,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            containerColor = MaterialTheme.colorScheme.highlightSurface,
+            tint = MaterialTheme.colorScheme.onHighlightSurface,
         )
         Spacer(Modifier.width(16.dp))
         SettingsRowText(title, subtitle, Modifier.weight(1f))
@@ -231,8 +255,8 @@ internal fun <T> SettingsControlRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .alpha(if (enabled) 1f else 0.55f),
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .dimmed(!enabled),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SettingsControlHeader(icon, title, subtitle)
@@ -250,8 +274,8 @@ internal fun SettingsControlHeader(icon: ImageVector, title: String, subtitle: S
     Row(verticalAlignment = Alignment.CenterVertically) {
         SettingsIconCircle(
             icon = icon,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            containerColor = MaterialTheme.colorScheme.highlightSurface,
+            tint = MaterialTheme.colorScheme.onHighlightSurface,
         )
         Spacer(Modifier.width(16.dp))
         SettingsRowText(title, subtitle, Modifier.weight(1f))
@@ -266,7 +290,7 @@ internal fun <T> SettingsSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalFrogHaptics.current
     val colors = MaterialTheme.colorScheme
     FrogSegmentedControl(
         count = options.size,
@@ -281,7 +305,7 @@ internal fun <T> SettingsSegmentedControl(
         onSelect = { index ->
             val value = options[index].first
             if (value != selected) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                haptics.tick()
                 onSelected(value)
             }
         },
@@ -311,13 +335,16 @@ internal fun SettingsSectionLabel(text: String) {
 
 @Composable
 internal fun SettingsHelper(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 10.dp),
-    )
+    Swap(text, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp), Alignment.TopStart) { shown ->
+        Text(
+            text = shown,
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
+
+internal val SettingsIconSize = 38.dp
 
 @Composable
 internal fun SettingsIconCircle(
@@ -328,8 +355,8 @@ internal fun SettingsIconCircle(
 ) {
     Box(
         modifier = modifier
-            .size(40.dp)
-            .clip(CircleShape)
+            .size(SettingsIconSize)
+            .clip(RoundedCornerShape(12.dp))
             .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
@@ -355,13 +382,15 @@ private fun SettingsRowText(title: String, subtitle: String, modifier: Modifier 
             ),
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Swap(subtitle, Modifier.fillMaxWidth(), Alignment.TopStart) { shown ->
+            Text(
+                text = shown,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
