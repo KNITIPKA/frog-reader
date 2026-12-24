@@ -7,7 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +41,7 @@ import java.lang.ref.WeakReference
 import java.util.LinkedHashMap
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 internal data class MathGlyphMetrics(
     val width: Float,
@@ -46,8 +50,27 @@ internal data class MathGlyphMetrics(
     val layout: TextLayoutResult? = null,
 )
 
-internal data class NativeMathGlyph(val layout: TextLayoutResult?, val topLeft: Offset, val scaleY: Float = 1f)
-internal data class NativeMathRule(val start: Offset, val end: Offset, val width: Float)
+internal data class NativeMathGlyph(
+    val layout: TextLayoutResult?,
+    val topLeft: Offset,
+    val scaleY: Float = 1f,
+    val scaleX: Float = 1f,
+    val color: Color = Color.Unspecified,
+)
+
+internal data class NativeMathRule(
+    val start: Offset,
+    val end: Offset,
+    val width: Float,
+    val color: Color = Color.Unspecified,
+    val controls: Pair<Offset, Offset>? = null,
+) {
+    fun shifted(by: Offset): NativeMathRule = copy(
+        start = start + by,
+        end = end + by,
+        controls = controls?.let { (first, second) -> first + by to second + by },
+    )
+}
 
 /** Immutable glyph positions/rules shared between Compose measurement and Canvas. */
 internal class NativeMathLayout(
@@ -56,11 +79,38 @@ internal class NativeMathLayout(
     val glyphs: List<NativeMathGlyph>,
     val rules: List<NativeMathRule>,
     val scale: Float = 1f,
+    val formulaOffset: Offset = Offset.Zero,
+    val equationTag: NativeMathGlyph? = null,
 ) {
     fun fitted(maxWidthPx: Int?): NativeMathLayout {
         if (maxWidthPx == null || maxWidthPx <= 0 || widthPx <= maxWidthPx) return this
         val ratio = maxWidthPx / widthPx
         return NativeMathLayout(widthPx * ratio, heightPx * ratio, glyphs, rules, scale * ratio)
+    }
+
+    fun inDisplayColumn(maxWidthPx: Int?, tag: MathGlyphMetrics?, em: Float): NativeMathLayout {
+        val tagWidth = tag?.width ?: 0f
+        val tagGutter = if (tag == null) 0f else tagWidth + em * 0.65f
+        val column = maxWidthPx?.coerceAtLeast(1)?.toFloat() ?: ceil(widthPx + 2f * tagGutter)
+        val sameLineRoom = column - 2f * tagGutter
+        val tagBelow = tag != null && sameLineRoom < min(widthPx, column) * 0.75f
+        val formula = fitted((if (tagBelow) column else sameLineRoom).toInt().coerceAtLeast(1))
+        val tagScale = (column / tagWidth).coerceAtMost(1f)
+        val tagHeight = tag?.let { (it.ascent + it.descent) * tagScale } ?: 0f
+        val firstLineHeight = if (tagBelow) formula.heightPx else max(formula.heightPx, tagHeight)
+        val tagTop = if (tagBelow) firstLineHeight + em * 0.18f else (firstLineHeight - tagHeight) / 2f
+        val tagGlyph = tag?.let {
+            NativeMathGlyph(it.layout, Offset(column - tagWidth * tagScale, tagTop), tagScale, tagScale)
+        }
+        return NativeMathLayout(
+            column,
+            ceil(if (tagBelow) tagTop + tagHeight else firstLineHeight),
+            formula.glyphs,
+            formula.rules,
+            formula.scale,
+            Offset((column - formula.widthPx) / 2f, (firstLineHeight - formula.heightPx) / 2f),
+            tagGlyph,
+        )
     }
 }
 
@@ -70,13 +120,15 @@ internal class MathInlinePlacement(
     val id: String,
     val placeholder: Placeholder,
     val layout: NativeMathLayout,
+    val displayParagraph: Boolean,
     private val color: Color,
     private val description: String,
 ) {
     @Composable
     fun Content() {
+        val background = LocalReaderColors.current?.background
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }) {
-            drawInlineMath(layout, color = color)
+            drawInlineMath(layout, color = color, background = background)
         }
     }
 }
@@ -94,15 +146,19 @@ internal class NativeMathTypesetter(
         val glyphs: List<NativeMathGlyph> = emptyList(),
         val rules: List<NativeMathRule> = emptyList(),
     ) {
-        fun shifted(x: Float, baseline: Float): Box = copy(
-            glyphs = glyphs.map { it.copy(topLeft = it.topLeft + Offset(x, baseline)) },
-            rules = rules.map { it.copy(start = it.start + Offset(x, baseline), end = it.end + Offset(x, baseline)) },
-        )
+        fun shifted(x: Float, baseline: Float): Box {
+            val offset = Offset(x, baseline)
+            return copy(
+                glyphs = glyphs.map { it.copy(topLeft = it.topLeft + offset) },
+                rules = rules.map { it.shifted(offset) },
+            )
+        }
     }
 
-    fun layout(root: InlineMathNode): NativeMathLayout? {
+    fun layout(root: InlineMathNode, display: Boolean = false): NativeMathLayout? {
         val rootEm = with(density) { baseStyle.fontSize.toPx() }
-        val box = visit(root, baseStyle)
+        val displayStyle = if (display) resized(baseStyle, 1.12f) else baseStyle
+        val box = visit(root, displayStyle, display)
         if (!rootEm.isFinite() || rootEm <= 0f || !box.width.isFinite() ||
             box.width <= 0f || box.width > rootEm * 512f ||
             box.ascent + box.descent > rootEm * 32f) return null
@@ -116,20 +172,26 @@ internal class NativeMathTypesetter(
         return NativeMathLayout(ceil(box.width), height, shifted.glyphs, shifted.rules)
     }
 
-    private fun visit(node: InlineMathNode, inherited: TextStyle): Box {
-        val style = styled(inherited, node.style)
+    private fun visit(node: InlineMathNode, inherited: TextStyle, display: Boolean = false): Box {
+        val resolved = styled(inherited, node.style)
+        val style = if (display && node.kind == "token" && node.text in LARGE_OPERATORS) {
+            resized(resolved, 1.22f)
+        } else resolved
         val em = with(density) { style.fontSize.toPx() }
         return when (node.kind) {
             "token" -> {
                 val glyph = measure(node.text, style)
                 val left = node.leftSpaceEm * em
                 Box(glyph.width + left + node.rightSpaceEm * em, glyph.ascent, glyph.descent,
-                    listOf(NativeMathGlyph(glyph.layout, Offset(left, -glyph.ascent))))
+                    listOf(NativeMathGlyph(glyph.layout, Offset(left, -glyph.ascent), color = style.color)))
             }
-            "row" -> row(node.children.map { visit(it, style) }, node.children)
-            "frac" -> fraction(node, style, em)
-            "sqrt", "root" -> radical(node, style, em)
-            "sup", "sub", "subsup" -> scripts(node, style, em)
+            "row", "td" -> row(node.children.map { visit(it, style, display) }, node.children)
+            "frac" -> fraction(node, style, em, display)
+            "sqrt", "root" -> radical(node, style, em, display)
+            "sup", "sub", "subsup" -> scripts(node, style, em, display)
+            "table" -> table(node, style, em, display)
+            "under", "over", "underover" -> limits(node, style, em, display)
+            "enclose" -> enclose(node, style, em, display)
             else -> error("Validated MathML node required")
         }
     }
@@ -162,8 +224,8 @@ internal class NativeMathTypesetter(
         return Box(x, naturalAscent, naturalDescent, glyphs, rules)
     }
 
-    private fun fraction(node: InlineMathNode, style: TextStyle, em: Float): Box {
-        val smaller = resized(style, 0.85f)
+    private fun fraction(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val smaller = if (display) style else resized(style, 0.85f)
         val numerator = visit(node.children[0], smaller)
         val denominator = visit(node.children[1], smaller)
         val width = max(numerator.width, denominator.width) + em * 0.24f
@@ -175,12 +237,12 @@ internal class NativeMathTypesetter(
         val lower = denominator.shifted((width - denominator.width) / 2f, denominatorBaseline)
         return Box(width, numerator.ascent - numeratorBaseline, denominator.descent + denominatorBaseline,
             upper.glyphs + lower.glyphs,
-            upper.rules + lower.rules + NativeMathRule(Offset(0f, axis), Offset(width, axis), ruleWidth(em)))
+            upper.rules + lower.rules + NativeMathRule(Offset(0f, axis), Offset(width, axis), ruleWidth(em), style.color))
     }
 
-    private fun radical(node: InlineMathNode, style: TextStyle, em: Float): Box {
-        val radicand = if (node.kind == "sqrt") row(node.children.map { visit(it, style) }, node.children)
-            else visit(node.children[0], style)
+    private fun radical(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val radicand = if (node.kind == "sqrt") row(node.children.map { visit(it, style, display) }, node.children)
+            else visit(node.children[0], style, display)
         val index = if (node.kind == "root") visit(node.children[1], resized(style, 0.55f)) else null
         val inset = index?.width?.times(0.8f) ?: 0f
         val rootWidth = em * 0.62f
@@ -195,15 +257,15 @@ internal class NativeMathTypesetter(
             Offset(inset + rootWidth, top),
             Offset(width, top),
         )
-        val rootRules = points.zipWithNext { start, end -> NativeMathRule(start, end, ruleWidth(em)) }
+        val rootRules = points.zipWithNext { start, end -> NativeMathRule(start, end, ruleWidth(em), style.color) }
         val placedIndex = index?.shifted(0f, top + index.ascent * 0.70f)
         return Box(width, max(-top + em * 0.04f,
             placedIndex?.let { index.ascent - (top + index.ascent * 0.70f) } ?: 0f), bottom,
             content.glyphs + placedIndex?.glyphs.orEmpty(), content.rules + placedIndex?.rules.orEmpty() + rootRules)
     }
 
-    private fun scripts(node: InlineMathNode, style: TextStyle, em: Float): Box {
-        val base = visit(node.children[0], style)
+    private fun scripts(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val base = visit(node.children[0], style, display)
         val scriptStyle = resized(style, 0.70f)
         val sub = if (node.kind != "sup") visit(node.children[1], scriptStyle) else null
         val sup = if (node.kind == "sup") visit(node.children[1], scriptStyle)
@@ -222,6 +284,126 @@ internal class NativeMathTypesetter(
             max(base.descent, sub?.let { it.descent + subBaseline } ?: 0f),
             base.glyphs + upper?.glyphs.orEmpty() + lower?.glyphs.orEmpty(),
             base.rules + upper?.rules.orEmpty() + lower?.rules.orEmpty())
+    }
+
+    private fun table(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val rows = node.children.map { row ->
+            val rowStyle = styled(style, row.style)
+            row.children.map { cell -> visit(cell, rowStyle, display) }
+        }
+        val widths = FloatArray(rows.maxOf { it.size })
+        rows.forEach { row -> row.forEachIndexed { index, cell -> widths[index] = max(widths[index], cell.width) } }
+        val columnGap = em * 0.65f
+        val rowGap = em * 0.27f
+        val ascents = rows.map { row -> max(row.maxOf { it.ascent }, em * 0.72f) }
+        val descents = rows.map { row -> max(row.maxOf { it.descent }, em * 0.22f) }
+        val height = ascents.sum() + descents.sum() + rowGap * (rows.size - 1)
+        val axis = -em * 0.25f
+        var top = axis - height / 2f
+        val glyphs = ArrayList<NativeMathGlyph>()
+        val rules = ArrayList<NativeMathRule>()
+        for ((rowIndex, row) in rows.withIndex()) {
+            var left = 0f
+            val baseline = top + ascents[rowIndex]
+            for ((column, cell) in row.withIndex()) {
+                val remaining = widths[column] - cell.width
+                val inset = when (node.children[rowIndex].children[column].align ?: node.align) {
+                    "left" -> 0f
+                    "right" -> remaining
+                    else -> remaining / 2f
+                }
+                val placed = cell.shifted(left + inset, baseline)
+                glyphs.addAll(placed.glyphs)
+                rules.addAll(placed.rules)
+                left += widths[column] + columnGap
+            }
+            top = baseline + descents[rowIndex] + rowGap
+        }
+        return Box(widths.sum() + columnGap * (widths.size - 1), height / 2f - axis, height / 2f + axis, glyphs, rules)
+    }
+
+    private fun limits(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val base = visit(node.children[0], style, display)
+        val scriptStyle = resized(style, 0.70f)
+        val under = node.children[1].takeUnless { node.kind == "over" }
+        val over = when (node.kind) {
+            "over" -> node.children[1]
+            "underover" -> node.children[2]
+            else -> null
+        }
+        val lower = under?.let { limit(it, scriptStyle, base.width, em) }
+        val upper = over?.let { limit(it, scriptStyle, base.width, em) }
+        val gap = em * 0.12f
+        val width = maxOf(base.width, lower?.width ?: 0f, upper?.width ?: 0f)
+        val lowerBaseline = lower?.let { base.descent + gap + it.ascent } ?: 0f
+        val upperBaseline = upper?.let { -base.ascent - gap - it.descent } ?: 0f
+        val placedBase = base.shifted((width - base.width) / 2f, 0f)
+        val placedLower = lower?.shifted((width - lower.width) / 2f, lowerBaseline)
+        val placedUpper = upper?.shifted((width - upper.width) / 2f, upperBaseline)
+        return Box(
+            width,
+            upper?.let { it.ascent - upperBaseline } ?: base.ascent,
+            lower?.let { it.descent + lowerBaseline } ?: base.descent,
+            placedBase.glyphs + placedLower?.glyphs.orEmpty() + placedUpper?.glyphs.orEmpty(),
+            placedBase.rules + placedLower?.rules.orEmpty() + placedUpper?.rules.orEmpty(),
+        )
+    }
+
+    private fun limit(node: InlineMathNode, style: TextStyle, baseWidth: Float, em: Float): Box {
+        if (node.kind == "token" && node.text in BRACES) {
+            return horizontalBrace(baseWidth, em, styled(style, node.style).color, opensDown = node.text in UPPER_BRACES)
+        }
+        val box = visit(node, style)
+        if (!node.stretchy || box.glyphs.size != 1 || box.rules.isNotEmpty() || box.width <= 0f ||
+            baseWidth <= box.width) return box
+        val ratio = baseWidth / box.width
+        val glyph = box.glyphs.single()
+        return box.copy(width = baseWidth, glyphs = listOf(glyph.copy(
+            topLeft = Offset(glyph.topLeft.x * ratio, glyph.topLeft.y),
+            scaleX = glyph.scaleX * ratio,
+        )))
+    }
+
+    /** Draws the brace with a constant stroke even under a long expression. */
+    private fun horizontalBrace(baseWidth: Float, em: Float, color: Color, opensDown: Boolean): Box {
+        val width = max(baseWidth, em * 0.65f)
+        val stroke = ruleWidth(em)
+        val height = em * 0.26f
+        val shoulder = min(em * 0.25f, width / 5f)
+        val middle = width / 2f
+        fun point(x: Float, y: Float) = Offset(x, (if (opensDown) 1f - y else y) * height - height * 0.5f)
+        fun curve(start: Offset, first: Offset, second: Offset, end: Offset) =
+            NativeMathRule(start, end, stroke, color, first to second)
+        val leftShoulder = point(shoulder, 0.5f)
+        val rightShoulder = point(width - shoulder, 0.5f)
+        val tip = point(middle, 1f)
+        val rules = listOf(
+            curve(point(stroke / 2f, 0f), point(shoulder * 0.35f, 0.5f), point(shoulder * 0.6f, 0.5f), leftShoulder),
+            curve(leftShoulder, point(middle - shoulder * 0.75f, 0.5f), point(middle - shoulder * 0.45f, 0.5f), tip),
+            curve(tip, point(middle + shoulder * 0.45f, 0.5f), point(middle + shoulder * 0.75f, 0.5f), rightShoulder),
+            curve(rightShoulder, point(width - shoulder * 0.6f, 0.5f), point(width - shoulder * 0.35f, 0.5f),
+                point(width - stroke / 2f, 0f)),
+        )
+        return Box(width, (height + stroke) / 2f, (height + stroke) / 2f, rules = rules)
+    }
+
+    private fun enclose(node: InlineMathNode, style: TextStyle, em: Float, display: Boolean): Box {
+        val content = row(node.children.map { visit(it, style, display) }, node.children)
+        if (node.notation != "box") return content
+        val stroke = ruleWidth(em)
+        val padding = em * 0.16f + stroke
+        val width = content.width + 2f * padding
+        val ascent = content.ascent + padding
+        val descent = content.descent + padding
+        val left = stroke / 2f
+        val right = width - left
+        val top = -ascent + left
+        val bottom = descent - left
+        val outline = listOf(Offset(left, top), Offset(right, top), Offset(right, bottom), Offset(left, bottom), Offset(left, top))
+        val placed = content.shifted(padding, 0f)
+        return Box(width, ascent, descent, placed.glyphs, placed.rules + outline.zipWithNext { start, end ->
+            NativeMathRule(start, end, stroke, style.color)
+        })
     }
 
     private fun resized(style: TextStyle, factor: Float): TextStyle =
@@ -252,6 +434,12 @@ internal class NativeMathTypesetter(
     private fun ruleWidth(em: Float): Float = max(em * 0.045f, density.density * 0.6f)
     private fun boundedSize(sizeSp: Float): Float =
         sizeSp.coerceIn(baseStyle.fontSize.value * 0.05f, baseStyle.fontSize.value * 8f)
+
+    private companion object {
+        val UPPER_BRACES = setOf("⏞", "︷")
+        val BRACES = UPPER_BRACES + setOf("⏟", "︸")
+        val LARGE_OPERATORS = setOf("∑", "∏", "∐", "∫", "∬", "∭", "∮", "⋂", "⋃", "⋀", "⋁", "⨁", "⨂", "⨆")
+    }
 }
 
 /** Drawing consumes the exact glyph positions used to produce the placeholder. */
@@ -259,15 +447,47 @@ internal fun DrawScope.drawInlineMath(
     layout: NativeMathLayout,
     topLeft: Offset = Offset.Zero,
     color: Color = Color.Unspecified,
+    background: Color? = null,
 ) {
-    withTransform({ translate(topLeft.x, topLeft.y); scale(layout.scale, layout.scale, Offset.Zero) }) {
-        val ink = color.takeUnless { it == Color.Unspecified } ?: Color.Black
-        for (glyph in layout.glyphs) glyph.layout?.let { measured ->
-            withTransform({ translate(glyph.topLeft.x, glyph.topLeft.y); scale(1f, glyph.scaleY, Offset.Zero) }) {
-                drawText(measured, color = ink, topLeft = Offset.Zero)
+    val ink = color.takeUnless { it == Color.Unspecified } ?: Color.Black
+    val readable = mutableMapOf<Color, Color>()
+    fun resolveColor(candidate: Color): Color = when {
+        candidate == Color.Unspecified || candidate == color -> ink
+        background == null -> candidate
+        else -> readable.getOrPut(candidate) { readableReaderForeground(candidate, background) }
+    }
+    withTransform({ translate(topLeft.x, topLeft.y) }) {
+        withTransform({
+            translate(layout.formulaOffset.x, layout.formulaOffset.y)
+            scale(layout.scale, layout.scale, Offset.Zero)
+        }) {
+            for (glyph in layout.glyphs) drawMathGlyph(glyph, resolveColor(glyph.color))
+            for (rule in layout.rules) {
+                val ruleInk = resolveColor(rule.color)
+                val controls = rule.controls
+                if (controls == null) {
+                    drawLine(ruleInk, rule.start, rule.end, strokeWidth = rule.width)
+                } else {
+                    val (first, second) = controls
+                    val path = Path().apply {
+                        moveTo(rule.start.x, rule.start.y)
+                        cubicTo(first.x, first.y, second.x, second.y, rule.end.x, rule.end.y)
+                    }
+                    drawPath(path, ruleInk, style = Stroke(rule.width, cap = StrokeCap.Round))
+                }
             }
         }
-        for (rule in layout.rules) drawLine(ink, rule.start, rule.end, strokeWidth = rule.width)
+        layout.equationTag?.let { drawMathGlyph(it, ink) }
+    }
+}
+
+private fun DrawScope.drawMathGlyph(glyph: NativeMathGlyph, color: Color) {
+    val measured = glyph.layout ?: return
+    withTransform({
+        translate(glyph.topLeft.x, glyph.topLeft.y)
+        scale(glyph.scaleX, glyph.scaleY, Offset.Zero)
+    }) {
+        drawText(measured, color = color, topLeft = Offset.Zero)
     }
 }
 
@@ -280,31 +500,42 @@ internal fun mathInlinePlacements(
 ): List<MathInlinePlacement> {
     val marks = completeMathInlineMarks(text)
     if (marks.isEmpty()) return emptyList()
+    fun measureToken(token: String, tokenStyle: TextStyle): MathGlyphMetrics {
+        val typography = readerTypographyPlan(AnnotatedString(token), tokenStyle, density, true)
+        val measured = measurer.measure(typography.text, typography.style, softWrap = false, maxLines = 1)
+        return MathGlyphMetrics(measured.size.width.toFloat(), measured.firstBaseline,
+            measured.size.height - measured.firstBaseline, measured)
+    }
     return marks.mapNotNull { mark ->
         val inherited = inheritedMathStyle(text, mark.start, mark.end, style, mark.math.wholeStyles)
         val key = MathLayoutKey(mark.payload, inherited, density.density, density.fontScale,
             WeakMeasurerKey(measurer))
+        val tag = mark.math.tag?.let { "($it)" }
         val measuredNative = synchronized(mathLayouts) {
-            mathLayouts[key] ?: NativeMathTypesetter(density, inherited) { token, tokenStyle ->
-                val typography = readerTypographyPlan(AnnotatedString(token), tokenStyle, density, true)
-                val measured = measurer.measure(typography.text, typography.style, softWrap = false, maxLines = 1)
-                MathGlyphMetrics(measured.size.width.toFloat(), measured.firstBaseline,
-                    measured.size.height - measured.firstBaseline, measured)
-            }.layout(mark.math.root)?.also { mathLayouts[key] = it }
+            mathLayouts[key] ?: NativeMathTypesetter(density, inherited, ::measureToken)
+                .layout(mark.math.root, mark.math.display)?.let { layout ->
+                    val tagMetrics = tag?.let { measureToken(it, inherited.copy(fontStyle = FontStyle.Normal)) }
+                    MeasuredEquation(layout, tagMetrics).also { mathLayouts[key] = it }
+                }
         } ?: return@mapNotNull null
-        val punctuationEnd = mathInlineTrailingPunctuationEnd(text.text, mark.end)
-        val punctuationWidthPx = if (maxWidthPx != null && punctuationEnd > mark.end) {
-            val punctuation = text.subSequence(mark.end, punctuationEnd)
-            // Keep the surrounding glyph styles, but do not inherit a clipped
-            // paragraph's indentation when measuring these closing marks.
-            val typography = readerTypographyPlan(punctuation, style.copy(textIndent = TextIndent.None), density, true)
-            measurer.measure(typography.text, typography.style, softWrap = false, maxLines = 1).size.width
-        } else 0
-        val native = measuredNative.fitted(mathInlineAvailableWidthPx(maxWidthPx,
-            mark.start, style, density, punctuationWidthPx))
+        val displayParagraph = mark.math.display && mark.start == 0 && mark.end == text.length
+        val native = if (displayParagraph) {
+            measuredNative.formula.inDisplayColumn(maxWidthPx, measuredNative.tag, with(density) { inherited.fontSize.toPx() })
+        } else {
+            val punctuationEnd = mathInlineTrailingPunctuationEnd(text.text, mark.end)
+            val punctuationWidthPx = if (maxWidthPx != null && punctuationEnd > mark.end) {
+                val punctuation = text.subSequence(mark.end, punctuationEnd)
+                // Use the surrounding glyph styles without the paragraph's indentation.
+                val typography = readerTypographyPlan(punctuation, style.copy(textIndent = TextIndent.None), density, true)
+                measurer.measure(typography.text, typography.style, softWrap = false, maxLines = 1).size.width
+            } else 0
+            measuredNative.formula.fitted(mathInlineAvailableWidthPx(maxWidthPx,
+                mark.start, style, density, punctuationWidthPx))
+        }
+        val description = mark.math.description.ifBlank { mark.math.fallback }
         MathInlinePlacement(mark.start, mark.end, mark.id,
             with(density) { Placeholder(native.widthPx.toSp(), native.heightPx.toSp(), PlaceholderVerticalAlign.TextCenter) },
-            native, inherited.color, mark.math.description)
+            native, displayParagraph, inherited.color, if (displayParagraph && tag != null) "$description $tag" else description)
     }
 }
 
@@ -376,6 +607,8 @@ internal fun mathInlineContent(
 private data class MathLayoutKey(val payload: String, val style: TextStyle,
     val density: Float, val fontScale: Float, val measurer: WeakMeasurerKey)
 
+private data class MeasuredEquation(val formula: NativeMathLayout, val tag: MathGlyphMetrics?)
+
 private class WeakMeasurerKey(measurer: TextMeasurer) {
     private val reference = WeakReference(measurer)
     private val identity = System.identityHashCode(measurer)
@@ -384,6 +617,6 @@ private class WeakMeasurerKey(measurer: TextMeasurer) {
         identity == other.identity && reference.get()?.let { it === other.reference.get() } == true
 }
 
-private val mathLayouts = object : LinkedHashMap<MathLayoutKey, NativeMathLayout>(128, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MathLayoutKey, NativeMathLayout>?): Boolean = size > 128
+private val mathLayouts = object : LinkedHashMap<MathLayoutKey, MeasuredEquation>(128, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MathLayoutKey, MeasuredEquation>?): Boolean = size > 128
 }

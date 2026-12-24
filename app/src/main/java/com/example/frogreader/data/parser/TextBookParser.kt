@@ -102,6 +102,17 @@ internal object TextBookParser {
         return parseMarkdownMarkupFallback(bytes)
     }
 
+    fun parseBundleNote(bytes: ByteArray): BookContent {
+        if (!RustBridge.shared.isLibraryReady) {
+            throw IOException("Native Markdown parser is unavailable")
+        }
+        val wire = RustFb2TxtNative.parseMarkdownBundleNote(bytes)
+            ?: throw IOException("Native Markdown parser rejected bundle note")
+        val encoded = decodeBytesOrFallbackWire(wire)
+            ?: throw IOException("Unsupported markup in Markdown bundle note")
+        return FrbModelCodec.decode(encoded, BookContent.serializer())
+    }
+
     internal fun parseMarkdownMarkupFallback(bytes: ByteArray): BookContent {
         val wire = RustFb2TxtNative.parseMarkdownMarkup(bytes)
             ?: throw IOException("Native Markdown parser rejected document")
@@ -112,11 +123,15 @@ internal object TextBookParser {
             RustChapterMarkup.decodeSnapshot(mrk2Bytes)?.body()
                 ?: throw IOException("Invalid native Markdown markup snapshot")
         }
-        val mapper = HtmlMapper(resolveImage = { null }, resolveLink = { href ->
-            if (href.startsWith('#')) {
-                runCatching { "#" + java.net.URI(href).fragment }.getOrDefault(href)
-            } else null
-        })
+        val mapper = HtmlMapper(
+            resolveImage = { null },
+            resolveLink = { href ->
+                if (href.startsWith('#')) {
+                    runCatching { "#" + java.net.URI(href).fragment }.getOrDefault(href)
+                } else null
+            },
+            markdownMermaid = true,
+        )
         val elements = mapper.map(body)
         if (elements.isEmpty()) throw IOException("The Markdown document has no readable content.")
         val title = elements.filterIsInstance<ContentElement.Heading>().firstOrNull()?.text

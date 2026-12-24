@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -46,7 +47,6 @@ import com.example.frogreader.data.model.INLINE_RUBY_TAG
 import com.example.frogreader.data.model.INLINE_TEXT_BOX_TAG
 import com.example.frogreader.data.model.MARKDOWN_KBD_TAG
 import com.example.frogreader.data.model.MARKDOWN_METER_TAG
-import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
 import com.example.frogreader.data.model.MARKDOWN_TASK_TAG
 import com.example.frogreader.data.model.completeMathInlineMarks
 import com.example.frogreader.data.model.decodeInlineTextBoxSpec
@@ -106,7 +106,13 @@ internal fun parseMarkdownMeterRatio(raw: String?): Float {
     return if (ratio != null && ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
 }
 
-private data class ReaderInlineEntry(val start: Int, val end: Int, val id: String, val content: InlineTextContent)
+private data class ReaderInlineEntry(
+    val start: Int,
+    val end: Int,
+    val id: String,
+    val content: InlineTextContent,
+    val displayMath: Boolean = false,
+)
 
 private val readerInlineAnnotationTag = AnnotatedString.Builder().apply {
     appendInlineContent("reader-inline-probe")
@@ -155,7 +161,7 @@ private fun readerInlineEntries(
     if (hasMath) {
         for (math in mathInlinePlacements(text, style, measurer, density, maxWidthPx)) {
             entries += ReaderInlineEntry(math.start, math.end, math.id,
-                InlineTextContent(math.placeholder) { math.Content() })
+                InlineTextContent(math.placeholder) { math.Content() }, math.displayParagraph)
         }
     }
     if (hasRuby) {
@@ -246,10 +252,12 @@ internal fun TextMeasurer.measureReader(
         return measure(typography.text, typography.style, overflow, softWrap, maxLines, constraints = constraints)
     }
     val ranges = entries.map { it.start to it.end }
+    val displayMath = entries.singleOrNull()?.displayMath == true
     val layoutStyle = readerInlineLayoutStyle(typography.style,
-        entries.map { it.content.placeholder }, density, entries.any { it.end - it.start > 1 })
+        entries.map { it.content.placeholder }, density, entries.any { it.end - it.start > 1 },
+        displayMath = displayMath)
     return measure(readerInlineLayoutText(typography.text, ranges, entries.associate { (it.start to it.end) to it.id },
-        naturalMetrics = typography.style.lineHeight != layoutStyle.lineHeight), layoutStyle, overflow, softWrap, maxLines,
+        naturalMetrics = typography.style.lineHeight != layoutStyle.lineHeight, displayMath = displayMath), layoutStyle, overflow, softWrap, maxLines,
         placeholders = entries.map { AnnotatedString.Range(it.content.placeholder, it.start, it.end) },
         constraints = constraints)
 }
@@ -259,7 +267,7 @@ private class ReaderInlineTextPlan(val text: AnnotatedString, val style: TextSty
 
 /** Android's fixed LineHeightSpan overwrites a later inline object's expanded metrics. */
 internal fun readerInlineLayoutStyle(style: TextStyle, placeholders: List<Placeholder>, density: Density,
-    hasRichReplacement: Boolean = false): TextStyle {
+    hasRichReplacement: Boolean = false, displayMath: Boolean = false): TextStyle {
     // Android's justified caret positions can omit expanded word gaps around
     // multi-character ReplacementSpan runs. Keep native objects and visible
     // text in the same horizontal coordinate system until that platform path
@@ -267,9 +275,14 @@ internal fun readerInlineLayoutStyle(style: TextStyle, placeholders: List<Placeh
     // High-quality line breaking may also leave a full-column replacement
     // after preceding words. Simple breaking accounts for its complete width
     // and moves it intact to the next line.
-    val aligned = if (hasRichReplacement)
-        style.copy(textAlign = if (style.textAlign == TextAlign.Justify) TextAlign.Start else style.textAlign,
-            lineBreak = LineBreak.Simple) else style
+    val aligned = when {
+        displayMath -> style.copy(textAlign = TextAlign.Center, textIndent = TextIndent.None, lineBreak = LineBreak.Simple)
+        hasRichReplacement -> style.copy(
+            textAlign = if (style.textAlign == TextAlign.Justify) TextAlign.Start else style.textAlign,
+            lineBreak = LineBreak.Simple,
+        )
+        else -> style
+    }
     if (style.lineHeight == TextUnit.Unspecified || style.fontSize.type != TextUnitType.Sp ||
         placeholders.isEmpty()) return aligned
     val fontPx = with(density) { style.fontSize.toPx() }
@@ -317,10 +330,12 @@ private fun readerInlineTextPlan(
         if (entries.isEmpty()) {
             return@remember ReaderInlineTextPlan(typography.text, typography.style, emptyMap())
         }
+        val displayMath = entries.singleOrNull()?.displayMath == true
         val layoutStyle = readerInlineLayoutStyle(typography.style, entries.map { it.content.placeholder }, density,
-            entries.any { it.end - it.start > 1 })
+            entries.any { it.end - it.start > 1 }, displayMath = displayMath)
         ReaderInlineTextPlan(readerInlineLayoutText(typography.text, entries.map { it.start to it.end },
-            entries.associate { (it.start to it.end) to it.id }, naturalMetrics = typography.style.lineHeight != layoutStyle.lineHeight),
+            entries.associate { (it.start to it.end) to it.id }, naturalMetrics = typography.style.lineHeight != layoutStyle.lineHeight,
+            displayMath = displayMath),
             layoutStyle,
             entries.associate { it.id to it.content })
     }
@@ -344,13 +359,13 @@ internal fun ReaderText(
         if (readerColors != null) applyMarkdownInlineStyles(text, readerColors) else text
     }
     val plan = readerInlineTextPlan(styledText, style, invertImages, bookFonts, maxWidthPx, publisherStyles)
-    val hasPills = remember(plan.text) { hasMarkdownPillOrKbd(plan.text) }
-    if (hasPills && readerColors != null) {
+    val hasKbd = remember(plan.text) { plan.text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, plan.text.length) }
+    if (hasKbd && readerColors != null) {
         val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
             text = plan.text,
             style = plan.style,
-            modifier = modifier.drawMarkdownPillsAndKbd(
+            modifier = modifier.drawMarkdownKbd(
                 text = plan.text,
                 layoutState = layoutState,
                 readerColors = readerColors,
@@ -375,13 +390,6 @@ internal fun ReaderText(
             inlineContent = plan.content,
         )
     }
-}
-
-private fun hasMarkdownPillOrKbd(text: AnnotatedString): Boolean {
-    val length = text.length
-    if (length == 0) return false
-    return text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length) ||
-        text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
 }
 
 /**
@@ -423,7 +431,7 @@ internal fun markdownInlineRects(
     return rects
 }
 
-private fun Modifier.drawMarkdownPillsAndKbd(
+private fun Modifier.drawMarkdownKbd(
     text: AnnotatedString,
     layoutState: State<TextLayoutResult?>,
     readerColors: ReaderColors,
@@ -443,34 +451,6 @@ private fun Modifier.drawMarkdownPillsAndKbd(
         }
         val minInset = 0.5.dp.toPx().coerceAtMost(rawHeight * 0.15f)
         return (rect.top + minInset) to (rect.bottom - minInset)
-    }
-
-    val tagMarks = text.getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
-    if (tagMarks.isNotEmpty()) {
-        val padX = 3.dp.toPx()
-        for (mark in tagMarks) {
-            for (rect in markdownInlineRects(layout, mark.start, mark.end)) {
-                val left = (rect.left - padX).coerceAtLeast(0f)
-                val right = (rect.right + padX).coerceAtMost(size.width)
-                val (top, bottom) = tightenVertical(rect)
-                val w = (right - left).coerceAtLeast(1f)
-                val h = (bottom - top).coerceAtLeast(1f)
-                val radius = CornerRadius(h / 2f, h / 2f)
-                drawRoundRect(
-                    color = readerColors.tagPillBackground,
-                    topLeft = Offset(left, top),
-                    size = Size(w, h),
-                    cornerRadius = radius,
-                )
-                drawRoundRect(
-                    color = readerColors.tagPillBorder,
-                    topLeft = Offset(left, top),
-                    size = Size(w, h),
-                    cornerRadius = radius,
-                    style = Stroke(width = strokePx),
-                )
-            }
-        }
     }
 
     val kbdMarks = text.getStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
@@ -710,7 +690,8 @@ private fun markdownMeterInlineContent(ratio: Float): InlineTextContent = Inline
  * annotation offset remain unchanged for selection and accessibility.
  */
 internal fun readerInlineLayoutText(text: AnnotatedString, ranges: List<Pair<Int, Int>>,
-    contentIds: Map<Pair<Int, Int>, String> = emptyMap(), naturalMetrics: Boolean = false): AnnotatedString {
+    contentIds: Map<Pair<Int, Int>, String> = emptyMap(), naturalMetrics: Boolean = false,
+    displayMath: Boolean = false): AnnotatedString {
     if (ranges.isEmpty()) return text
     val ordered = ranges.sortedBy { it.first }
     // One-character images keep inherited em sizing. There is no internal
@@ -730,8 +711,13 @@ internal fun readerInlineLayoutText(text: AnnotatedString, ranges: List<Pair<Int
         }
         for (range in text.paragraphStyles) {
             val rich = masked.any { it.first < range.end && it.second > range.start }
-            val item = if (rich) range.item.copy(
-                textAlign = if (range.item.textAlign == TextAlign.Justify) TextAlign.Start else range.item.textAlign,
+            val item = if (rich || displayMath) range.item.copy(
+                textAlign = when {
+                    displayMath -> TextAlign.Center
+                    range.item.textAlign == TextAlign.Justify -> TextAlign.Start
+                    else -> range.item.textAlign
+                },
+                textIndent = if (displayMath) TextIndent.None else range.item.textIndent,
                 lineHeight = if (naturalMetrics) TextUnit.Unspecified else range.item.lineHeight,
                 lineHeightStyle = if (naturalMetrics) null else range.item.lineHeightStyle,
             ) else range.item

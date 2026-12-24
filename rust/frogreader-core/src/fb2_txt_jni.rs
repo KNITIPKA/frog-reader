@@ -215,6 +215,20 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parseMarkdownBundleNote(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    input: JByteArray,
+) -> jbyteArray {
+    call_jni(&mut env, ptr::null_mut(), |env| {
+        let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
+            return Ok(ptr::null_mut());
+        };
+        return_optional_bytes(env, text_book::parse_markdown_bundle_note_wire(&bytes))
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_writeMdFrb(
     mut env: JNIEnv,
     _receiver: JObject,

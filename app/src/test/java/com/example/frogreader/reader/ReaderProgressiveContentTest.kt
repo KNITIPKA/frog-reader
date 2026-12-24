@@ -147,6 +147,26 @@ class ReaderProgressiveContentTest {
         reader.state.first { it is ReaderState.Ready && it.contentComplete }
     }
 
+    @Test fun `pages left in the chapter are saved before the whole book is laid out`() = runTest(dispatcher) {
+        val opened = openPrefix()
+        val reader = opened.reader
+        suspend fun saved(item: Int, left: Int) = opened.repository.books.first {
+            it.single().progress.elementIndex == item && it.single().progress.pagesLeftInChapter == left
+        }
+
+        reader.saveProgress(5, 0, 3, chapterPagesLeft = 7)
+        saved(5, 7)
+        // Opened again and left at once: nothing is counted yet, but the place is the same.
+        reader.saveProgress(5, 12, 3)
+        opened.repository.books.first { it.single().progress.scrollOffset == 12 }
+        saved(5, 7)
+        // Another place with nothing to count from is honestly unknown.
+        reader.saveProgress(3, 0)
+        saved(3, -1)
+        opened.releaseFull.complete(Unit)
+        reader.state.first { it is ReaderState.Ready && it.contentComplete }
+    }
+
     @Test fun `pagination of a content prefix stays partial and never writes a book cache`() = runTest(dispatcher) {
         val opened = openPrefix()
         val reader = opened.reader

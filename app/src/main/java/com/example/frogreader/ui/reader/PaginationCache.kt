@@ -209,7 +209,7 @@ object PaginationCache {
 
                 is ContentElement.Image -> {
                     hash.string("image")
-                    hash.file(element.path)
+                    if (element.mermaidSource == null) hash.file(element.path) else hash.string(element.path)
                     hash.float(element.widthFrac)
                     hash.float(element.widthEm)
                     hash.float(element.heightEm)

@@ -82,7 +82,7 @@ class PaginationFastPathTest {
 
     @Test
     fun `layout engine version remains unchanged and worker count scales up to six`() {
-        assertEquals(25, LAYOUT_ENGINE_VERSION)
+        assertEquals(27, LAYOUT_ENGINE_VERSION)
         assertEquals(6, MAX_CHAPTER_LAYOUT_WORKERS)
         assertEquals(2, defaultReaderPageWorkerCount(1))
         assertEquals(2, defaultReaderPageWorkerCount(2))

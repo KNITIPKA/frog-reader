@@ -207,7 +207,10 @@ fn scan_block_comment(code: &str, start: usize) -> usize {
 fn scan_number(bytes: &[u8], start: usize) -> usize {
     let len = bytes.len();
     let mut i = start;
-    if i + 1 < len && bytes[i] == b'0' && matches!(bytes[i + 1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O') {
+    if i + 1 < len
+        && bytes[i] == b'0'
+        && matches!(bytes[i + 1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
+    {
         i += 2;
         while i < len && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_') {
             i += 1;
@@ -261,14 +264,74 @@ struct LangSpec {
 }
 
 const KOTLIN_KW: &[&str] = &[
-    "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion",
-    "const", "constructor", "continue", "crossinline", "data", "do", "else", "enum", "expect",
-    "external", "false", "final", "finally", "for", "fun", "get", "if", "import", "in", "infix",
-    "init", "inline", "inner", "interface", "internal", "is", "it", "lateinit", "noinline",
-    "null", "object", "open", "operator", "out", "override", "package", "private", "protected",
-    "public", "reified", "return", "sealed", "set", "super", "suspend", "tailrec", "this",
-    "throw", "true", "try", "typealias", "typeof", "val", "value", "var", "vararg", "when",
-    "where", "while",
+    "abstract",
+    "actual",
+    "annotation",
+    "as",
+    "break",
+    "by",
+    "catch",
+    "class",
+    "companion",
+    "const",
+    "constructor",
+    "continue",
+    "crossinline",
+    "data",
+    "do",
+    "else",
+    "enum",
+    "expect",
+    "external",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "fun",
+    "get",
+    "if",
+    "import",
+    "in",
+    "infix",
+    "init",
+    "inline",
+    "inner",
+    "interface",
+    "internal",
+    "is",
+    "it",
+    "lateinit",
+    "noinline",
+    "null",
+    "object",
+    "open",
+    "operator",
+    "out",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "reified",
+    "return",
+    "sealed",
+    "set",
+    "super",
+    "suspend",
+    "tailrec",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typealias",
+    "typeof",
+    "val",
+    "value",
+    "var",
+    "vararg",
+    "when",
+    "where",
+    "while",
 ];
 
 const PYTHON_KW: &[&str] = &[
@@ -278,17 +341,77 @@ const PYTHON_KW: &[&str] = &[
     "try", "while", "with", "yield",
 ];
 const PYTHON_TYPES: &[&str] = &[
-    "bool", "bytes", "dict", "float", "frozenset", "int", "list", "object", "set", "str", "tuple",
+    "bool",
+    "bytes",
+    "dict",
+    "float",
+    "frozenset",
+    "int",
+    "list",
+    "object",
+    "set",
+    "str",
+    "tuple",
     "type",
 ];
 
 const JS_KW: &[&str] = &[
-    "abstract", "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
-    "debugger", "declare", "default", "delete", "do", "else", "enum", "export", "extends",
-    "false", "finally", "for", "from", "function", "if", "implements", "import", "in",
-    "instanceof", "interface", "keyof", "let", "namespace", "new", "null", "of", "package",
-    "private", "protected", "public", "readonly", "return", "static", "super", "switch", "this",
-    "throw", "true", "try", "type", "typeof", "undefined", "var", "void", "while", "with",
+    "abstract",
+    "as",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "declare",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "keyof",
+    "let",
+    "namespace",
+    "new",
+    "null",
+    "of",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "undefined",
+    "var",
+    "void",
+    "while",
+    "with",
     "yield",
 ];
 const JS_TYPES: &[&str] = &[
@@ -302,49 +425,214 @@ const RUST_KW: &[&str] = &[
     "unsafe", "use", "where", "while",
 ];
 const RUST_TYPES: &[&str] = &[
-    "bool", "char", "f32", "f64", "i128", "i16", "i32", "i64", "i8", "isize", "str", "u128",
-    "u16", "u32", "u64", "u8", "usize",
+    "bool", "char", "f32", "f64", "i128", "i16", "i32", "i64", "i8", "isize", "str", "u128", "u16",
+    "u32", "u64", "u8", "usize",
 ];
 
 const JAVA_KW: &[&str] = &[
-    "abstract", "assert", "break", "case", "catch", "class", "const", "continue", "default", "do",
-    "else", "enum", "extends", "false", "final", "finally", "for", "goto", "if", "implements",
-    "import", "instanceof", "interface", "native", "new", "null", "package", "private",
-    "protected", "public", "record", "return", "sealed", "static", "strictfp", "super", "switch",
-    "synchronized", "this", "throw", "throws", "transient", "true", "try", "var", "volatile",
-    "while", "yield",
+    "abstract",
+    "assert",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "else",
+    "enum",
+    "extends",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "interface",
+    "native",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "record",
+    "return",
+    "sealed",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "true",
+    "try",
+    "var",
+    "volatile",
+    "while",
+    "yield",
 ];
 const JAVA_TYPES: &[&str] = &[
     "boolean", "byte", "char", "double", "float", "int", "long", "short", "void",
 ];
 
 const C_KW: &[&str] = &[
-    "alignas", "alignof", "auto", "break", "case", "catch", "class", "const", "constexpr",
-    "continue", "default", "delete", "do", "else", "enum", "explicit", "extern", "false", "for",
-    "friend", "goto", "if", "inline", "mutable", "namespace", "new", "noexcept", "nullptr",
-    "operator", "override", "private", "protected", "public", "register", "return", "sizeof",
-    "static", "struct", "switch", "template", "this", "throw", "true", "try", "typedef",
-    "typename", "union", "using", "virtual", "volatile", "while",
+    "alignas",
+    "alignof",
+    "auto",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "constexpr",
+    "continue",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "explicit",
+    "extern",
+    "false",
+    "for",
+    "friend",
+    "goto",
+    "if",
+    "inline",
+    "mutable",
+    "namespace",
+    "new",
+    "noexcept",
+    "nullptr",
+    "operator",
+    "override",
+    "private",
+    "protected",
+    "public",
+    "register",
+    "return",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "template",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "typename",
+    "union",
+    "using",
+    "virtual",
+    "volatile",
+    "while",
 ];
 const C_TYPES: &[&str] = &[
     "bool", "char", "double", "float", "int", "int16_t", "int32_t", "int64_t", "int8_t", "long",
-    "short", "signed", "size_t", "uint16_t", "uint32_t", "uint64_t", "uint8_t", "unsigned",
-    "void",
+    "short", "signed", "size_t", "uint16_t", "uint32_t", "uint64_t", "uint8_t", "unsigned", "void",
 ];
 
 const SQL_KW: &[&str] = &[
-    "all", "alter", "and", "as", "asc", "begin", "between", "by", "case", "check", "commit",
-    "constraint", "create", "cross", "database", "default", "delete", "desc", "distinct", "drop",
-    "else", "end", "exists", "explain", "false", "foreign", "from", "full", "group", "having",
-    "ilike", "in", "index", "inner", "insert", "into", "is", "join", "key", "left", "like",
-    "limit", "not", "null", "offset", "on", "or", "order", "outer", "primary", "recursive",
-    "references", "returning", "right", "rollback", "select", "set", "table", "then", "true",
-    "union", "unique", "update", "values", "view", "when", "where", "with",
+    "all",
+    "alter",
+    "and",
+    "as",
+    "asc",
+    "begin",
+    "between",
+    "by",
+    "case",
+    "check",
+    "commit",
+    "constraint",
+    "create",
+    "cross",
+    "database",
+    "default",
+    "delete",
+    "desc",
+    "distinct",
+    "drop",
+    "else",
+    "end",
+    "exists",
+    "explain",
+    "false",
+    "foreign",
+    "from",
+    "full",
+    "group",
+    "having",
+    "ilike",
+    "in",
+    "index",
+    "inner",
+    "insert",
+    "into",
+    "is",
+    "join",
+    "key",
+    "left",
+    "like",
+    "limit",
+    "not",
+    "null",
+    "offset",
+    "on",
+    "or",
+    "order",
+    "outer",
+    "primary",
+    "recursive",
+    "references",
+    "returning",
+    "right",
+    "rollback",
+    "select",
+    "set",
+    "table",
+    "then",
+    "true",
+    "union",
+    "unique",
+    "update",
+    "values",
+    "view",
+    "when",
+    "where",
+    "with",
 ];
 const SQL_TYPES: &[&str] = &[
-    "bigint", "blob", "bool", "boolean", "char", "date", "decimal", "double", "float", "int",
-    "integer", "json", "jsonb", "numeric", "real", "smallint", "text", "time", "timestamp",
-    "uuid", "varchar",
+    "bigint",
+    "blob",
+    "bool",
+    "boolean",
+    "char",
+    "date",
+    "decimal",
+    "double",
+    "float",
+    "int",
+    "integer",
+    "json",
+    "jsonb",
+    "numeric",
+    "real",
+    "smallint",
+    "text",
+    "time",
+    "timestamp",
+    "uuid",
+    "varchar",
 ];
 
 fn imperative_spec(kind: LangKind) -> LangSpec {
@@ -714,8 +1002,20 @@ fn lex_imperative(code: &str, spec: LangSpec, out: &mut Vec<HighlightSpan>) {
         // Operators
         if matches!(
             b,
-            b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^'
-                | b'~' | b'?' | b':'
+            b'+' | b'-'
+                | b'*'
+                | b'/'
+                | b'%'
+                | b'='
+                | b'<'
+                | b'>'
+                | b'!'
+                | b'&'
+                | b'|'
+                | b'^'
+                | b'~'
+                | b'?'
+                | b':'
         ) {
             let mut j = i + 1;
             if j < len
@@ -830,7 +1130,11 @@ fn lex_json(code: &str, out: &mut Vec<HighlightSpan>) {
             while k < len && matches!(bytes[k], b' ' | b'\t' | b'\r' | b'\n') {
                 k += 1;
             }
-            let role = if k < len && bytes[k] == b':' { "attr" } else { "str" };
+            let role = if k < len && bytes[k] == b':' {
+                "attr"
+            } else {
+                "str"
+            };
             push_span(out, i, end, role);
             i = end;
             continue;
@@ -971,7 +1275,10 @@ fn lex_yaml_value(code: &str, start: usize, line_end: usize, out: &mut Vec<Highl
 }
 
 fn is_plain_number(s: &str) -> bool {
-    let body = s.strip_prefix('-').or_else(|| s.strip_prefix('+')).unwrap_or(s);
+    let body = s
+        .strip_prefix('-')
+        .or_else(|| s.strip_prefix('+'))
+        .unwrap_or(s);
     if body.is_empty() {
         return false;
     }
@@ -1138,7 +1445,11 @@ fn lex_css(code: &str, out: &mut Vec<HighlightSpan>) {
             i = end;
             continue;
         }
-        if (b == b'.' || b == b'#') && brace_depth == 0 && i + 1 < len && is_ident_start(bytes[i + 1]) {
+        if (b == b'.' || b == b'#')
+            && brace_depth == 0
+            && i + 1 < len
+            && is_ident_start(bytes[i + 1])
+        {
             let mut j = i + 2;
             while j < len && (is_ident_continue(bytes[j]) || bytes[j] == b'-') {
                 j += 1;
@@ -1174,8 +1485,8 @@ fn lex_css(code: &str, out: &mut Vec<HighlightSpan>) {
 
 const BASH_KW: &[&str] = &[
     "break", "case", "continue", "declare", "do", "done", "elif", "else", "esac", "eval", "exec",
-    "exit", "export", "fi", "for", "function", "if", "in", "local", "readonly", "return",
-    "select", "shift", "source", "then", "time", "trap", "typeset", "unset", "until", "while",
+    "exit", "export", "fi", "for", "function", "if", "in", "local", "readonly", "return", "select",
+    "shift", "source", "then", "time", "trap", "typeset", "unset", "until", "while",
 ];
 const BASH_BUILTINS: &[&str] = &[
     "awk", "cargo", "cat", "cd", "chmod", "chown", "cp", "curl", "docker", "echo", "find", "git",
@@ -1224,7 +1535,9 @@ fn lex_bash(code: &str, out: &mut Vec<HighlightSpan>) {
                 while j < len && is_ident_continue(bytes[j]) {
                     j += 1;
                 }
-            } else if bytes[j].is_ascii_digit() || matches!(bytes[j], b'@' | b'*' | b'?' | b'#' | b'$') {
+            } else if bytes[j].is_ascii_digit()
+                || matches!(bytes[j], b'@' | b'*' | b'?' | b'#' | b'$')
+            {
                 j += 1;
             }
             if j > i + 1 {
@@ -1277,9 +1590,7 @@ fn lex_markdown(code: &str, out: &mut Vec<HighlightSpan>) {
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             push_span(out, i, line_end, "attr");
         } else if trimmed.starts_with('#')
-            && trimmed
-                .trim_start_matches('#')
-                .starts_with([' ', '\t'])
+            && trimmed.trim_start_matches('#').starts_with([' ', '\t'])
         {
             push_span(out, i, line_end, "kw");
         } else if trimmed.starts_with('>') {
@@ -1361,7 +1672,12 @@ mod tests {
             BASH_BUILTINS,
         ] {
             for w in table.windows(2) {
-                assert!(w[0] < w[1], "unsorted table entry: {:?} >= {:?}", w[0], w[1]);
+                assert!(
+                    w[0] < w[1],
+                    "unsorted table entry: {:?} >= {:?}",
+                    w[0],
+                    w[1]
+                );
             }
         }
     }

@@ -33,6 +33,8 @@ internal fun buildReaderReady(
     sourceGeneration: Int = 0,
     existingBookFonts: Map<String, FontFamily>? = null,
     existingFontSignature: String? = null,
+    markdownNotePaths: List<String> = emptyList(),
+    chapterDecodedBytes: LongArray? = null,
 ): ReaderState {
     // A cover is chrome around the reading order, not a substitute for
     // one.  In particular an EPUB whose entire spine is linear="no" must
@@ -66,6 +68,11 @@ internal fun buildReaderReady(
     } else {
         val completeItems = ReaderChapterItems(content.chapters, coverItem, ::adjusted)
         completeItems.prepareAt(initialFlatIndex)
+        for (c in content.chapters.indices) {
+            if (content.chapters[c].publisherBoxes.any { it.floatSide != null } && c in completeItems.chapterStarts.indices) {
+                completeItems.prepareAt(completeItems.chapterStarts[c])
+            }
+        }
         items = completeItems
         chapterStarts = completeItems.chapterStarts
         windowRange = null
@@ -142,6 +149,35 @@ internal fun buildReaderReady(
     if (items.isEmpty()) {
         return ReaderState.Error
     } else {
+        val scrollItemWeights = if (index == null) {
+            computeFullBookScrollItemWeights(content.chapters, coverItem?.element, items.size)
+        } else {
+            null
+        }
+        val chapterScrollWeights = if (index != null) {
+            computeIndexedChapterScrollWeights(index, chapterDecodedBytes)
+        } else {
+            DoubleArray(chapterStarts.size) { chapterIndex ->
+                val start = chapterStarts[chapterIndex]
+                val end = chapterStarts.getOrNull(chapterIndex + 1) ?: items.size
+                var sum = 0.0
+                for (i in start until end) {
+                    sum += scrollItemWeights!![i].toDouble()
+                }
+                sum
+            }
+        }
+        val coverScrollWeight = when {
+            coverItem == null -> 0.0
+            index == null -> scrollItemWeights!![0].toDouble()
+            chapterDecodedBytes != null && chapterDecodedBytes.size == index.chapters.size -> INDEXED_COVER_SCROLL_WEIGHT
+            else -> 1.0
+        }
+        val markdownFoldSpans = if (index == null) {
+            extractScrollMarkdownFoldSpans(content.chapters, chapterStarts)
+        } else {
+            emptyList()
+        }
         return ReaderState.Ready(
             book = book,
             items = items,
@@ -189,6 +225,11 @@ internal fun buildReaderReady(
             epubOpening = epubOpening?.structure,
             epubDestination = epubOpening?.destination,
             sourceGeneration = sourceGeneration,
+            markdownNotePaths = markdownNotePaths,
+            scrollItemWeights = scrollItemWeights,
+            chapterScrollWeights = chapterScrollWeights,
+            coverScrollWeight = coverScrollWeight,
+            markdownFoldSpans = markdownFoldSpans,
         )
     }
 }

@@ -157,7 +157,10 @@ pub(crate) fn sanitize_html_fragment(raw: &str) -> String {
 
     while i < len {
         if bytes[i] != b'<' {
-            let next_lt = bytes[i..].iter().position(|&b| b == b'<').map_or(len, |p| i + p);
+            let next_lt = bytes[i..]
+                .iter()
+                .position(|&b| b == b'<')
+                .map_or(len, |p| i + p);
             out.push_str(&raw[i..next_lt]);
             i = next_lt;
             continue;
@@ -361,9 +364,7 @@ fn sanitize_attributes(input: &str, out: &mut String) {
 
         // Attribute name
         let name_start = i;
-        while i < len
-            && !bytes[i].is_ascii_whitespace()
-            && !matches!(bytes[i], b'=' | b'/' | b'>')
+        while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'/' | b'>')
         {
             i += 1;
         }
@@ -407,8 +408,10 @@ fn sanitize_attributes(input: &str, out: &mut String) {
             None
         };
 
-        // Drop all `on*` event handlers and `srcdoc`.
-        if lower_name.starts_with("on") || lower_name == "srcdoc" {
+        // Diagram rendering markers are generated only from fenced code.
+        if lower_name.starts_with("on")
+            || matches!(lower_name.as_str(), "srcdoc" | "data-frog-mermaid")
+        {
             continue;
         }
 
@@ -507,9 +510,7 @@ pub(crate) fn extract_html_attr(tag_html: &str, target_attr: &str) -> Option<Str
             break;
         }
         let name_start = i;
-        while i < len
-            && !bytes[i].is_ascii_whitespace()
-            && !matches!(bytes[i], b'=' | b'/' | b'>')
+        while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'/' | b'>')
         {
             i += 1;
         }

@@ -335,11 +335,14 @@ const val BOOKMARK_PREVIEW_CHARS = 90
  * The element's own text, cut to [BOOKMARK_PREVIEW_CHARS], or null for elements
  * that have none — an image or a divider is not somewhere you can be.
  */
-fun ContentElement.previewText(): String? = when (this) {
-    is ContentElement.Paragraph -> text.text.take(BOOKMARK_PREVIEW_CHARS)
-    is ContentElement.Heading -> text.take(BOOKMARK_PREVIEW_CHARS)
-    is ContentElement.Table -> flatText().take(BOOKMARK_PREVIEW_CHARS)
-    else -> null
+fun ContentElement.previewText(): String? = anchorText()?.take(BOOKMARK_PREVIEW_CHARS)
+
+/** The element's own characters, the ones saved places count, or null when it has none. */
+fun ContentElement.anchorText(): String? = when (this) {
+    is ContentElement.Paragraph -> text.text
+    is ContentElement.Heading -> text
+    is ContentElement.Table -> flatText()
+    is ContentElement.Image, is ContentElement.Spacer, ContentElement.Divider -> null
 }
 
 @Serializable

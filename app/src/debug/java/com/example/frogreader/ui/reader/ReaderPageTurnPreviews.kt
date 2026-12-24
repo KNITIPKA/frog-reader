@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.reader
 
+import com.example.frogreader.ui.theme.displayNameRes
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -55,11 +57,9 @@ private fun PageTurnsOverview() {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = when (theme) {
-                                AppTheme.WHITE -> "Light"
-                                AppTheme.SEPIA -> "Beige"
-                                AppTheme.OLED -> "Midnight"
-                            },
+                            text = androidx.compose.ui.res.stringResource(
+                                theme.displayNameRes,
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         var selected by remember { mutableStateOf(PageTurnAnimation.SLIDE) }

@@ -17,10 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.AppSettings
-import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.diagnostics.ReaderDiagnosticSnapshot
+import com.example.frogreader.ui.theme.isDark
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,7 +60,7 @@ internal fun CaptureReaderDiagnostics(
                 density = density.density, fontScale = density.fontScale,
                 baseFontSizePx = with(density) { rendered.fontSizeSp.sp.toPx() },
                 renderSettings = rendered, theme = appSettings.theme,
-                imagesInverted = appSettings.autoInvertImages && appSettings.theme == AppTheme.OLED,
+                imagesInverted = appSettings.autoInvertImages && appSettings.theme.isDark(),
                 flatItemIndex = viewModel.currentFlatIndex,
                 charOffset = viewModel.currentCharOffset.takeIf { settings.readingMode == ReadingMode.PAGES },
                 scrollOffsetPx = viewModel.currentScrollOffset,

@@ -15,6 +15,7 @@ import com.example.frogreader.data.translation.ExternalTextAction
 import com.example.frogreader.data.restoreBookFontSiblings
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookContent
+import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookIndex
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.ContentElement
@@ -137,9 +138,29 @@ sealed interface ReaderState {
         internal val epubOpening: EpubOpeningStructure? = null,
         internal val epubDestination: EpubSourceDestination? = null,
         internal val sourceGeneration: Int = 0,
+        internal val markdownNotePaths: List<String> = emptyList(),
+        internal val scrollItemWeights: FloatArray? = null,
+        internal val chapterScrollWeights: DoubleArray? = null,
+        internal val coverScrollWeight: Double = 0.0,
+        internal val markdownFoldSpans: List<ScrollMarkdownFoldSpan> = emptyList(),
     ) : ReaderState {
         fun chapterAt(flatIndex: Int): Int =
             ReaderNavigationPolicy.chapterIndexAt(chapterStarts, flatIndex)
+
+        internal fun bundleAnchorAt(flatIndex: Int): ReaderReturnLocation.BundleAnchor? {
+            val chapter = chapterAt(flatIndex)
+            val path = markdownNotePaths.getOrNull(chapter) ?: return null
+            return ReaderReturnLocation.BundleAnchor(path, flatIndex - chapterStarts[chapter])
+        }
+
+        internal fun resolveBundleAnchor(location: ReaderReturnLocation.Main): ReaderReturnLocation.Main {
+            val anchor = location.bundleAnchor ?: return location
+            val chapter = markdownNotePaths.indexOf(anchor.path)
+            val start = chapterStarts.getOrNull(chapter) ?: return location
+            val end = chapterStarts.getOrNull(chapter + 1) ?: items.size
+            if (end <= start) return location
+            return location.copy(flatItemIndex = start + anchor.elementIndex.coerceIn(0, end - start - 1))
+        }
     }
 }
 
@@ -149,6 +170,8 @@ class ReaderViewModel(
     private val statsRepository: com.example.frogreader.data.StatsRepository,
     private val bookId: String,
     private val paginationCacheDir: File,
+    private val initialNotePath: String? = null,
+    private val initialMarkdownFragment: String? = null,
 ) : ViewModel() {
 
     private val readerResources = repository.retainReaderResources(bookId)
@@ -634,10 +657,23 @@ class ReaderViewModel(
     private var expirePageReturns = AppSettings().autoHideReturnButton
     /** The next return destination, also used to label the return control. */
     val navigationReturnLocation = navigationSession.returnLocation
+    internal val navigationUsesSystemBack = navigationSession.usesSystemBack
+    private var markdownLinkedBookOrigin: ReaderReturnLocation? = null
 
-    fun rememberNavigationOrigin(location: ReaderReturnLocation, expires: Boolean = false) {
-        navigationSession.remember(location, expires)
+    fun rememberNavigationOrigin(
+        location: ReaderReturnLocation,
+        expires: Boolean = false,
+        systemBack: Boolean = false,
+    ) {
+        navigationSession.remember(location, expires, systemBack)
     }
+
+    internal fun retainMarkdownLinkedBookOrigin(location: ReaderReturnLocation) {
+        markdownLinkedBookOrigin = location
+    }
+
+    internal fun takeMarkdownLinkedBookOrigin(): ReaderReturnLocation? =
+        markdownLinkedBookOrigin.also { markdownLinkedBookOrigin = null }
 
     fun takeNavigationOrigin(): ReaderReturnLocation? = navigationSession.take()
 
@@ -928,6 +964,13 @@ class ReaderViewModel(
         return structure.fraction(destination, local.coerceIn(0f, 1f))
     }
 
+    internal fun epubOpeningFractionForLocal(localFraction: Float): Float? {
+        val ready = _state.value as? ReaderState.Ready ?: return null
+        val structure = ready.epubOpening ?: return null
+        val destination = ready.epubDestination ?: return null
+        return structure.fraction(destination, localFraction.coerceIn(0f, 1f))
+    }
+
     internal fun seekEpubOpening(fraction: Float) {
         if (!fraction.isFinite()) return
         val opening = epubOpening ?: return
@@ -964,7 +1007,7 @@ class ReaderViewModel(
                 if (request != epubOpeningSeekRequest || epubOpening !== opening) return@launch
                 val cover = destination.spineOrdinal == opening.structure.first.spineOrdinal
                 val hasCover = cover && repository.coverFileFor(book) != null
-                val element = localFraction?.let { (it * (document.content.totalElements - 1)).toInt() }
+                val element = localFraction?.let { weightedOpeningElementIndex(document.content.chapters, it) }
                     ?: document.firstElement
                 loadedContent = document.content
                 epubOpening = ReaderEpubOpening(opening.structure, document.destination, cover)
@@ -1015,6 +1058,7 @@ class ReaderViewModel(
                             book, exactContent, cover, hideFootnotes, sourceFlat + coverCount,
                             contentComplete = index == null, index = index, window = window,
                             auxiliaryContentReady = index == null, sourceGeneration = nextGeneration,
+                            chapterDecodedBytes = session?.chapterDecodedBytes,
                         )
                     } as? ReaderState.Ready ?: return@launch
                     if (seek !== epubOpeningSeek || _state.value !== ready) continue
@@ -1190,6 +1234,7 @@ class ReaderViewModel(
     private var loadedBook: Book? = null
     private var loadedContent: BookContent? = null
     private var loadedContentComplete = true
+    private var markdownNotePaths = emptyList<String>()
     private var readyBuildGeneration = 0L
     private val _offerReread = MutableStateFlow(false)
     val offerReread = _offerReread.asStateFlow()
@@ -1219,7 +1264,20 @@ class ReaderViewModel(
     private val _readingSaveError = MutableStateFlow(false)
     val readingSaveError = _readingSaveError.asStateFlow()
 
-    fun load() {
+    internal fun openAttachedMarkdownNote(
+        path: String,
+        sourcePath: String,
+        target: String,
+        origin: ReaderReturnLocation,
+    ) {
+        rememberNavigationOrigin(origin, systemBack = true)
+        load(path, sourcePath to target)
+    }
+
+    fun load() = load(initialNotePath, null)
+
+    private fun load(notePath: String?, attachedReference: Pair<String, String>?) {
+        val refreshingBundle = attachedReference != null
         loadJob?.cancel()
         searchJob?.cancel()
         paginationJob?.cancel()
@@ -1228,8 +1286,10 @@ class ReaderViewModel(
         presentedPagination.value = null
         _toggledCollapsibleIds.value = emptySet()
         closeIndexedSession()
+        if (refreshingBundle) sourceGeneration++
         loadedBook = null
         loadedContent = null
+        markdownNotePaths = emptyList()
         val trace = resetOpeningTrace()
         loadJob = viewModelScope.launch {
             _state.value = ReaderState.Loading
@@ -1239,6 +1299,13 @@ class ReaderViewModel(
                 return@launch
             }
             trace.setBookFormat(book.format.name)
+            val linkedFragment = initialMarkdownFragment.takeIf { book.format == BookFormat.MD && !book.isMarkdownBundle }
+            fun linkedDestination(links: Map<String, Pair<Int, Int>>): Pair<Int, Int>? {
+                val fragment = linkedFragment ?: return null
+                if (fragment.isEmpty()) return 0 to 0
+                val key = "#$fragment"
+                return links[key] ?: links.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value ?: (0 to 0)
+            }
             currentFlatIndex = book.progress.elementIndex
             val savedLocation = book.progress.documentLocation as? DocumentLocation.Reflowable
             val sourcePosition = savedEpubAnchor(book) != null
@@ -1250,7 +1317,7 @@ class ReaderViewModel(
             viewingPreviousReading = book.hasFinishedReading || book.status == ReadingStatus.ABANDONED
             _finishSaved.value = viewingPreviousReading
             _offerReread.value = viewingPreviousReading
-            clearNavigationHistory()
+            if (!refreshingBundle) clearNavigationHistory()
             var firstContent = true
             suspend fun acceptContent(content: BookContent, complete: Boolean) {
                 val first = firstContent
@@ -1280,7 +1347,7 @@ class ReaderViewModel(
                 var readyCount = 0
                 var readyDetail: String? = "canceled"
                 try {
-                    rebuildReady(resetNavigation = first, invalidateSearch = true)
+                    rebuildReady(resetNavigation = first && !refreshingBundle, invalidateSearch = true)
                     readyCount = content.totalElements
                     readyDetail = null
                 } finally {
@@ -1291,9 +1358,31 @@ class ReaderViewModel(
                 // rewrite — fsync, .bak copy, widget rebuild — onto the IO
                 // pool that the book itself was about to be read from, and
                 // the open simply queued behind it.
-                if (first) repository.noteOpened(bookId)
+                if (first) {
+                    if (notePath != null || linkedFragment != null) saveProgress(currentFlatIndex, 0)
+                    repository.noteOpened(bookId)
+                }
             }
             runCatching {
+                if (book.isMarkdownBundle) markdownNotePaths = repository.markdownBundleNotes(book)
+                val navigationKey = attachedReference?.let { (source, target) ->
+                    repository.markdownBundleNavigationKey(book, source, target)
+                }
+                fun locateBundleOpening(
+                    links: Map<String, Pair<Int, Int>>,
+                    chapterStart: (Int) -> Int?,
+                ): Int? {
+                    val (chapter, element) = navigationKey?.let(links::get)
+                        ?: linkedDestination(links)
+                        ?: (markdownNotePaths.indexOf(notePath) to 0)
+                    return chapterStart(chapter)?.plus(element)
+                }
+
+                fun useBundleOpening(index: Int) {
+                    currentFlatIndex = index
+                    currentScrollOffset = 0
+                    currentCharOffset = 0
+                }
                 val indexStarted = trace.beginStage("index_open", "Open FRB index")
                 var indexCount = 0
                 var indexDetail: String? = "canceled"
@@ -1326,7 +1415,9 @@ class ReaderViewModel(
                     val coverCount = withContext(Dispatchers.IO) {
                         if (repository.coverFileFor(book) == null) 0 else 1
                     }
-                    savedEpubAnchor(book)?.resolve(session.index)?.let { currentFlatIndex = it + coverCount }
+                    locateBundleOpening(session.index.linkTargets) { session.index.chapters.getOrNull(it)?.startElement }
+                        ?.let { useBundleOpening(it + coverCount) }
+                        ?: savedEpubAnchor(book)?.resolve(session.index)?.let { currentFlatIndex = it + coverCount }
                     val target = (currentFlatIndex - coverCount).coerceIn(0, session.index.totalElements - 1)
                     val windowStage = if (session.startedFromEpubSource) "epub_targeted_window" else "opening_window"
                     val windowStarted = trace.beginStage("opening_window", "Opening chapters")
@@ -1425,6 +1516,20 @@ class ReaderViewModel(
                 }
             }
                 .onSuccess { content ->
+                    val noteIndex = markdownNotePaths.indexOf(notePath)
+                    val noteKey = attachedReference?.let { (source, target) ->
+                        repository.markdownBundleNavigationKey(book, source, target)
+                    }
+                    val destination = noteKey?.let(content.linkTargets::get)
+                        ?: linkedDestination(content.linkTargets)
+                        ?: (noteIndex to 0)
+                    val (chapter, element) = destination
+                    if (chapter in content.chapters.indices) {
+                        currentFlatIndex = content.chapters.take(chapter).sumOf { it.elements.size } + element +
+                            if (repository.coverFileFor(book) == null) 0 else 1
+                        currentScrollOffset = 0
+                        currentCharOffset = 0
+                    }
                     savedEpubAnchor(book)?.resolve(content)?.let { item ->
                         currentFlatIndex = item + if (repository.coverFileFor(book) == null) 0 else 1
                     }
@@ -1457,6 +1562,7 @@ class ReaderViewModel(
         val coordinates = sourceGeneration
         val readerSettings = settings.value
         val initialFlatIndex = currentFlatIndex
+        val notePaths = markdownNotePaths
         val generation = ++readyBuildGeneration
         withContext(Dispatchers.Main.immediate) {
             // Item texts are about to change — cached match offsets go stale.
@@ -1484,6 +1590,8 @@ class ReaderViewModel(
                 sourceGeneration = coordinates,
                 existingBookFonts = previousReady?.bookFonts,
                 existingFontSignature = previousReady?.embeddedFontSignature,
+                markdownNotePaths = notePaths,
+                chapterDecodedBytes = indexedSession?.chapterDecodedBytes,
             )
         }
         withContext(Dispatchers.Main.immediate) {
@@ -1521,6 +1629,8 @@ class ReaderViewModel(
         charOffset: Int = 0,
         exactPages: PageCounterInfo? = null,
         sourceGeneration: Int? = null,
+        scrollFraction: Float? = null,
+        chapterPagesLeft: Int? = null,
     ) {
         // The old reader can still emit a frame while a new reading is being saved.
         // Do not let that frame overwrite the reset position or the undecided one.
@@ -1540,14 +1650,21 @@ class ReaderViewModel(
         }
         val fraction = if (!ready.globalCoordinatesReady) {
             this.book.value?.progress?.fraction ?: ready.book.progress.fraction
+        } else if (scrollFraction != null && scrollFraction.isFinite()) {
+            scrollFraction.coerceIn(0f, 1f)
         } else if (ready.items.size <= 1) {
             0f
         } else {
             (firstVisibleIndex.toFloat() / (ready.items.size - 1)).coerceIn(0f, 1f)
         }
         val chapter = ready.chapterAt(firstVisibleIndex)
+        val location = DocumentLocation.Reflowable(
+            chapter, firstVisibleIndex, charOffset, scrollOffset,
+            epubSource = exactEpubAnchor(ready, firstVisibleIndex, chapter),
+        )
         val pageCounts = exactPages?.let { it.pagesLeftInChapter to it.totalPages }
-            ?: pageCountsFor(ready, chapter, firstVisibleIndex)
+            ?: pageCountsFor(ready, chapter, firstVisibleIndex).takeIf { it.first >= 0 }
+            ?: knownPageCounts(this.book.value?.progress ?: ready.book.progress, location, chapterPagesLeft)
         val progress = ReadingProgress(
             chapterIndex = chapter,
             elementIndex = firstVisibleIndex,
@@ -1555,15 +1672,25 @@ class ReaderViewModel(
             fraction = fraction,
             pagesLeftInChapter = pageCounts.first,
             totalPages = pageCounts.second,
-            documentLocation = DocumentLocation.Reflowable(
-                chapter, firstVisibleIndex, charOffset, scrollOffset,
-                epubSource = exactEpubAnchor(ready, firstVisibleIndex, chapter),
-            ),
+            documentLocation = location,
         )
         writeReadingProgress(progress, serialize = ready.sourceGeneration != 0)
     }
 
+    /**
+     * A long book is read well before all of it is laid out. The chapter's end is usually near enough to count
+     * to it ([chapterPagesLeft]), and coming back to the same place does not make a count from last time unknown.
+     */
+    private fun knownPageCounts(previous: ReadingProgress, now: DocumentLocation.Reflowable, chapterPagesLeft: Int?): Pair<Int, Int> {
+        val before = previous.documentLocation as? DocumentLocation.Reflowable
+        val samePlace = before != null && before.elementIndex == now.elementIndex && before.charOffset == now.charOffset
+        // Only a finished layout says how long the book is; a total from other settings would be a guess.
+        val total = if (samePlace) previous.totalPages else 0
+        return (chapterPagesLeft ?: if (samePlace) previous.pagesLeftInChapter else -1) to total
+    }
+
     private fun writeReadingProgress(progress: ReadingProgress, serialize: Boolean) {
+        observedFraction = progress.fraction
         val readingId = currentReadingLogId
         if (readingId == null || serialize) {
             // A fresh book has no id until its queued first-open write finishes.
@@ -1659,6 +1786,8 @@ class ReaderViewModel(
                     }
                     clearNavigationHistory()
                     readingSession.reset()
+                    intervalStart = null
+                    observedFraction = null
                     finishRequested = false
                     _finishSaved.value = false
                     viewingPreviousReading = false
@@ -1698,12 +1827,16 @@ class ReaderViewModel(
         if (completion) markFinished()
     }
 
+    private var intervalStart: Float? = null
+    private var observedFraction: Float? = null
+
     fun setReadingActive(active: Boolean) {
+        if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
         readingSession.setRunning(active && !viewingPreviousReading && !_offerReread.value && !finishRequested)
         if (!active) flushReadingTime()
     }
 
-    private fun flushReadingTime() {
+    fun flushReadingTime() {
         val seconds = readingSession.drainSeconds()
         if (seconds > 0) addReadingTime(seconds)
     }
@@ -1790,6 +1923,7 @@ class ReaderViewModel(
     fun markFinished() {
         if (viewingPreviousReading || _offerReread.value || finishRequested) return
         finishRequested = true
+        observedFraction = 1f
         readingSession.setRunning(false)
         flushReadingTime()
         enqueueReadingWrite {
@@ -1815,10 +1949,16 @@ class ReaderViewModel(
         val date = java.time.LocalDate.now()
         // Capture the actual reading time before a delayed/retried disk write.
         val lastReadAt = System.currentTimeMillis().takeIf { readingSession.qualifiesAsReading }
+        val end = System.currentTimeMillis()
+        val token = java.util.UUID.randomUUID().toString()
+        val initial = intervalStart
+        val final = observedFraction ?: book.value?.progress?.fraction
+        intervalStart = final
         val readingId = currentReadingLogId
         enqueueReadingWrite {
             // A fresh reading obtains its id from the first-open write ahead of this one.
-            repository.recordReadingTimeForReading(bookId, seconds, readingId ?: currentReadingLogId, date, lastReadAt, statsRepository)
+            repository.recordReadingTimeForReading(bookId, seconds, readingId ?: currentReadingLogId, date, lastReadAt, statsRepository,
+                end, initial, final, token)
         }
     }
 
@@ -1933,7 +2073,7 @@ class ReaderViewModel(
     }
 
     companion object {
-        fun factory(bookId: String) = viewModelFactory {
+        fun factory(bookId: String, initialNotePath: String? = null, initialMarkdownFragment: String? = null) = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FrogReaderApp
                 ReaderViewModel(
@@ -1942,6 +2082,8 @@ class ReaderViewModel(
                     statsRepository = app.statsRepository,
                     bookId = bookId,
                     paginationCacheDir = app.bookRepository.paginationCacheDir,
+                    initialNotePath = initialNotePath,
+                    initialMarkdownFragment = initialMarkdownFragment,
                 )
             }
         }

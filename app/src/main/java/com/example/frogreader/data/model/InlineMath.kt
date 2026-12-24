@@ -17,6 +17,8 @@ data class InlineMath(
     val description: String = "",
     /** Exact original MathML spans; later reader/theme/font spans retain their precedence. */
     val wholeStyles: List<RubySpan> = emptyList(),
+    val display: Boolean = false,
+    val tag: String? = null,
 )
 
 /** A deliberately small presentation tree, independent of Android/native font objects. */
@@ -29,6 +31,8 @@ data class InlineMathNode(
     val leftSpaceEm: Float = 0f,
     val rightSpaceEm: Float = 0f,
     val stretchy: Boolean = false,
+    val align: String? = null,
+    val notation: String? = null,
 )
 
 @Serializable
@@ -46,7 +50,7 @@ data class InlineMathStyle(
 
 /** Metadata from books/cache files is bounded before decoding and again before layout. */
 internal object InlineMathCodec {
-    const val MAX_NODES = 256
+    const val MAX_NODES = 512
     const val MAX_DEPTH = 32
     const val MAX_TEXT = 4096
     const val MAX_PAYLOAD = 32768
@@ -70,19 +74,23 @@ internal object InlineMathCodec {
 
     private fun valid(value: InlineMath): Boolean {
         if (value.wholeStyles.size > MAX_NODES || value.fallback.isBlank() || value.fallback.length > MAX_TEXT ||
-            value.description.length > MAX_TEXT || '\n' in value.fallback) return false
+            value.description.length > MAX_TEXT || '\n' in value.fallback ||
+            value.tag?.let { it.isBlank() || it.length > MAX_TEXT || '\n' in it || '\r' in it } == true) return false
         var nodes = 0
         var text = 0
-        fun visit(node: InlineMathNode, depth: Int, parentScale: Float): Boolean {
+        fun visit(node: InlineMathNode, depth: Int, parentScale: Float, parentKind: String?): Boolean {
             if (++nodes > MAX_NODES || depth >= MAX_DEPTH) return false
             text += node.text.length
             if (text > MAX_TEXT) return false
             val count = node.children.size
             if (when (node.kind) {
                     "token" -> count != 0 || node.text.isEmpty()
-                    "row", "sqrt" -> count == 0
-                    "frac", "root", "sup", "sub" -> count != 2
-                    "subsup" -> count != 3
+                    "row", "sqrt", "enclose" -> count == 0
+                    "frac", "root", "sup", "sub", "under", "over" -> count != 2
+                    "subsup", "underover" -> count != 3
+                    "table" -> count == 0 || node.children.any { it.kind != "tr" }
+                    "tr" -> parentKind != "table" || count == 0 || node.children.any { it.kind != "td" }
+                    "td" -> parentKind != "tr"
                     else -> true
                 }) return false
             val style = node.style
@@ -94,10 +102,12 @@ internal object InlineMathCodec {
                 style.fontFeatures?.length?.let { it > 256 } == true ||
                 style.language?.length?.let { it > 128 } == true ||
                 !node.leftSpaceEm.isFinite() || node.leftSpaceEm !in 0f..2f ||
-                !node.rightSpaceEm.isFinite() || node.rightSpaceEm !in 0f..2f) return false
-            return node.children.all { visit(it, depth + 1, scale) }
+                !node.rightSpaceEm.isFinite() || node.rightSpaceEm !in 0f..2f ||
+                node.align?.let { node.kind !in setOf("table", "td") || it !in setOf("left", "center", "right") } == true ||
+                node.notation?.let { node.kind != "enclose" || it != "box" } == true) return false
+            return node.children.all { visit(it, depth + 1, scale, node.kind) }
         }
-        return visit(value.root, 0, 1f)
+        return visit(value.root, 0, 1f, null)
     }
 
     private fun boundedJsonDepth(payload: String): Boolean {

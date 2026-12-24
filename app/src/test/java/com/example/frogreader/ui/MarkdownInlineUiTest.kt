@@ -31,6 +31,7 @@ import com.example.frogreader.ui.reader.parseMarkdownTaskState
 import com.example.frogreader.ui.reader.planPublisherChapter
 import com.example.frogreader.ui.reader.readerAtomicRanges
 import com.example.frogreader.ui.reader.readerColors
+import com.example.frogreader.ui.reader.readableReaderForeground
 import com.example.frogreader.ui.reader.withFootnoteLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,8 +92,10 @@ class MarkdownInlineUiTest {
                 lightStyled.text.substring(it.start, it.end) == "fun"
         })
         assertTrue(lightStyled.spanStyles.any {
-            it.item.color == lightColors.tagPillText &&
+            it.item.color == readableReaderForeground(lightColors.accent, lightColors.background) &&
                 it.item.fontWeight == FontWeight.Medium &&
+                it.item.textDecoration == TextDecoration.Underline &&
+                it.item.background == Color.Unspecified &&
                 lightStyled.text.substring(it.start, it.end) == "#frog-parity"
         })
         assertTrue(lightStyled.spanStyles.any {
@@ -155,7 +158,7 @@ class MarkdownInlineUiTest {
     }
 
     @Test
-    fun `withFootnoteLinks routes tag pill, abbr, and unresolved link taps without breaking equality`() {
+    fun `withFootnoteLinks routes tag, abbr, and unresolved link taps without breaking equality`() {
         val source = AnnotatedString.Builder().apply {
             append("Read #qa/md OFM Companion")
             addStringAnnotation(MARKDOWN_TAG_PILL_TAG, "qa/md", 5, 11)
@@ -178,7 +181,9 @@ class MarkdownInlineUiTest {
         val second = source.withFootnoteLinks(Color.Blue, handler)
         assertEquals(first, second)
 
-        val links = first.getLinkAnnotations(0, first.length).map { it.item as LinkAnnotation.Clickable }
+        val styled = applyMarkdownInlineStyles(first, readerColors(AppTheme.WHITE))
+        assertEquals(source.text, styled.text)
+        val links = styled.getLinkAnnotations(0, styled.length).map { it.item as LinkAnnotation.Clickable }
         assertEquals(3, links.size)
         links.forEach { it.linkInteractionListener!!.onClick(it) }
 

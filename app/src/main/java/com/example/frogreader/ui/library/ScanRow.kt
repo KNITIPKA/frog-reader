@@ -20,6 +20,12 @@ enum class ScanRowState {
     FAILED,
 }
 
+enum class ScanRowKind {
+    BOOK,
+    MARKDOWN_ZIP,
+    OBSIDIAN_VAULT,
+}
+
 /**
  * One line of a folder scan.
  *
@@ -42,6 +48,18 @@ data class ScanRow(
     /** Set with [ScanRowState.IN_LIBRARY]: how sure we are it is the same book. */
     val match: DuplicateMatch? = null,
     val selected: Boolean = false,
+    val kind: ScanRowKind = if (name.endsWith(".mdzip", ignoreCase = true)) {
+        ScanRowKind.MARKDOWN_ZIP
+    } else {
+        ScanRowKind.BOOK
+    },
+    val relativePath: String = name,
+    val vaultDocumentId: String? = null,
+    val noteCount: Int = 0,
+    val attachmentCount: Int = 0,
+    val pdfCount: Int = 0,
+    val oversizedCount: Int = 0,
+    val existingBookId: String? = null,
 ) {
     /**
      * Whether ticking this row makes sense. A file that could not be read has

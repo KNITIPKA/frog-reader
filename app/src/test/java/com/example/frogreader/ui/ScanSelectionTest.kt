@@ -1,5 +1,6 @@
 package com.example.frogreader.ui
 
+import com.example.frogreader.testfixtures.testWorkspace
 import android.net.Uri
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.DuplicateMatch
@@ -41,9 +42,9 @@ class ScanSelectionTest {
     val temporary = TemporaryFolder()
 
     private fun state() = ScanFolderState(
-        repository = BookRepository(null),
+        repository = BookRepository(filesRootOverride = testWorkspace("test_files")),
         scope = CoroutineScope(Dispatchers.Unconfined),
-        cacheDir = File("build/tmp/scan_selection_test"),
+        cacheDir = testWorkspace("scan_selection_test"),
     )
 
     private var nextId = 0
@@ -160,7 +161,7 @@ class ScanSelectionTest {
             ),
         )
         val discarded = CompletableDeferred<Unit>()
-        val repository = object : BookRepository(null) {
+        val repository = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
             override suspend fun stageImport(uri: Uri) = staged
 
             override suspend fun discardImport(staged: StagedImport) {

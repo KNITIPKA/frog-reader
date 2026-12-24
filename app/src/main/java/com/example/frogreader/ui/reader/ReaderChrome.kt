@@ -60,8 +60,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -102,7 +104,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ReaderChromeStyle
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Fade the whole bar with room for its shadow, without changing its measured bounds. */
@@ -352,6 +355,7 @@ internal fun ReaderChapterFooter(
     approximateProgress: Boolean = false,
     seekPending: Boolean = false,
     externalSeekActive: Boolean = false,
+    userScrollActive: Boolean = false,
     floatingTrackWidthDifference: Dp = 0.dp,
     panelContent: @Composable () -> Unit = {},
 ) {
@@ -372,6 +376,7 @@ internal fun ReaderChapterFooter(
         approximateProgress = approximateProgress,
         seekPending = seekPending,
         externalSeekActive = externalSeekActive,
+        userScrollActive = userScrollActive,
         colors = colors,
         onSeek = onSeekBook,
         floatingProgress = chromeProgress,
@@ -518,9 +523,10 @@ internal fun readerProgressDraftAction(
     seekPending: Boolean,
     externalSeekActive: Boolean,
     seekReached: Boolean,
+    userScrollActive: Boolean = false,
 ): ReaderProgressDraftAction = when {
     adjusting || !hasDraft -> ReaderProgressDraftAction.HOLD
-    externalSeekActive -> ReaderProgressDraftAction.CLEAR_IMMEDIATELY
+    externalSeekActive || userScrollActive -> ReaderProgressDraftAction.CLEAR_IMMEDIATELY
     seekReached -> ReaderProgressDraftAction.CLEAR_IMMEDIATELY
     seekPending -> ReaderProgressDraftAction.HOLD
     else -> ReaderProgressDraftAction.CLEAR_AFTER_GRACE
@@ -547,6 +553,7 @@ private fun ReaderBookProgress(
     approximateProgress: Boolean = false,
     seekPending: Boolean = false,
     externalSeekActive: Boolean = false,
+    userScrollActive: Boolean = false,
     chapterHeader: @Composable (
         activeLabel: String,
         activeParents: List<String>,
@@ -580,23 +587,37 @@ private fun ReaderBookProgress(
         }
     }
     val shown = draft?.fraction ?: readerProgressVisualFraction(fraction)
-    // Hold a committed position while navigation catches up, without adding
-    // history for a cancelled gesture or a seek to the page already displayed.
-    LaunchedEffect(fraction, adjusting, draft, seekPending, externalSeekActive, pageCount, itemCount) {
-        val pending = draft
-        when (
-            readerProgressDraftAction(
-                adjusting = adjusting,
-                hasDraft = pending != null,
-                seekPending = seekPending,
-                externalSeekActive = externalSeekActive,
-                seekReached = pending != null && readerProgressSeekReached(fraction, pending.fraction, pageCount ?: itemCount),
-            )
-        ) {
-            ReaderProgressDraftAction.HOLD -> Unit
+    val seekPositionCount = if (paged) (pageCount ?: itemCount) else null
+    val latestFraction = rememberUpdatedState(fraction)
+    val latestSeekPositionCount = rememberUpdatedState(seekPositionCount)
+    // Hold a committed position while navigation catches up, without restarting a grace
+    // timer on every live scroll frame or letting a stale draft fight active user scrolling.
+    LaunchedEffect(adjusting, draft, seekPending, externalSeekActive, userScrollActive) {
+        val pending = draft ?: return@LaunchedEffect
+        val action = readerProgressDraftAction(
+            adjusting = adjusting,
+            hasDraft = true,
+            seekPending = seekPending,
+            externalSeekActive = externalSeekActive,
+            seekReached = readerProgressSeekReached(latestFraction.value, pending.fraction, latestSeekPositionCount.value),
+            userScrollActive = userScrollActive,
+        )
+        when (action) {
+            ReaderProgressDraftAction.HOLD -> {
+                if (!adjusting && seekPending) {
+                    snapshotFlow { latestFraction.value }.first { live ->
+                        readerProgressSeekReached(live, pending.fraction, latestSeekPositionCount.value)
+                    }
+                    draft = null
+                }
+            }
             ReaderProgressDraftAction.CLEAR_IMMEDIATELY -> draft = null
             ReaderProgressDraftAction.CLEAR_AFTER_GRACE -> {
-                delay(600)
+                withTimeoutOrNull(350L) {
+                    snapshotFlow { latestFraction.value }.first { live ->
+                        readerProgressSeekReached(live, pending.fraction, latestSeekPositionCount.value)
+                    }
+                }
                 draft = null
             }
         }
@@ -661,7 +682,7 @@ private fun ReaderBookProgress(
         ReaderSegmentedProgressSlider(
             fraction = shown,
             chapterStops = chapterStops,
-            positionCount = pageCount ?: itemCount,
+            positionCount = seekPositionCount,
             adjusting = adjusting,
             onValueChange = { newVal ->
                 if (!adjusting || draft?.fraction != newVal) {

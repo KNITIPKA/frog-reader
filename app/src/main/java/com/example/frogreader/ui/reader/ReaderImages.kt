@@ -100,8 +100,9 @@ internal fun buildReaderImageRequest(
     path: String,
     widthPx: Int,
     heightPx: Int,
+    maxDimensionPx: Int = MAX_READER_IMAGE_DECODE_PX,
 ): ImageRequest {
-    val (w, h) = readerImageDecodeSize(widthPx, heightPx)
+    val (w, h) = readerImageDecodeSize(widthPx, heightPx, maxDimensionPx)
     val modelData: Any = EpubArchiveImageRef.parse(path) ?: File(path)
     return ImageRequest.Builder(context)
         .data(modelData)
@@ -117,11 +118,12 @@ internal fun rememberReaderImageRequest(
     path: String,
     widthPx: Int,
     heightPx: Int,
+    maxDimensionPx: Int = MAX_READER_IMAGE_DECODE_PX,
 ): ImageRequest {
     val context = LocalContext.current
-    val (w, h) = readerImageDecodeSize(widthPx, heightPx)
-    return remember(context, path, w, h) {
-        buildReaderImageRequest(context, path, w, h)
+    val (w, h) = readerImageDecodeSize(widthPx, heightPx, maxDimensionPx)
+    return remember(context, path, w, h, maxDimensionPx) {
+        buildReaderImageRequest(context, path, w, h, maxDimensionPx)
     }
 }
 
@@ -159,12 +161,12 @@ internal fun readerItemImagePaths(item: ReaderItem): List<String> {
         }
     }
     when (val element = item.element) {
-        is ContentElement.Image -> if (element.path.isNotEmpty()) result += element.path
+        is ContentElement.Image -> if (element.mermaidSource == null && element.path.isNotEmpty()) result += element.path
         is ContentElement.Paragraph -> {
             element.block?.floatImage?.path?.takeIf { it.isNotEmpty() }?.let { result += it }
             item.publisherFloat?.contents?.forEach { content ->
                 val leaf = content.element
-                if (leaf is ContentElement.Image && leaf.path.isNotEmpty()) {
+                if (leaf is ContentElement.Image && leaf.mermaidSource == null && leaf.path.isNotEmpty()) {
                     result += leaf.path
                 } else if (leaf is ContentElement.Paragraph) {
                     collectInline(leaf.text)
@@ -362,6 +364,7 @@ private fun publisherFloatImageTargets(
     val result = ArrayList<ReaderImageTarget>(1)
     for (content in publisherFloat.contents) {
         val element = content.element as? ContentElement.Image ?: continue
+        if (element.mermaidSource != null) continue
         val geometry = publisherBoxGeometry(
             boxes = content.publisherBoxes,
             columnWidthPx = innerWidth,
@@ -467,6 +470,7 @@ internal fun bookPageImageTargets(
 
         when (val element = part.element) {
             is ContentElement.Image -> {
+                if (element.mermaidSource != null) continue
                 val publisherOwnsWidth = publisherBoxesOwnImageWidth(part.publisherBoxes, settings.bookStyles)
                 val w = imageWidthPx(
                     element = element,

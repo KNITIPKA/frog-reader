@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.luminance
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.theme.MarkdownCalloutColors
+import com.example.frogreader.ui.theme.MarkdownCanvasPalette
 import com.example.frogreader.ui.theme.MarkdownSyntaxColors
 import com.example.frogreader.ui.theme.canonicalMarkdownCalloutType
 import com.example.frogreader.ui.theme.colorSchemeFor
@@ -16,6 +17,7 @@ import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.markdownReaderPaletteFor
 import com.example.frogreader.ui.theme.readingPageBackground
+import com.example.frogreader.ui.theme.readingPageText
 import com.example.frogreader.ui.theme.quoteInk
 
 /** Colors of the reading surface and its controls. */
@@ -80,6 +82,8 @@ data class ReaderColors(
     /** Deferred embed fallback card styling. */
     val embedCardBackground: Color,
     val embedCardBorder: Color,
+    /** Semantic Obsidian JSON Canvas palette (board, cards, groups, edges, 6 color presets). */
+    val canvasPalette: MarkdownCanvasPalette,
 ) {
     /** Quiet, opaque ink for the counter printed on the reading page. */
     val pageCounterText: Color get() = lerp(secondaryText, background, 0.12f)
@@ -137,7 +141,7 @@ private fun readableHighlight(ink: Color, opacity: Float, background: Color, tex
  * good.
  *
  * Not a @Composable and not reading the ambient scheme on purpose: the reader's
- * settings sheet previews all three themes at once, so it must be able to ask
+ * settings sheet previews the theme choices, so it must be able to ask
  * for a palette that is not the active one.
  */
 fun readerColors(
@@ -145,6 +149,7 @@ fun readerColors(
     chromeScheme: ColorScheme = colorSchemeFor(theme),
 ): ReaderColors {
     val pageScheme = colorSchemeFor(theme)
+    val pageText = theme.readingPageText
     val beige = theme == AppTheme.SEPIA
     val control = if (beige) chromeScheme.surfaceContainerHigh
         else if (!theme.isDark()) chromeScheme.surfaceContainer
@@ -152,14 +157,14 @@ fun readerColors(
     val quoteInks = QuoteColor.entries.associateWith { chromeScheme.quoteInk(it) }
     val quoteHighlights = quoteInks.mapValues { (_, ink) ->
         readableHighlight(ink, if (theme.isDark()) 0.50f else 0.22f,
-            theme.readingPageBackground, pageScheme.onSurface)
+            theme.readingPageBackground, pageText)
     }
     val markdown = markdownReaderPaletteFor(theme, chromeScheme)
     return ReaderColors(
         // Paper remains independent of app surfaces and Material You.
         // Light is pure white so white-backed book illustrations blend in.
         background = theme.readingPageBackground,
-        text = pageScheme.onSurface,
+        text = pageText,
         secondaryText = pageScheme.onSurfaceVariant,
         // The page remains a stable reading surface, while its controls and
         // interactive colour can follow Material You like the rest of the app.
@@ -190,7 +195,7 @@ fun readerColors(
         // Paint one readable selection fill, even across several saved colors.
         // Stacking translucent fills would wash out text on the brighter dark quotes.
         selection = readableHighlight(chromeScheme.primary, if (theme.isDark()) 0.54f else 0.34f,
-            theme.readingPageBackground, pageScheme.onSurface).compositeOver(theme.readingPageBackground),
+            theme.readingPageBackground, pageText).compositeOver(theme.readingPageBackground),
         quoteInks = quoteInks,
         quoteHighlights = quoteHighlights,
         markdownHighlights = markdown.markdownHighlights,
@@ -212,5 +217,6 @@ fun readerColors(
         unresolvedLinkText = markdown.unresolvedLinkText,
         embedCardBackground = markdown.embedCardBackground,
         embedCardBorder = markdown.embedCardBorder,
+        canvasPalette = markdown.canvasPalette,
     )
 }

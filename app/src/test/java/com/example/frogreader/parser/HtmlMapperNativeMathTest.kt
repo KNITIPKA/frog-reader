@@ -8,9 +8,12 @@ import androidx.compose.ui.text.font.FontStyle
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.INLINE_MATH_TAG
 import com.example.frogreader.data.model.InlineMathCodec
+import com.example.frogreader.data.model.InlineMathNode
 import com.example.frogreader.data.model.completeMathInlineMarks
 import com.example.frogreader.data.model.mathInlineRanges
 import com.example.frogreader.data.parser.HtmlMapper
+import com.example.frogreader.data.parser.TextBookParser
+import com.example.frogreader.engine.RustBridge
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import org.junit.Assert.assertEquals
@@ -62,11 +65,39 @@ class HtmlMapperNativeMathTest {
         assertEquals(1, completeMathInlineMarks(text.subSequence(mark.start, mark.end)).size)
     }
 
-    @Test fun `unsupported color and layout retain rich readable fallback`() {
+    @Test fun `native color and table retain rich readable fallback`() {
         val text = paragraph("<math><mfrac><mi mathcolor='#f00'>x</mi><mn>2</mn></mfrac></math> <math><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>")
         assertEquals("x⁄2 [1]", text.text)
-        assertTrue(text.getStringAnnotations(INLINE_MATH_TAG, 0, text.length).isEmpty())
+        val formulas = completeMathInlineMarks(text)
+        assertEquals(listOf("x⁄2", "[1]"), formulas.map { it.math.fallback })
+        assertEquals(0xFFFF0000.toInt(), formulas[0].math.root.children.single().children.first().style.colorArgb)
+        assertEquals("table", formulas[1].math.root.children.single().kind)
         assertTrue(text.spanStyles.isNotEmpty())
+    }
+
+    @Test fun `Markdown markup fallback retains its native display math`() {
+        assertTrue(RustBridge.shared.isLibraryReady)
+        val source = checkNotNull(javaClass.getResourceAsStream("/markdown/Obsidian-Parity-Test.md"))
+            .bufferedReader().use { it.readText() }
+            .substringAfter("## 16 — MathJax / LaTeX [CORE]")
+            .substringBefore("## 17")
+        val book = TextBookParser.parseMarkdownMarkupFallback(source.encodeToByteArray())
+        val formulas = book.chapters.single().elements.filterIsInstance<ContentElement.Paragraph>()
+            .flatMap { completeMathInlineMarks(it.text).map { mark -> mark.math } }
+
+        fun InlineMathNode.walk(): Sequence<InlineMathNode> = sequence {
+            yield(this@walk)
+            for (child in children) yieldAll(child.walk())
+        }
+
+        assertEquals(12, formulas.size)
+        assertEquals(6, formulas.count { it.display })
+        assertEquals("1", formulas.last().tag)
+        val nodes = formulas.flatMap { it.root.walk().toList() }
+        assertTrue(nodes.any { it.kind == "table" })
+        assertTrue(nodes.any { it.kind == "underover" })
+        assertTrue(nodes.any { it.kind == "enclose" && it.notation == "box" })
+        assertTrue(nodes.any { it.style.colorArgb == 0xFF0000FF.toInt() })
     }
 
     @Test fun `deep or oversized metadata is rejected before native layout`() {

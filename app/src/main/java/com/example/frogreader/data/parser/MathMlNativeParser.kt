@@ -29,25 +29,28 @@ internal class MathMlNativeParser(
             val children = element.children().filterNot {
                 it.normalName().substringAfterLast(':') in setOf("annotation", "annotation-xml")
             }
-            val direct = element.childNodes().filterIsInstance<TextNode>().joinToString("") { it.wholeText }.trim()
+            val rawText = element.childNodes().filterIsInstance<TextNode>().joinToString("") { it.wholeText }
+            val direct = rawText.trim()
             val style = nativeStyle(element, if (depth > 0 || applyRootAuthorStyle) resolveAuthorStyle(element) else null)
                 ?: return null
-            // Per-token colors need the reader's background-aware correction.
-            // Keep the rich fallback until that mapping can be represented exactly.
-            if (style.colorArgb != null) return null
             if (name in setOf("mi", "mn", "mo", "mtext")) {
-                if (children.isNotEmpty() || direct.isEmpty() || '\n' in direct) return null
-                chars += direct.length
+                val text = if (name == "mtext") rawText.map {
+                    if (it == '\r' || it == '\n' || it == '\t') ' ' else it
+                }.joinToString("") else direct
+                if (children.isNotEmpty() || text.isEmpty() || '\n' in text) return null
+                chars += text.length
                 if (chars > InlineMathCodec.MAX_TEXT) return null
                 val styled = if (name == "mi" && direct.codePointCount(0, direct.length) == 1 &&
                     style.italic == null) style.copy(italic = true) else style
                 val fence = element.attr("fence") == "true" || direct in FENCES
                 val padded = name == "mo" && !fence && direct in OPERATORS
+                val stretchAttr = element.attr("stretchy")
                 return InlineMathNode(
-                    "token", direct, style = styled,
+                    "token", text, style = styled,
                     leftSpaceEm = if (padded) 0.18f else 0f,
                     rightSpaceEm = when { padded -> 0.18f; name == "mo" && direct in setOf(",", ";") -> 0.15f; else -> 0f },
-                    stretchy = name == "mo" && fence && !element.attr("stretchy").equals("false", true),
+                    stretchy = name == "mo" &&
+                        (stretchAttr.equals("true", true) || fence && !stretchAttr.equals("false", true)),
                 )
             }
             if (direct.isNotEmpty()) return null
@@ -60,18 +63,70 @@ internal class MathMlNativeParser(
                 "msup" -> "sup"
                 "msub" -> "sub"
                 "msubsup" -> "subsup"
+                "mtable" -> "table"
+                "mtr" -> "tr"
+                "mtd" -> {
+                    if (listOf("rowspan", "columnspan").any { element.hasAttr(it) && element.attr(it) != "1" }) {
+                        return null
+                    }
+                    "td"
+                }
+                "munder" -> "under"
+                "mover" -> "over"
+                "munderover" -> "underover"
+                "menclose" -> if (element.attr("notation") == "box") "enclose" else return null
+                "mspace" -> {
+                    if (children.isNotEmpty() || element.hasAttr("linebreak")) return null
+                    val width = nativeMathSpaceEm(element.attr("width")) ?: return null
+                    return InlineMathNode("token", "\u200B", rightSpaceEm = width)
+                }
                 else -> return null
             }
-            if (children.isEmpty() || kind in setOf("frac", "root", "sup", "sub") && children.size != 2 ||
-                kind == "subsup" && children.size != 3) return null
             if (name == "mfrac" && element.attr("bevelled").equals("true", true)) return null
             if (name == "mfrac" && element.hasAttr("linethickness") &&
                 element.attr("linethickness") !in setOf("medium", "1", "1px")) return null
             val parsed = ArrayList<InlineMathNode>(children.size)
-            for (child in children) parsed.add(visit(child, depth + 1) ?: return null)
-            return InlineMathNode(kind, children = parsed, style = style)
+            val table = element.parent().takeIf { kind == "tr" }
+            for ((column, child) in children.withIndex()) {
+                val cell = visit(child, depth + 1) ?: return null
+                parsed.add(if (table != null && cell.kind == "td" && cell.align == null) {
+                    cell.copy(align = columnAlignment(element, table, column))
+                } else cell)
+            }
+            return InlineMathNode(
+                kind = kind,
+                children = parsed,
+                style = style,
+                align = when (kind) {
+                    "td" -> alignValue(element.attr("columnalign"))
+                    "table" -> tableAlignment(element)
+                    else -> null
+                },
+                notation = "box".takeIf { kind == "enclose" },
+            )
         }
         return visit(math, 0)
+    }
+
+    private fun alignValue(value: String): String? = value.trim().takeIf { it in ALIGNMENTS }
+
+    private fun tableAlignment(table: Element): String? =
+        alignValue(table.attr("columnalign"))
+            ?: table.classNames().firstNotNullOfOrNull { className ->
+                when (className) {
+                    "menv-cells-left" -> "left"
+                    "menv-cells-right" -> "right"
+                    else -> null
+                }
+            }
+
+    private fun columnAlignment(row: Element, table: Element, column: Int): String? {
+        for (element in listOf(row, table)) {
+            val values = element.attr("columnalign").trim().split(ASCII_WHITESPACE)
+            alignValue(values.getOrNull(column) ?: values.last())?.let { return it }
+        }
+        if (!table.hasClass("menv-alignlike")) return null
+        return if (column % 2 == 0) "right" else "left"
     }
 
     private fun nativeStyle(element: Element, css: SpanStyle?): InlineMathStyle? {
@@ -128,25 +183,28 @@ internal class MathMlNativeParser(
     }
 
     private fun parseColor(raw: String): Int? {
-        val value = raw.trim().lowercase()
-        if (!value.startsWith('#')) return when (value) {
-            "black" -> 0xFF000000.toInt()
-            "white" -> 0xFFFFFFFF.toInt()
-            "red" -> 0xFFFF0000.toInt()
-            "blue" -> 0xFF0000FF.toInt()
-            else -> null
+        return when (raw.trim().lowercase()) {
+            "green" -> 0xFF00FF00.toInt()
+            "gray", "grey" -> 0xFF888888.toInt()
+            else -> CssColor.parse(raw)
         }
-        return runCatching {
-            when (value.length) {
-                4 -> value.drop(1).flatMap { listOf(it, it) }.joinToString("").toInt(16) or 0xFF000000.toInt()
-                7 -> value.drop(1).toLong(16).toInt() or 0xFF000000.toInt()
-                else -> null
-            }
-        }.getOrNull()
     }
 
     private companion object {
+        val ALIGNMENTS = setOf("left", "center", "right")
+        val ASCII_WHITESPACE = Regex("[\\t\\n\\u000B\\f\\r ]+")
         val FENCES = setOf("(", ")", "[", "]", "{", "}", "|", "‖")
-        val OPERATORS = setOf("=", "+", "−", "-", "×", "÷", "<", ">", "≤", "≥", "≠", "≈", "∝", "±")
+        val OPERATORS = setOf(
+            "=", "+", "−", "-", "×", "÷", "<", ">", "≤", "≥", "≠", "≈", "∝", "±",
+            "→", "←", "↔", "⇒", "⇐", "⇔",
+        )
     }
+}
+
+internal fun nativeMathSpaceEm(raw: String): Float? {
+    val value = raw.trim()
+    if (value.isEmpty() || value == "0") return 0f
+    if (!value.endsWith("em") && !value.endsWith("mu")) return null
+    // pulldown-latex already scales TeX mu to em in its MathML output.
+    return value.dropLast(2).toFloatOrNull()?.takeIf(Float::isFinite)?.coerceIn(0f, 2f)
 }

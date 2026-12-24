@@ -7,7 +7,11 @@ sealed interface ReaderReturnLocation {
         /** Stable source-text anchor, or null for a non-text item/fallback. */
         val charOffset: Int? = null,
         val scrollOffset: Int = 0,
+        /** Note-local location survives a change in the archive's chapter order. */
+        val bundleAnchor: BundleAnchor? = null,
     ) : ReaderReturnLocation
+
+    data class BundleAnchor(val path: String, val elementIndex: Int)
 
     data class Linked(
         val documentId: String,
@@ -37,6 +41,7 @@ internal class ReaderNavigationHistory(
     private data class Entry(
         val location: ReaderReturnLocation,
         val expires: Boolean,
+        val systemBack: Boolean,
         val createdAtMillis: Long,
     )
 
@@ -59,12 +64,19 @@ internal class ReaderNavigationHistory(
         return entries.lastOrNull()?.location
     }
 
-    fun push(location: ReaderReturnLocation, expires: Boolean = false) {
+    fun usesSystemBack(): Boolean {
+        removeExpired()
+        return entries.lastOrNull()?.systemBack == true
+    }
+
+    fun push(location: ReaderReturnLocation, expires: Boolean = false, systemBack: Boolean = false) {
         removeExpired()
         val previous = entries.lastOrNull()
-        if (previous?.location == location && previous.expires == expires) entries.removeLast()
+        if (previous?.location == location && previous.expires == expires && previous.systemBack == systemBack) {
+            entries.removeLast()
+        }
         if (entries.size == maxEntries) entries.removeFirst()
-        entries.addLast(Entry(location, expires, nowMillis()))
+        entries.addLast(Entry(location, expires, systemBack, nowMillis()))
     }
 
     fun pop(): ReaderReturnLocation? {

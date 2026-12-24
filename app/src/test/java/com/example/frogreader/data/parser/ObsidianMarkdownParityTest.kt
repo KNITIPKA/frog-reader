@@ -5,6 +5,9 @@ import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.FOOTNOTE_TAG
+import com.example.frogreader.data.model.INLINE_MATH_TAG
+import com.example.frogreader.data.model.InlineMathCodec
+import com.example.frogreader.data.model.InlineMathNode
 import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
 import com.example.frogreader.data.model.MARKDOWN_HIGHLIGHT_TAG
 import com.example.frogreader.data.model.MARKDOWN_KBD_TAG
@@ -23,7 +26,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.security.MessageDigest
 
 class ObsidianMarkdownParityTest {
     @get:Rule
@@ -86,6 +92,28 @@ class ObsidianMarkdownParityTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `Markdown cache entries from before math and diagram rendering are rebuilt`() {
+        val source = File(temp.root, "previously-opened.md").apply { writeText("# Cached Markdown\n\nThe body.") }
+        val cache = ChunkedContentCache(temp.newFolder("stale-markdown"))
+        val entry = cache.entryFile("old-book").apply { parentFile!!.mkdirs() }
+        val oldMetadata = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use {
+                it.writeInt(ChunkedContentCache.MODEL_VERSION)
+                it.writeByte(1) // Complete entry.
+                it.writeUTF(source.canonicalPath)
+                it.writeLong(source.length())
+                it.writeLong(source.lastModified())
+                it.write(MessageDigest.getInstance("SHA-256").digest(source.readBytes()))
+            }
+        }.toByteArray()
+
+        assertTrue(TextBookParser.writeMdFrb(source, entry, oldMetadata))
+        assertFalse(cache.hasValidCompleteEntry("old-book", source))
+        assertTrue(cache.saveMdDirectly("old-book", source))
+        assertTrue(cache.hasValidCompleteEntry("old-book", source))
     }
 
     @Test
@@ -290,6 +318,48 @@ class ObsidianMarkdownParityTest {
         assertTrue(
             "Expected at least one wide table with allowHorizontalScroll == true",
             tables.any { it.allowHorizontalScroll },
+        )
+
+        val math = collectAnnotations(content, INLINE_MATH_TAG).map { (payload, text) ->
+            requireNotNull(InlineMathCodec.decode(payload)) { "Invalid math payload for '$text'" }.also {
+                assertEquals(text, it.fallback)
+            }
+        }
+        val inlineMath = math.filterNot { it.display }
+        val displayMath = math.filter { it.display }
+        assertTrue("Expected the six inline formulas", inlineMath.size >= 6)
+        assertTrue("Expected the six display formulas", displayMath.size >= 6)
+        assertTrue(inlineMath.any { it.fallback.contains("frog") })
+        assertTrue(displayMath.any { it.tag == "1" })
+        fun InlineMathNode.descendants(): Sequence<InlineMathNode> = sequence {
+            yield(this@descendants)
+            for (child in children) yieldAll(child.descendants())
+        }
+        val mathNodes = displayMath.flatMap { it.root.descendants().toList() }
+        assertTrue("Expected matrix, aligned and cases tables", mathNodes.count { it.kind == "table" } >= 3)
+        assertTrue(mathNodes.any { it.kind == "under" })
+        assertTrue(mathNodes.any { it.kind == "enclose" && it.notation == "box" })
+        assertTrue(mathNodes.any { it.style.colorArgb == 0xFF0000FF.toInt() })
+        assertTrue(allText.contains("\$5.00 and \$10.00"))
+        assertTrue(allText.contains("\$x^2\$"))
+        assertFalse(math.any { it.fallback.contains("5.00") || it.fallback.contains("\$x^2\$") })
+
+        val diagrams = chapter.elements.filterIsInstance<ContentElement.Image>().filter { it.mermaidSource != null }
+        assertEquals(
+            listOf(
+                "flowchart", "graph", "sequenceDiagram", "classDiagram", "stateDiagram-v2", "erDiagram",
+                "gantt", "pie", "timeline", "gitGraph", "journey", "mindmap", "quadrantChart", "xychart-beta",
+                "sankey-beta", "requirementDiagram", "block-beta", "kanban", "architecture-beta",
+            ),
+            diagrams.map { it.mermaidSource!!.substringBefore('\n').substringBefore(' ') },
+        )
+        assertTrue(diagrams.all { it.path.matches(Regex("mermaid://[0-9a-f]{64}")) })
+        assertEquals(diagrams.size, diagrams.map { it.path }.distinct().size)
+        assertTrue(diagrams.first().mermaidSource!!.contains("B -->|Yes| C[Render]"))
+        assertTrue(diagrams[7].mermaidSource!!.contains("\"Markdown\" : 60"))
+        assertEquals(
+            diagrams,
+            parsed.chapters[0].elements.filterIsInstance<ContentElement.Image>().filter { it.mermaidSource != null },
         )
     }
 }

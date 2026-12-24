@@ -2,6 +2,7 @@ package com.example.frogreader.ui.library
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -9,10 +10,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.DuplicateMatch
+import com.example.frogreader.data.FolderScanEvent
 import com.example.frogreader.data.FolderScanner
 import com.example.frogreader.data.ImportMode
 import com.example.frogreader.data.ImportShelfDestination
+import com.example.frogreader.data.RootMarkdownFolderSummary
 import com.example.frogreader.data.StagedImport
+import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.MarkdownBundleOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,15 +25,26 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** How far a batch has got, for the bar above the button. */
-data class ScanImportProgress(val done: Int, val total: Int)
+data class ScanImportProgress(
+    val done: Int,
+    val total: Int,
+    val packingCollection: Boolean = false,
+)
+
+/** Whether the picked folder is imported as individual books/notes or packed as a Markdown collection. */
+enum class ScanImportMode {
+    SEPARATE_FILES,
+    COLLECTION,
+}
 
 /**
  * Everything the scan screen knows, and everything it does.
@@ -68,6 +84,27 @@ class ScanFolderState(
     var importing by mutableStateOf<ScanImportProgress?>(null)
         private set
 
+    var rootSummary by mutableStateOf<RootMarkdownFolderSummary?>(null)
+        private set
+
+    var rootIsObsidianVault by mutableStateOf(false)
+        private set
+
+    var importMode by mutableStateOf(ScanImportMode.SEPARATE_FILES)
+        private set
+
+    var collectionSelected by mutableStateOf(true)
+        private set
+
+    var includePdfsInCollection by mutableStateOf(true)
+        private set
+
+    var collectionExistingBookId by mutableStateOf<String?>(null)
+        private set
+
+    var collectionError by mutableStateOf<String?>(null)
+        private set
+
     internal var shelfDestination by mutableStateOf<ImportShelfDestination?>(null)
         private set
 
@@ -77,59 +114,215 @@ class ScanFolderState(
     /** Questions raised by the batch. Its own, so it cannot collide with the library's. */
     val conflicts = ConflictPrompt()
 
-    val visibleRows: List<ScanRow> get() = filterScanRows(rows, query)
+    val canOfferCollectionMode: Boolean
+        get() = rootIsObsidianVault ||
+            (rootSummary?.let { it.hasMarkdownNotes && it.nestedVaultCount == 0 } == true)
 
-    val selectedCount: Int get() = rows.count { it.selected }
+    val isCollectionModeActive: Boolean
+        get() = canOfferCollectionMode && importMode == ScanImportMode.COLLECTION
 
-    val alreadyInLibraryCount: Int get() = rows.count { it.state == ScanRowState.IN_LIBRARY }
+    val rootCollectionOrigin: MarkdownBundleOrigin
+        get() = if (rootIsObsidianVault) MarkdownBundleOrigin.VAULT else MarkdownBundleOrigin.BUNDLE
+
+    val collectionWillBeAdded: Boolean
+        get() = isCollectionModeActive && collectionSelected &&
+            (rootSummary?.hasMarkdownNotes == true)
+
+    val visibleRows: List<ScanRow>
+        get() {
+            val base = if (isCollectionModeActive) {
+                rows.filter(::isCompanionBookInCollectionMode)
+            } else {
+                rows
+            }
+            return filterScanRows(base, query)
+        }
+
+    val companionBookRowsCount: Int
+        get() = rows.count(::isCompanionBookInCollectionMode)
+
+    val selectedCount: Int
+        get() = if (isCollectionModeActive) {
+            rows.count { it.selected && isCompanionBookInCollectionMode(it) }
+        } else {
+            rows.count { it.selected }
+        }
+
+    val totalSelectedToImport: Int
+        get() = selectedCount + if (collectionWillBeAdded) 1 else 0
+
+    val alreadyInLibraryCount: Int
+        get() = rows.count { it.state == ScanRowState.IN_LIBRARY }
+
+    val hasAnyContent: Boolean
+        get() = rows.isNotEmpty() || rootIsObsidianVault || (rootSummary?.hasMarkdownNotes == true)
 
     private val coverDir = File(cacheDir, "scan-covers")
+    private val resolveSemaphore = Semaphore(RESOLVE_WORKERS)
+    private val queuedForResolve = HashSet<String>()
     private var started = false
+    private var userChoseMode = false
+    private var activeTreeUri: Uri? = null
 
     fun start(context: Context, treeUri: Uri) {
         if (started) return
         started = true
+        activeTreeUri = treeUri
         coverDir.deleteRecursively()
         coverDir.mkdirs()
 
-        // Phase B pulls from here as phase A fills it, so parsing starts on the
-        // first file rather than waiting for the walk to finish.
-        val work = Channel<String>(Channel.UNLIMITED)
-
-        repeat(RESOLVE_WORKERS) {
-            scope.launch {
-                for (id in work) resolve(id)
-            }
-        }
-
         scope.launch {
             try {
-                FolderScanner.enumerate(context, treeUri).collect { candidate ->
-                    val row = ScanRow(
-                        id = candidate.documentId,
-                        uri = candidate.uri,
-                        name = candidate.name,
-                        format = candidate.format,
-                        sizeBytes = candidate.sizeBytes,
-                        lastModifiedMillis = candidate.lastModifiedMillis,
-                        // Something readable in the row from the first frame.
-                        // The real title replaces it a moment later.
-                        title = candidate.name.substringBeforeLast('.'),
-                    )
-                    rows += row
-                    work.send(row.id)
+                FolderScanner.scanTree(context, treeUri).collect { event ->
+                    when (event) {
+                        is FolderScanEvent.RootVaultDetected -> {
+                            rootIsObsidianVault = true
+                            collectionExistingBookId = repository.findMarkdownBundleBySource(
+                                treeUri,
+                                event.rootDocumentId,
+                            )?.id
+                            if (!userChoseMode) {
+                                importMode = ScanImportMode.COLLECTION
+                                collectionSelected = true
+                            }
+                        }
+
+                        is FolderScanEvent.NestedVaultFound -> {
+                            val vault = event.vault
+                            val existing = repository.findMarkdownBundleBySource(treeUri, vault.documentId)
+                            rows += ScanRow(
+                                id = "vault:${vault.documentId}",
+                                uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, vault.documentId),
+                                name = vault.name,
+                                format = BookFormat.MD,
+                                sizeBytes = vault.totalBytes,
+                                lastModifiedMillis = 0L,
+                                title = vault.name,
+                                state = if (existing != null) ScanRowState.IN_LIBRARY else ScanRowState.READY,
+                                match = if (existing != null) DuplicateMatch.SAME_BOOK else null,
+                                kind = ScanRowKind.OBSIDIAN_VAULT,
+                                relativePath = vault.relativePath,
+                                vaultDocumentId = vault.documentId,
+                                noteCount = vault.noteCount,
+                                attachmentCount = vault.totalAttachmentCount,
+                                pdfCount = vault.pdfCount,
+                                oversizedCount = vault.oversizedCount,
+                                existingBookId = existing?.id,
+                            )
+                        }
+
+                        is FolderScanEvent.BookFound -> {
+                            val candidate = event.candidate
+                            val row = ScanRow(
+                                id = candidate.documentId,
+                                uri = candidate.uri,
+                                name = candidate.name,
+                                format = candidate.format,
+                                sizeBytes = candidate.sizeBytes,
+                                lastModifiedMillis = candidate.lastModifiedMillis,
+                                title = candidate.name.substringBeforeLast('.'),
+                                kind = if (candidate.isMarkdownZip) ScanRowKind.MARKDOWN_ZIP else ScanRowKind.BOOK,
+                                relativePath = candidate.relativePath,
+                            )
+                            rows += row
+                            if (!isCollectionModeActive || isCompanionBookInCollectionMode(row)) {
+                                scheduleResolve(row.id)
+                            }
+                        }
+
+                        is FolderScanEvent.RootSummary -> {
+                            rootSummary = event.summary
+                            if (collectionExistingBookId == null && event.summary.hasMarkdownNotes) {
+                                collectionExistingBookId = repository.findMarkdownBundleBySource(
+                                    treeUri,
+                                    event.summary.rootDocumentId,
+                                )?.id
+                            }
+                            if (!userChoseMode && !rootIsObsidianVault &&
+                                event.summary.hasMarkdownNotes && event.summary.nestedVaultCount == 0
+                            ) {
+                                val hasNonMarkdownBooks = rows.any {
+                                    it.kind == ScanRowKind.BOOK &&
+                                        it.format != BookFormat.MD &&
+                                        it.format != BookFormat.TXT &&
+                                        it.format != BookFormat.PDF
+                                }
+                                if (event.summary.noteCount >= 2 && !hasNonMarkdownBooks) {
+                                    importMode = ScanImportMode.COLLECTION
+                                    collectionSelected = true
+                                }
+                            }
+                            enqueueEligiblePendingRows()
+                        }
+                    }
                 }
-            } catch (e: SecurityException) {
+            } catch (_: SecurityException) {
                 accessLost = true
             } finally {
                 scanning = false
-                work.close()
+            }
+        }
+    }
+
+    fun chooseImportMode(mode: ScanImportMode) {
+        if (importing != null) return
+        userChoseMode = true
+        importMode = mode
+        collectionError = null
+        enqueueEligiblePendingRows()
+    }
+
+    fun toggleCollectionSelected() {
+        if (importing != null) return
+        collectionSelected = !collectionSelected
+        collectionError = null
+    }
+
+    fun chooseIncludePdfs(include: Boolean) {
+        if (importing != null) return
+        includePdfsInCollection = include
+        if (include) {
+            // Unselect any PDF rows that were ticked while PDFs were excluded.
+            val updates = rows.mapIndexedNotNull { index, row ->
+                if (row.format == BookFormat.PDF && row.selected) index to row.copy(selected = false) else null
+            }
+            updates.forEach { (index, row) -> rows[index] = row }
+        } else {
+            enqueueEligiblePendingRows()
+        }
+    }
+
+    private fun isCompanionBookInCollectionMode(row: ScanRow): Boolean = when (row.kind) {
+        ScanRowKind.OBSIDIAN_VAULT -> false
+        ScanRowKind.MARKDOWN_ZIP -> true
+        ScanRowKind.BOOK -> when (row.format) {
+            BookFormat.EPUB, BookFormat.FB2, BookFormat.MOBI -> true
+            BookFormat.PDF -> !includePdfsInCollection
+            BookFormat.MD, BookFormat.TXT -> false
+        }
+    }
+
+    private fun enqueueEligiblePendingRows() {
+        val eligible = if (isCollectionModeActive) {
+            rows.filter { it.state == ScanRowState.PENDING && isCompanionBookInCollectionMode(it) }
+        } else {
+            rows.filter { it.state == ScanRowState.PENDING }
+        }
+        eligible.forEach { scheduleResolve(it.id) }
+    }
+
+    private fun scheduleResolve(id: String) {
+        if (!queuedForResolve.add(id)) return
+        scope.launch {
+            resolveSemaphore.withPermit {
+                resolve(id)
             }
         }
     }
 
     private suspend fun resolve(id: String) {
         val row = rows.firstOrNull { it.id == id } ?: return
+        if (row.kind == ScanRowKind.OBSIDIAN_VAULT) return
         val inspected = withContext(Dispatchers.IO) {
             runCatching { repository.inspectFile(row.uri) }.getOrNull()
         }
@@ -141,33 +334,24 @@ class ScanFolderState(
         val cover = inspected.coverBytes?.let { bytes ->
             withContext(Dispatchers.IO) {
                 runCatching {
-                    // Named by content hash, NOT by document id. A SAF document
-                    // id looks like "primary:Download/book.epub" — colons and
-                    // slashes and all — so using it as a file name asked to
-                    // write into a directory that does not exist, the write
-                    // threw, runCatching swallowed it, and every cover on this
-                    // screen silently came out blank. The hash is hex.
                     File(coverDir, "${inspected.contentHash}.img").apply { writeBytes(bytes) }
                 }.getOrNull()
             }
         }
 
+        // A removed book is not in the library: its file can be picked like any other.
+        val known = inspected.duplicateOf?.takeUnless { it.book.archived }
         update(id) {
             it.copy(
                 title = inspected.title,
                 author = inspected.author,
                 cover = cover,
-                state = if (inspected.duplicateOf == null) {
+                state = if (known == null) {
                     ScanRowState.READY
                 } else {
                     ScanRowState.IN_LIBRARY
                 },
-                match = inspected.duplicateOf?.match,
-                // Whatever the user has already said about this row stands.
-                // Rows start unticked, so a book that turns out to be one they
-                // already own is still never ticked on its own — but a row
-                // ticked before it finished resolving was ticked by them, and
-                // unticking it behind their back is not ours to do.
+                match = known?.match,
                 selected = it.selected,
             )
         }
@@ -184,18 +368,9 @@ class ScanFolderState(
 
     /**
      * Ticks or unticks everything on screen — not what the search is hiding.
-     *
-     * Everything means everything. This used to skip books already in the
-     * library, which had two consequences: "select all" quietly did less than
-     * it said, and because the header checkbox could then never reach a fully
-     * ticked state it never flipped to checked — so it could not be used to
-     * untick either, and the control was stuck. Books already held are still
-     * never ticked ON THEIR OWN; being asked directly is a different matter.
      */
     fun setAllSelected(selected: Boolean) {
         val visible = visibleRows.mapTo(HashSet()) { it.id }
-        // Gathered first, applied after: writing into the list while iterating
-        // it is what SnapshotStateList's iterator refuses to allow.
         val updates = rows.mapIndexedNotNull { index, row ->
             if (row.id !in visible || !row.selectable) return@mapIndexedNotNull null
             if (row.selected == selected) null else index to row.copy(selected = selected)
@@ -205,7 +380,8 @@ class ScanFolderState(
 
     fun retry(id: String) {
         update(id) { it.copy(state = ScanRowState.PENDING) }
-        scope.launch { resolve(id) }
+        queuedForResolve.remove(id)
+        scheduleResolve(id)
     }
 
     fun answerConflict(choice: ConflictChoice, applyToRest: Boolean) {
@@ -217,25 +393,57 @@ class ScanFolderState(
     }
 
     /**
-     * Adds every ticked row, one at a time.
-     *
-     * Sequential on purpose: every commit serializes on the repository's index
-     * lock anyway, and a conflict can only be put to the user one at a time.
+     * Adds the selected collection (if in Collection mode) and every ticked row, one at a time.
      */
     fun addSelected(onFinished: (added: Int, failed: Int) -> Unit) {
-        if (importing != null || !shelfNameValid) return
-        val targets = rows.filter { it.selected }
-        if (targets.isEmpty()) return
+        if (importing != null) return
+        val addCollection = collectionWillBeAdded
+        val targets = if (isCollectionModeActive) {
+            rows.filter { it.selected && isCompanionBookInCollectionMode(it) }
+        } else {
+            rows.filter { it.selected }
+        }
+        if (!addCollection && targets.isEmpty()) return
+        if (targets.isNotEmpty() && !shelfNameValid) return
 
-        importing = ScanImportProgress(done = 0, total = targets.size)
+        val total = targets.size + if (addCollection) 1 else 0
+        importing = ScanImportProgress(done = 0, total = total, packingCollection = addCollection)
+        collectionError = null
         scope.launch {
             var added = 0
             var failed = 0
+            var done = 0
             try {
-                targets.forEachIndexed { index, row ->
-                    importing = ScanImportProgress(done = index, total = targets.size)
+                if (addCollection) {
                     try {
-                        if (addOne(row, remaining = targets.size - index - 1)) {
+                        if (addRootCollection(remaining = targets.size)) {
+                            added++
+                            collectionSelected = false
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        failed++
+                        collectionError = e.message ?: "Failed to pack folder."
+                    }
+                    done++
+                }
+
+                targets.forEachIndexed { index, row ->
+                    val isVaultRow = row.kind == ScanRowKind.OBSIDIAN_VAULT
+                    importing = ScanImportProgress(
+                        done = done + index,
+                        total = total,
+                        packingCollection = isVaultRow,
+                    )
+                    try {
+                        val remaining = targets.size - index - 1
+                        val ok = if (isVaultRow) {
+                            addNestedVault(row, remaining = remaining)
+                        } else {
+                            addOne(row, remaining = remaining)
+                        }
+                        if (ok) {
                             added++
                             update(row.id) {
                                 it.copy(
@@ -258,10 +466,86 @@ class ScanFolderState(
                 importing = null
                 conflicts.reset()
             }
-            // After the finally, not inside it: a batch cancelled by the screen
-            // closing should not try to report itself to a screen that is gone.
             currentCoroutineContext().ensureActive()
             onFinished(added, failed)
+        }
+    }
+
+    private suspend fun addRootCollection(remaining: Int): Boolean {
+        val treeUri = activeTreeUri ?: return false
+        val summary = rootSummary ?: return false
+        var stagedFile: StagedImport? = null
+        try {
+            val stagedFolder = repository.stageMarkdownFolder(
+                treeUri = treeUri,
+                folderDocId = summary.rootDocumentId,
+                folderName = summary.folderName,
+                origin = rootCollectionOrigin,
+                includePdfs = includePdfsInCollection,
+            )
+            val staged = stagedFolder.staged.also { stagedFile = it }
+            val duplicate = staged.duplicateOf
+            val mode = when {
+                duplicate == null -> ImportMode.New
+                collectionExistingBookId != null && duplicate.book.id == collectionExistingBookId ->
+                    ImportMode.Replace(duplicate.book.id)
+                else -> when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
+                    ConflictChoice.CANCEL -> null
+                    ConflictChoice.CLONE -> ImportMode.Clone
+                    ConflictChoice.REPLACE -> ImportMode.Replace(duplicate.book.id)
+                }
+            } ?: return false
+
+            val committed = repository.commitImport(staged, mode)
+            stagedFile = null
+            repository.rememberFolderGrantForBundle(treeUri)
+            collectionExistingBookId = committed.id
+            return true
+        } finally {
+            stagedFile?.let { withContext(NonCancellable) { repository.discardImport(it) } }
+        }
+    }
+
+    private suspend fun addNestedVault(row: ScanRow, remaining: Int): Boolean {
+        val treeUri = activeTreeUri ?: return false
+        val vaultDocId = row.vaultDocumentId ?: return false
+        var stagedFile: StagedImport? = null
+        try {
+            val stagedFolder = repository.stageMarkdownFolder(
+                treeUri = treeUri,
+                folderDocId = vaultDocId,
+                folderName = row.title,
+                origin = MarkdownBundleOrigin.VAULT,
+                includePdfs = true,
+            )
+            val staged = stagedFolder.staged.also { stagedFile = it }
+            val duplicate = staged.duplicateOf
+            val destination = shelfDestination
+            val mode = when {
+                duplicate == null -> ImportMode.New
+                row.existingBookId != null && duplicate.book.id == row.existingBookId ->
+                    ImportMode.Replace(duplicate.book.id)
+                else -> when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
+                    ConflictChoice.CANCEL -> null
+                    ConflictChoice.CLONE -> ImportMode.Clone
+                    ConflictChoice.REPLACE -> ImportMode.Replace(duplicate.book.id)
+                }
+            } ?: return false
+
+            val committed = if (destination == null) {
+                repository.commitImport(staged, mode)
+            } else {
+                shelfDestination = repository.commitImportToShelf(staged, mode, destination)
+                null
+            }
+            stagedFile = null
+            repository.rememberFolderGrantForBundle(treeUri)
+            if (committed != null) {
+                update(row.id) { it.copy(existingBookId = committed.id) }
+            }
+            return true
+        } finally {
+            stagedFile?.let { withContext(NonCancellable) { repository.discardImport(it) } }
         }
     }
 
@@ -274,16 +558,17 @@ class ScanFolderState(
             }
             val duplicate = staged.duplicateOf
             val destination = shelfDestination
-            if (destination != null && duplicate?.match == DuplicateMatch.SAME_FILE) {
+            val returns = duplicate?.book?.archived == true && duplicate.match == DuplicateMatch.SAME_FILE
+            if (destination != null && !returns && duplicate?.match == DuplicateMatch.SAME_FILE) {
                 repository.putIdenticalImportOnShelf(staged, destination)?.let {
                     shelfDestination = it
                     return true
                 }
             }
-            val mode = if (duplicate == null) {
-                ImportMode.New
-            } else {
-                when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
+            val mode = when {
+                duplicate == null -> ImportMode.New
+                returns -> ImportMode.Replace(duplicate.book.id)
+                else -> when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
                     ConflictChoice.CANCEL -> null
                     ConflictChoice.CLONE -> ImportMode.Clone
                     ConflictChoice.REPLACE -> ImportMode.Replace(duplicate.book.id)
@@ -295,10 +580,9 @@ class ScanFolderState(
             } else {
                 shelfDestination = repository.commitImportToShelf(staged, mode, destination)
             }
+            stagedFile = null
             return true
         } finally {
-            // Backing out of the screen mid-batch must not leave a book-sized
-            // file in staging for the sweep to find half an hour later.
             stagedFile?.let { withContext(NonCancellable) { repository.discardImport(it) } }
         }
     }
@@ -311,12 +595,6 @@ class ScanFolderState(
     }
 
     private companion object {
-        /**
-         * Parsing is CPU- and IO-bound in roughly equal measure, and each worker
-         * holds one book's cover in memory while it writes it out. Three keeps
-         * the list filling visibly faster than one without putting a phone's
-         * worth of cover art on the heap at once.
-         */
         const val RESOLVE_WORKERS = 3
     }
 }

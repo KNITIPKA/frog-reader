@@ -240,11 +240,14 @@ pub(crate) enum MarkdownParseOutcome {
     Err(String),
 }
 
-struct MarkdownCallbacks;
+struct MarkdownCallbacks {
+    bundle_note: bool,
+}
 
 impl crate::chapter_markup::mapper::ResourceCallbacks for MarkdownCallbacks {
-    fn resolve_image(&mut self, _src: &str) -> Option<String> {
-        None
+    fn resolve_image(&mut self, src: &str) -> Option<String> {
+        (self.bundle_note && src.starts_with(crate::markdown::BUNDLE_IMAGE_PREFIX))
+            .then(|| src.to_owned())
     }
 
     fn resolve_link(&mut self, href: &str) -> Option<String> {
@@ -334,13 +337,17 @@ fn is_java_uri_fragment_ascii(b: u8) -> bool {
 
 /// Decodes raw Markdown bytes, renders HTML, parses into `chapter_markup`, and
 /// maps directly into `FrbBookContent` via `html_mapper` without Jsoup.
-/// Returns `Fallback` when the document uses complex markup (e.g. GFM `<table>`).
+/// Returns `Fallback` when the native mapper cannot handle the rendered markup.
 pub(crate) fn parse_markdown_book_content(raw_bytes: &[u8]) -> MarkdownParseOutcome {
+    parse_markdown_book(raw_bytes, false)
+}
+
+fn parse_markdown_book(raw_bytes: &[u8], bundle_note: bool) -> MarkdownParseOutcome {
     let text = match decode_text(raw_bytes) {
         Ok(text) => text,
         Err(msg) => return MarkdownParseOutcome::Err(msg),
     };
-    let html = match render_markdown_html(&text) {
+    let html = match crate::markdown::render_markdown(&text, bundle_note) {
         Ok(html) => html,
         Err(msg) => return MarkdownParseOutcome::Err(msg),
     };
@@ -369,8 +376,12 @@ pub(crate) fn parse_markdown_book_content(raw_bytes: &[u8]) -> MarkdownParseOutc
         })
         .clone();
     let mut md_css = crate::css_engine::ChapterCss::standalone(compiled_css, &doc);
-    let mut callbacks = MarkdownCallbacks;
-    let options = crate::chapter_markup::mapper::MapOptions::default();
+    let mut callbacks = MarkdownCallbacks { bundle_note };
+    let options = crate::chapter_markup::mapper::MapOptions {
+        markdown_mermaid: true,
+        markdown_bundle_blocks: bundle_note,
+        ..Default::default()
+    };
     let mapped = match crate::chapter_markup::mapper::map_document(
         &doc,
         body_node,
@@ -421,6 +432,12 @@ pub(crate) fn parse_markdown_book_content(raw_bytes: &[u8]) -> MarkdownParseOutc
             }
         }
     }
+    // Bundle assembly consumes the exclusive ends before persisting its globals.
+    for (id, (start, end)) in mapped.markdown_block_ranges {
+        link_targets.insert(format!("#{id}"), (0, start));
+        link_targets.insert(format!("frog-bundle-block-end:{id}"), (0, end));
+        link_targets.insert(id, (0, start));
+    }
     for (index, element) in mapped.elements.iter().enumerate() {
         if let crate::frb_model::FrbContentElement::Heading { styled_text, .. } = element {
             let heading_name = styled_text.text.trim();
@@ -458,9 +475,17 @@ pub(crate) fn parse_markdown_book_content(raw_bytes: &[u8]) -> MarkdownParseOutc
 
 /// Parses Markdown directly into `FrbModelCodec`-encoded `BookContent` bytes
 /// wrapped in the `TXT1` wire envelope (`STATUS_OK`, `STATUS_ERR`, or
-/// `STATUS_FALLBACK` when GFM tables or complex markup require Kotlin fallback).
+/// `STATUS_FALLBACK` when complex markup requires Kotlin fallback).
 pub(crate) fn parse_markdown_content_wire(raw_bytes: &[u8]) -> Option<Vec<u8>> {
-    match parse_markdown_book_content(raw_bytes) {
+    encode_markdown_book_wire(parse_markdown_book_content(raw_bytes))
+}
+
+pub(crate) fn parse_markdown_bundle_note_wire(raw_bytes: &[u8]) -> Option<Vec<u8>> {
+    encode_markdown_book_wire(parse_markdown_book(raw_bytes, true))
+}
+
+fn encode_markdown_book_wire(outcome: MarkdownParseOutcome) -> Option<Vec<u8>> {
+    match outcome {
         MarkdownParseOutcome::Ok(content) => {
             let payload = crate::frb_model::encode_book_content(&content);
             encode_ok_bytes(&payload)
@@ -2197,6 +2222,172 @@ mod tests {
             decode_wire_result(&wire_deep),
             Err("Markdown nesting is too deep.")
         );
+    }
+
+    #[test]
+    fn markdown_bundle_note_preserves_destinations_and_local_targets() {
+        use crate::frb_model::{
+            FrbContentElement, FrbMarkdownBoxKind, FrbTextAnnotation, INLINE_IMAGE_TAG, LINK_TAG,
+            MARKDOWN_UNRESOLVED_LINK_TAG,
+        };
+
+        let md = concat!(
+            "---\ntitle: Bundle note\n---\n\n",
+            "# Local Heading\n\n",
+            "[MD](../Notes/Тест%2520%20Note.md#Some%20Heading) ",
+            "[[Notes/Тест%2520 Note#^id|Wiki]] ",
+            "[[ #Local Heading | anchor ]] [block](#^id) ",
+            "[remote](https://example.org/note.md) ",
+            "[reference][companion].\n\n",
+            "[companion]: Other%20Note.markdown\n\n",
+            "Local definition. ^id\n\n",
+            "![Cover](assets/Обкладинка%2520%20large.png)\n\n",
+            "![[assets/Обкладинка%2520 small.png|180x90]]\n\n",
+            "Inline ![Alt](assets/icon%2Epng) and ![[assets/raw%25.svg|SVG icon]].\n\n",
+            "![Remote image](https://example.org/photo.png)\n\n",
+            "![[Notes/Тест%2520 Note#Some Heading|Summary]]\n\n",
+            "![[#Local Heading]]\n\n",
+            "![[#^id]]\n\n",
+            "Text[^ref].\n\n[^ref]: Note definition.\n",
+        );
+        let MarkdownParseOutcome::Ok(book) = parse_markdown_book(md.as_bytes(), true) else {
+            panic!("expected a bundle note");
+        };
+        let chapter = &book.chapters[0];
+        assert_eq!(chapter.title.as_deref(), Some("Bundle note"));
+        assert!(book.notes.contains_key("#fn-ref"));
+        assert!(book.link_targets.contains_key("#local-heading"));
+        assert!(book.link_targets.contains_key("#^id"));
+
+        let mut annotations = Vec::new();
+        let mut images = Vec::new();
+        for element in &chapter.elements {
+            match element {
+                FrbContentElement::Paragraph { text, .. } => {
+                    for range in &text.ranges {
+                        if let FrbTextAnnotation::String(payload) = &range.annotation {
+                            annotations.push((range.tag.as_str(), payload.as_str()));
+                        }
+                    }
+                }
+                FrbContentElement::Image(image) => images.push(image.path.as_str()),
+                _ => {}
+            }
+        }
+        let unresolved: Vec<_> = annotations
+            .iter()
+            .filter_map(|(tag, key)| (*tag == MARKDOWN_UNRESOLVED_LINK_TAG).then_some(*key))
+            .collect();
+        assert_eq!(
+            unresolved,
+            [
+                "md:../Notes/Тест%2520%20Note.md#Some%20Heading",
+                "wiki:Notes/Тест%2520 Note#^id",
+                "md:Other%20Note.markdown",
+            ]
+        );
+        assert!(annotations.contains(&(LINK_TAG, "#local-heading")));
+        assert!(annotations.contains(&(LINK_TAG, "#^id")));
+        assert_eq!(
+            images,
+            [
+                "frog-bundle-image:md:assets/Обкладинка%2520%20large.png",
+                "frog-bundle-image:wiki:assets/Обкладинка%2520 small.png",
+            ]
+        );
+        for tag in [
+            INLINE_IMAGE_TAG,
+            "androidx.compose.foundation.text.inlineContent",
+        ] {
+            assert!(annotations.contains(&(tag, "frog-bundle-image:md:assets/icon%2Epng")));
+            assert!(annotations.contains(&(tag, "frog-bundle-image:wiki:assets/raw%25.svg")));
+        }
+
+        let mut embed_targets = Vec::new();
+        for span in &chapter.publisher_boxes {
+            let Some(meta) = &span.box_meta else {
+                continue;
+            };
+            if meta.kind == FrbMarkdownBoxKind::EmbedCard {
+                assert_eq!(meta.embed_kind.as_deref(), Some("bundle-embed"));
+                embed_targets.extend(meta.embed_target.as_deref());
+            }
+        }
+        assert_eq!(
+            embed_targets,
+            [
+                "wiki:Notes/Тест%2520 Note#Some Heading",
+                "wiki:#Local Heading"
+            ]
+        );
+        assert_eq!(
+            chapter
+                .elements
+                .iter()
+                .filter(|element| matches!(element, FrbContentElement::Paragraph { text, .. } if text.text == "Local definition."))
+                .count(),
+            2
+        );
+
+        let wire = parse_markdown_bundle_note_wire(md.as_bytes()).unwrap();
+        assert_eq!(wire[4], STATUS_OK);
+        let standalone = render_markdown_html(md).unwrap();
+        assert!(!standalone.contains("frog-bundle-image:"));
+        assert!(!standalone.contains("bundle-embed"));
+        assert!(!standalone.contains("data-frog-unresolved-link=\"md:"));
+    }
+
+    #[test]
+    fn markdown_bundle_note_records_full_rich_block_ranges() {
+        use crate::frb_model::FrbContentElement;
+
+        let md = concat!(
+            "# Ranges\n\n",
+            "> First quoted paragraph.\n>\n> **Second quoted paragraph.**\n\n",
+            "^quote-span\n\n",
+            "Text after the quote.\n\n",
+            "- First item ^item-span\n",
+            "  - Nested item\n",
+            "- Second item\n\n",
+            "^list-span\n",
+        );
+        let MarkdownParseOutcome::Ok(book) = parse_markdown_book(md.as_bytes(), true) else {
+            panic!("expected a bundle note");
+        };
+        let chapter = &book.chapters[0];
+        let content = |id: &str| -> Vec<&str> {
+            let start = book.link_targets[&format!("#{id}")].1 as usize;
+            let end = book.link_targets[&format!("frog-bundle-block-end:{id}")].1 as usize;
+            chapter.elements[start..end]
+                .iter()
+                .filter_map(|element| match element {
+                    FrbContentElement::Paragraph { text, .. } => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            content("^quote-span"),
+            ["First quoted paragraph.", "Second quoted paragraph."]
+        );
+        let list = content("^list-span");
+        assert_eq!(list.len(), 3);
+        assert!(list[0].contains("First item"));
+        assert!(list[1].contains("Nested item"));
+        assert!(list[2].contains("Second item"));
+        assert_eq!(content("^item-span"), &list[..2]);
+        assert_eq!(
+            book.link_targets["frog-bundle-block-end:^list-span"].1 as usize,
+            chapter.elements.len()
+        );
+
+        let MarkdownParseOutcome::Ok(standalone) = parse_markdown_book_content(md.as_bytes())
+        else {
+            panic!("expected standalone Markdown");
+        };
+        assert!(!standalone
+            .link_targets
+            .contains_key("frog-bundle-block-end:^list-span"));
     }
 
     #[test]

@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use comrak::nodes::{ListType, NodeCodeBlock, NodeValue, TableAlignment};
 use comrak::Node;
 
+use crate::latex_math::to_mathml;
 use crate::markdown::frontmatter::{parse_yaml_frontmatter, render_properties_html};
 use crate::markdown::sanitize::{
     escape_html_attr, escape_html_text, extract_html_attr, sanitize_html_fragment, sanitize_url,
@@ -19,6 +20,7 @@ use crate::markdown::sanitize::{
 use crate::text_book::{heading_slug, heading_slugs, MAX_MARKDOWN_DEPTH};
 
 const MAX_TRANSCLUSION_DEPTH: usize = 4;
+const MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES: usize = 1024 * 1024;
 
 /// Verifies that the parsed `comrak` AST does not exceed `MAX_MARKDOWN_DEPTH`.
 pub(crate) fn check_ast_depth<'a>(root: Node<'a>) -> Result<(), String> {
@@ -120,15 +122,18 @@ fn normalize_html_whitespace(raw: &str) -> String {
 }
 
 /// Renders a parsed `comrak` AST to sanitized, semantic FrogReader HTML.
-pub(crate) fn render_document<'a>(root: Node<'a>) -> Result<String, String> {
+pub(crate) fn render_document<'a>(root: Node<'a>, bundle_note: bool) -> Result<String, String> {
     check_ast_depth(root)?;
     let index = DocumentIndex::build(root);
     let mut renderer = OfmRenderer {
         index,
+        bundle_note,
         out: String::with_capacity(4096),
         heading_cursor: 0,
         active_transclusions: HashSet::new(),
         transclude_depth: 0,
+        bundle_transclusion_start: 0,
+        bundle_transclusion_remaining: MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES,
         last_inline_char: None,
     };
     renderer.render_root(root);
@@ -250,9 +255,13 @@ fn index_block_ids<'a>(
                     block_ids.entry(key).or_insert_with(|| id.clone());
                     targets.entry(id.clone()).or_insert(child);
                     if let Some(parent) = child.parent() {
-                        if matches!(parent.data().value, NodeValue::Item(_) | NodeValue::TaskItem(_))
-                        {
-                            block_ids.entry(node_key(parent)).or_insert_with(|| id.clone());
+                        if matches!(
+                            parent.data().value,
+                            NodeValue::Item(_) | NodeValue::TaskItem(_)
+                        ) {
+                            block_ids
+                                .entry(node_key(parent))
+                                .or_insert_with(|| id.clone());
                             targets.insert(id, parent);
                         }
                     }
@@ -260,7 +269,9 @@ fn index_block_ids<'a>(
             }
             NodeValue::Heading(_) => {
                 if let Some(id) = trailing_block_id_of_block(child) {
-                    block_ids.entry(node_key(child)).or_insert_with(|| id.clone());
+                    block_ids
+                        .entry(node_key(child))
+                        .or_insert_with(|| id.clone());
                     targets.entry(id).or_insert(child);
                 }
             }
@@ -334,10 +345,13 @@ fn extract_trailing_caret_id(text: &str) -> Option<(&str, &str)> {
 
 struct OfmRenderer<'a> {
     index: DocumentIndex<'a>,
+    bundle_note: bool,
     out: String,
     heading_cursor: usize,
     active_transclusions: HashSet<String>,
     transclude_depth: usize,
+    bundle_transclusion_start: usize,
+    bundle_transclusion_remaining: usize,
     last_inline_char: Option<char>,
 }
 
@@ -497,14 +511,6 @@ impl<'a> OfmRenderer<'a> {
                 self.out.push_str(">\n");
             }
             NodeValue::Paragraph => {
-                // If this paragraph contains ONLY a single block-level embed/transclusion
-                // (e.g., `![[#^local-block]]`, `![[Companion Note]]`, `![[assets/sample.pdf]]`,
-                // `![](https://www.youtube.com/...)`), emit it cleanly at block level without `<p>`.
-                if leading_task_symbol.is_none() && self.try_render_standalone_embed_paragraph(node)
-                {
-                    return;
-                }
-
                 // Avoid duplicating id on inner <p> when parent <li> already emitted it.
                 let para_bid = if emit_ids {
                     let parent_has_same = node.parent().is_some_and(|p| {
@@ -519,6 +525,13 @@ impl<'a> OfmRenderer<'a> {
                 } else {
                     None
                 };
+
+                // A paragraph containing a single embed can emit a block directly.
+                if leading_task_symbol.is_none()
+                    && self.try_render_standalone_embed_paragraph(node, para_bid)
+                {
+                    return;
+                }
 
                 if !tight {
                     self.push_newline_if_needed();
@@ -587,7 +600,11 @@ impl<'a> OfmRenderer<'a> {
         let mut remaining_task = task_sym;
         let mut first_child = true;
         for child in item.children() {
-            if self.index.consumed_block_id_paras.contains(&node_key(child)) {
+            if self
+                .index
+                .consumed_block_id_paras
+                .contains(&node_key(child))
+            {
                 continue;
             }
             let is_para = matches!(child.data().value, NodeValue::Paragraph);
@@ -684,7 +701,7 @@ impl<'a> OfmRenderer<'a> {
             });
 
         // If title-only and the first paragraph carried a trailing ^block-id, attach it to the callout.
-        let container_bid = block_id.or_else(|| {
+        let container_bid = block_id.or({
             if body_nodes.is_empty() {
                 first_para_bid.as_deref()
             } else {
@@ -744,12 +761,7 @@ impl<'a> OfmRenderer<'a> {
                 self.write_block_id_attr(first_para_bid.as_deref());
                 self.out.push('>');
                 self.last_inline_char = None;
-                self.render_inline_slice(
-                    &body_nodes,
-                    false,
-                    false,
-                    first_para_bid.is_some(),
-                );
+                self.render_inline_slice(&body_nodes, false, false, first_para_bid.is_some());
                 self.out.push_str("</p>\n");
             }
         }
@@ -793,10 +805,17 @@ impl<'a> OfmRenderer<'a> {
         }
     }
 
-    /// Stage 4 hook for Mermaid code fences.
-    /// In Stage 1 returns `false` so Mermaid fences degrade cleanly to standard `<pre><code class="language-mermaid">`.
-    fn try_render_mermaid_fence(&mut self, _literal: &str) -> bool {
-        false
+    fn try_render_mermaid_fence(&mut self, literal: &str, block_id: Option<&str>) -> bool {
+        if literal.len() > super::MAX_MERMAID_SOURCE_BYTES || literal.trim().is_empty() {
+            return false;
+        }
+        self.push_newline_if_needed();
+        self.out.push_str("<div data-frog-mermaid=\"");
+        escape_html_attr(&mut self.out, literal);
+        self.out.push('"');
+        self.write_block_id_attr(block_id);
+        self.out.push_str("></div>\n");
+        true
     }
 
     /// Stage 2 hook for syntax highlighting inside `<pre><code>`.
@@ -805,24 +824,34 @@ impl<'a> OfmRenderer<'a> {
         escape_html_text(&mut self.out, literal);
     }
 
-    /// Stage 3 hook for inline LaTeX math (`$...$` / `$$...$$`).
+    /// Convert inline LaTeX, preserving the original source when it is invalid.
     fn render_inline_math(&mut self, literal: &str, display: bool) {
-        self.out.push_str("<span data-math-style=\"");
-        self.out.push_str(if display { "display" } else { "inline" });
-        self.out.push_str("\">");
-        escape_html_text(&mut self.out, literal);
-        self.out.push_str("</span>");
+        if let Some(mathml) = to_mathml(literal, display, None) {
+            self.out.push_str(&mathml);
+        } else {
+            self.out.push_str("<span data-math-style=\"");
+            self.out
+                .push_str(if display { "display" } else { "inline" });
+            self.out.push_str("\">");
+            escape_html_text(&mut self.out, literal);
+            self.out.push_str("</span>");
+        }
         self.last_inline_char = Some('$');
     }
 
-    /// Stage 3 hook for block LaTeX math (`$$\n...\n$$`).
+    /// Convert display LaTeX with the block ID on the resulting MathML element.
     fn render_block_math(&mut self, literal: &str, block_id: Option<&str>) {
         self.push_newline_if_needed();
-        self.out.push_str("<div data-math-style=\"display\"");
-        self.write_block_id_attr(block_id);
-        self.out.push('>');
-        escape_html_text(&mut self.out, literal);
-        self.out.push_str("</div>\n");
+        if let Some(mathml) = to_mathml(literal, true, block_id) {
+            self.out.push_str(&mathml);
+            self.out.push('\n');
+        } else {
+            self.out.push_str("<div data-math-style=\"display\"");
+            self.write_block_id_attr(block_id);
+            self.out.push('>');
+            escape_html_text(&mut self.out, literal);
+            self.out.push_str("</div>\n");
+        }
     }
 
     fn render_code_block(&mut self, ncb: &NodeCodeBlock, block_id: Option<&str>) {
@@ -838,10 +867,11 @@ impl<'a> OfmRenderer<'a> {
             self.write_embed_card("base", &summary, &format!("Base: {summary}"));
             return;
         }
-        if ncb.fenced && lang.eq_ignore_ascii_case("mermaid") {
-            if self.try_render_mermaid_fence(&ncb.literal) {
-                return;
-            }
+        if ncb.fenced
+            && lang.eq_ignore_ascii_case("mermaid")
+            && self.try_render_mermaid_fence(&ncb.literal, block_id)
+        {
+            return;
         }
 
         self.push_newline_if_needed();
@@ -943,17 +973,43 @@ impl<'a> OfmRenderer<'a> {
         }
     }
 
-    fn try_render_standalone_embed_paragraph(&mut self, para: Node<'a>) -> bool {
+    fn try_render_standalone_embed_paragraph(
+        &mut self,
+        para: Node<'a>,
+        block_id: Option<&str>,
+    ) -> bool {
         let Some(first) = para.first_child() else {
             return false;
         };
         if first.next_sibling().is_some() {
             return false;
         }
-        match &first.data().value {
+        let first_data = first.data();
+        let bundle_image = self.bundle_note
+            && match &first_data.value {
+                NodeValue::WikiLink(wl) => {
+                    wl.embed
+                        && is_image_path(&wl.url, self.bundle_note)
+                        && is_relative_bundle_target(&wl.url)
+                }
+                NodeValue::Image(link) => is_relative_bundle_target(&link.url),
+                _ => false,
+            };
+        if bundle_image {
+            // The mapper emits an image directly when it is outside a paragraph.
+            self.push_newline_if_needed();
+            self.out.push_str("<div");
+            self.write_block_id_attr(block_id);
+            self.out.push('>');
+            self.render_inline(first, false, false);
+            self.out.push_str("</div>\n");
+            return true;
+        }
+
+        match &first_data.value {
             NodeValue::WikiLink(wl) if wl.embed => {
-                let url = wl.url.trim_end_matches('\\');
-                if !is_image_path(url) {
+                let url = self.wikilink_url(&wl.url);
+                if !is_image_path(url, self.bundle_note) {
                     self.render_wikilink_embed(first, url);
                     return true;
                 }
@@ -1076,9 +1132,14 @@ impl<'a> OfmRenderer<'a> {
                 self.render_highlight(node, in_heading, in_link);
             }
             NodeValue::Link(link) => {
-                let safe = sanitize_url(&link.url);
-                self.out.push_str("<a rel=\"nofollow\" href=\"");
-                escape_html_attr(&mut self.out, &safe);
+                if self.bundle_note && is_relative_bundle_target(&link.url) {
+                    self.out.push_str("<a data-frog-unresolved-link=\"md:");
+                    escape_html_attr(&mut self.out, &link.url);
+                } else {
+                    let safe = sanitize_url(&link.url);
+                    self.out.push_str("<a rel=\"nofollow\" href=\"");
+                    escape_html_attr(&mut self.out, &safe);
+                }
                 self.out.push('"');
                 if !link.title.is_empty() {
                     self.out.push_str(" title=\"");
@@ -1093,7 +1154,7 @@ impl<'a> OfmRenderer<'a> {
                 self.render_markdown_image(node, &link.url, &link.title);
             }
             NodeValue::WikiLink(wl) => {
-                let url = wl.url.trim_end_matches('\\');
+                let url = self.wikilink_url(&wl.url);
                 if wl.embed {
                     self.render_wikilink_embed(node, url);
                 } else {
@@ -1214,7 +1275,7 @@ impl<'a> OfmRenderer<'a> {
 
         let raw_alt = extract_plain_text(node, false);
         let (clean_alt, width, height) = parse_obsidian_alt_dimensions(&raw_alt);
-        let safe_src = normalize_image_src(raw_url);
+        let safe_src = self.image_src(raw_url, "md:");
 
         self.write_img_tag(&safe_src, &clean_alt, width, height, title);
     }
@@ -1245,6 +1306,9 @@ impl<'a> OfmRenderer<'a> {
         } else {
             // Cross-file wikilink: non-destructive unresolved link marker in single-file mode.
             self.out.push_str("<a data-frog-unresolved-link=\"");
+            if self.bundle_note && is_relative_bundle_target(url) {
+                self.out.push_str("wiki:");
+            }
             escape_html_attr(&mut self.out, url);
             self.out.push_str("\">");
             escape_html_text(&mut self.out, &display);
@@ -1259,50 +1323,113 @@ impl<'a> OfmRenderer<'a> {
 
         // 1. Local block transclusion `![[#^local-block]]`.
         if let Some(block_id) = url.strip_prefix("#^").map(str::trim) {
-            if let Some(&target_node) = self.index.block_id_targets.get(block_id) {
-                if self.transclude_depth < MAX_TRANSCLUSION_DEPTH
-                    && !self.active_transclusions.contains(block_id)
-                {
-                    self.active_transclusions.insert(block_id.to_owned());
-                    self.transclude_depth += 1;
-                    self.push_newline_if_needed();
-                    self.out.push_str("<blockquote data-frog-transclusion=\"1\">\n");
-                    self.render_block(target_node, false, None, false);
-                    self.out.push_str("</blockquote>\n");
-                    self.transclude_depth -= 1;
-                    self.active_transclusions.remove(block_id);
-                    self.last_inline_char = Some('\n');
-                    return;
-                }
+            if !self.try_render_local_transclusion(block_id) {
+                self.write_embed_card("note", url, url);
             }
-            self.write_embed_card("note", url, url);
             return;
         }
 
         // 2. Local heading embed `![[#Heading]]`.
         if let Some(heading) = url.strip_prefix('#') {
             let summary = explicit_alias.unwrap_or_else(|| heading.to_owned());
-            self.write_embed_card("note", url, &summary);
+            self.write_note_embed(url, &summary);
             return;
         }
 
         // 3. Image embed `![[path.png|120]]` / `![[path.png|180x90]]`.
-        if is_image_path(url) {
+        if is_image_path(url, self.bundle_note) {
             let (alt_opt, width, height) = match explicit_alias.as_deref() {
                 Some(suffix) => parse_wikilink_image_suffix(suffix),
                 None => (None, None, None),
             };
-            let decoded_src = normalize_image_src(url);
-            let alt = alt_opt.unwrap_or_else(|| filename_stem(&decoded_src));
-            self.write_img_tag(&decoded_src, &alt, width, height, "");
+            let src = self.image_src(url, "wiki:");
+            let alt = alt_opt.unwrap_or_else(|| filename_stem(&normalize_image_src(url)));
+            self.write_img_tag(&src, &alt, width, height, "");
             return;
         }
 
         // 4. Cross-file note or attachment embed (`pdf`, `audio`, `video`, `canvas`, `base`, `note`).
         let kind = classify_embed_kind(url);
         let summary = explicit_alias.unwrap_or_else(|| default_embed_summary(kind, url));
-        self.write_embed_card(kind, url, &summary);
+        if kind == "note" {
+            self.write_note_embed(url, &summary);
+        } else {
+            self.write_embed_card(kind, url, &summary);
+        }
         self.last_inline_char = Some('\n');
+    }
+
+    fn try_render_local_transclusion(&mut self, block_id: &str) -> bool {
+        let Some(&target_node) = self.index.block_id_targets.get(block_id) else {
+            return false;
+        };
+        if self.transclude_depth >= MAX_TRANSCLUSION_DEPTH
+            || self.active_transclusions.contains(block_id)
+        {
+            return false;
+        }
+
+        let start = self.out.len();
+        if self.bundle_note {
+            if self.transclude_depth == 0 {
+                self.bundle_transclusion_start = start;
+            }
+            if start - self.bundle_transclusion_start >= self.bundle_transclusion_remaining {
+                return false;
+            }
+        }
+
+        let last_inline_char = self.last_inline_char;
+        self.active_transclusions.insert(block_id.to_owned());
+        self.transclude_depth += 1;
+        self.push_newline_if_needed();
+        self.out
+            .push_str("<blockquote data-frog-transclusion=\"1\">\n");
+        self.render_block(target_node, false, None, false);
+        self.out.push_str("</blockquote>\n");
+        self.transclude_depth -= 1;
+        self.active_transclusions.remove(block_id);
+
+        if self.bundle_note {
+            // The outer expansion includes its nested output and charges it once.
+            let written = self.out.len() - self.bundle_transclusion_start;
+            if written > self.bundle_transclusion_remaining {
+                self.bundle_transclusion_remaining = 0;
+                self.out.truncate(start);
+                self.last_inline_char = last_inline_char;
+                return false;
+            }
+            if self.transclude_depth == 0 {
+                self.bundle_transclusion_remaining -= written;
+            }
+        }
+        self.last_inline_char = Some('\n');
+        true
+    }
+
+    fn wikilink_url<'b>(&self, url: &'b str) -> &'b str {
+        if self.bundle_note {
+            url
+        } else {
+            url.trim_end_matches('\\')
+        }
+    }
+
+    fn write_note_embed(&mut self, url: &str, summary: &str) {
+        if self.bundle_note && (url.starts_with('#') || is_relative_bundle_target(url)) {
+            self.write_embed_card("bundle-embed", &format!("wiki:{url}"), summary);
+        } else {
+            self.write_embed_card("note", url, summary);
+        }
+    }
+
+    fn image_src(&self, url: &str, syntax: &str) -> String {
+        if self.bundle_note && is_relative_bundle_target(url) {
+            // Archive lookup owns percent decoding and path normalization.
+            format!("{}{syntax}{url}", super::BUNDLE_IMAGE_PREFIX)
+        } else {
+            normalize_image_src(url)
+        }
     }
 
     fn write_img_tag(
@@ -1360,8 +1487,18 @@ impl<'a> OfmRenderer<'a> {
                         c.is_whitespace()
                             || matches!(
                                 c,
-                                '(' | '[' | '{' | ',' | ';' | ':' | '"' | '\'' | '«' | '—' | '–'
-                                    | '·' | '>'
+                                '(' | '['
+                                    | '{'
+                                    | ','
+                                    | ';'
+                                    | ':'
+                                    | '"'
+                                    | '\''
+                                    | '«'
+                                    | '—'
+                                    | '–'
+                                    | '·'
+                                    | '>'
                             )
                     }
                 };
@@ -1500,14 +1637,14 @@ fn parse_wikilink_image_suffix(suffix: &str) -> (Option<String>, Option<u32>, Op
     if let Some((left, right)) = trimmed.rsplit_once('|') {
         if let Some((w, h)) = parse_dimension_spec(right.trim()) {
             let alt = left.trim();
-            return (
-                (!alt.is_empty()).then(|| alt.to_owned()),
-                Some(w),
-                h,
-            );
+            return ((!alt.is_empty()).then(|| alt.to_owned()), Some(w), h);
         }
     }
-    ((!trimmed.is_empty()).then(|| trimmed.to_owned()), None, None)
+    (
+        (!trimmed.is_empty()).then(|| trimmed.to_owned()),
+        None,
+        None,
+    )
 }
 
 fn parse_dimension_spec(spec: &str) -> Option<(u32, Option<u32>)> {
@@ -1534,13 +1671,20 @@ fn normalize_image_src(raw_url: &str) -> String {
     // Keep remote URLs (http/https/data) as-is; percent-decode local relative paths
     // so Unicode filenames like `assets/Тест%20image.png` resolve cleanly.
     let lower = safe.to_ascii_lowercase();
-    if lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("data:")
-    {
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("data:") {
         return safe;
     }
     percent_decode_utf8(&safe)
+}
+
+fn is_relative_bundle_target(url: &str) -> bool {
+    !url.is_empty()
+        && !url.starts_with(['/', '\\', '#', '?'])
+        && !url.chars().any(char::is_control)
+        && !url
+            .split(['/', '#', '?'])
+            .next()
+            .is_some_and(|part| part.contains(':'))
 }
 
 pub(crate) fn percent_decode_utf8(input: &str) -> String {
@@ -1592,11 +1736,12 @@ fn path_extension_lower(url: &str) -> Option<String> {
     Some(ext.to_ascii_lowercase())
 }
 
-fn is_image_path(url: &str) -> bool {
-    matches!(
-        path_extension_lower(url).as_deref(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico")
-    )
+fn is_image_path(url: &str, bundle_note: bool) -> bool {
+    match path_extension_lower(url).as_deref() {
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico") => true,
+        Some("jpe" | "heic" | "heif") => bundle_note,
+        _ => false,
+    }
 }
 
 fn classify_embed_kind(url: &str) -> &'static str {
@@ -1666,7 +1811,9 @@ fn default_embed_summary(kind: &str, url: &str) -> String {
 fn filename_stem(path: &str) -> String {
     let base = path.split(['#', '?']).next().unwrap_or(path);
     let file = base.rsplit('/').next().unwrap_or(base);
-    file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned()
+    file.rsplit_once('.')
+        .map_or(file, |(stem, _)| stem)
+        .to_owned()
 }
 
 fn first_non_empty_line(s: &str) -> Option<&str> {
@@ -1690,30 +1837,129 @@ fn extract_base_summary(literal: &str) -> String {
         .to_owned()
 }
 
-/// Maps all 13 canonical Obsidian callout types + 14 aliases (case-insensitive)
-/// to their canonical type string matching `Theme.kt::canonicalMarkdownCalloutType`.
+/// Maps all 13 canonical Obsidian callout types + aliases across major world languages
+/// (case-insensitive) to their canonical type string matching
+/// `Theme.kt::canonicalMarkdownCalloutType`.
 pub(crate) fn canonical_callout_type(raw: &str) -> &'static str {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "abstract" | "summary" | "tldr" => "abstract",
-        "info" => "info",
-        "todo" => "todo",
-        "tip" | "hint" | "important" => "tip",
-        "success" | "check" | "done" => "success",
-        "question" | "help" | "faq" => "question",
-        "warning" | "caution" | "attention" => "warning",
-        "failure" | "fail" | "missing" => "failure",
-        "danger" | "error" => "danger",
-        "bug" => "bug",
-        "example" => "example",
-        "quote" | "cite" => "quote",
+    match raw.trim().to_lowercase().as_str() {
+        "abstract" | "summary" | "tldr" | "резюме" | "підсумок" | "итог" | "podsumowanie"
+        | "zusammenfassung" | "résumé" | "resumen" | "resumo" | "riassunto" | "özet" | "摘要"
+        | "总结" | "總結" | "要約" | "まとめ" | "요약" | "ملخص" => "abstract",
+
+        "info"
+        | "інфо"
+        | "інформація"
+        | "инфо"
+        | "информация"
+        | "informacja"
+        | "information"
+        | "información"
+        | "informação"
+        | "informazione"
+        | "bilgi"
+        | "信息"
+        | "資訊"
+        | "情報"
+        | "정보"
+        | "معلومات" => "info",
+
+        "todo" | "завдання" | "задача" | "zadanie" | "aufgabe" | "tâche" | "tarea" | "tarefa"
+        | "待办" | "待辦" | "할일" => "todo",
+
+        "tip" | "hint" | "important" | "порада" | "совет" | "важливо" | "важно" | "wskazówka"
+        | "porada" | "ważne" | "tipp" | "wichtig" | "astuce" | "conseil" | "consejo"
+        | "importante" | "dica" | "consiglio" | "suggerimento" | "ipucu" | "önemli" | "提示"
+        | "技巧" | "重要" | "ヒント" | "팁" | "중요" | "نصيحة" | "مهم" => "tip",
+
+        "success" | "check" | "done" | "успіх" | "успех" | "готово" | "sukces" | "gotowe"
+        | "erfolg" | "erledigt" | "succès" | "terminé" | "éxito" | "hecho" | "sucesso"
+        | "concluído" | "successo" | "fatto" | "başarı" | "成功" | "完成" | "完了" | "성공"
+        | "완료" | "نجاح" => "success",
+
+        "question" | "help" | "faq" | "питання" | "вопрос" | "допомога" | "помощь" | "pytanie"
+        | "pomoc" | "frage" | "hilfe" | "aide" | "pregunta" | "ayuda" | "pergunta" | "ajuda"
+        | "domanda" | "aiuto" | "soru" | "yardım" | "问题" | "問題" | "帮助" | "幫助" | "質問"
+        | "ヘルプ" | "질문" | "도움말" | "سؤال" | "مساعدة" => "question",
+
+        "warning"
+        | "caution"
+        | "attention"
+        | "увага"
+        | "попередження"
+        | "внимание"
+        | "предупреждение"
+        | "uwaga"
+        | "ostrzeżenie"
+        | "achtung"
+        | "warnung"
+        | "vorsicht"
+        | "avertissement"
+        | "atención"
+        | "advertencia"
+        | "aviso"
+        | "atenção"
+        | "attenzione"
+        | "avvertenza"
+        | "dikkat"
+        | "uyarı"
+        | "注意"
+        | "警告"
+        | "주의"
+        | "경고"
+        | "تحذير"
+        | "تنبيه" => "warning",
+
+        "failure" | "fail" | "missing" | "помилка" | "неудача" | "échec" | "fallo" | "falha"
+        | "失败" | "失敗" | "실패" | "فشل" => "failure",
+
+        "danger"
+        | "error"
+        | "небезпека"
+        | "небезпечно"
+        | "опасность"
+        | "опасно"
+        | "ошибка"
+        | "błąd"
+        | "niebezpieczeństwo"
+        | "fehler"
+        | "gefahr"
+        | "erreur"
+        | "peligro"
+        | "erro"
+        | "perigo"
+        | "errore"
+        | "pericolo"
+        | "hata"
+        | "tehlike"
+        | "错误"
+        | "錯誤"
+        | "危险"
+        | "危險"
+        | "エラー"
+        | "危険"
+        | "오류"
+        | "위험"
+        | "خطأ"
+        | "خطر" => "danger",
+
+        "bug" | "баг" => "bug",
+
+        "example" | "приклад" | "пример" | "przykład" | "beispiel" | "exemple" | "ejemplo"
+        | "exemplo" | "esempio" | "örnek" | "示例" | "例子" | "例" | "예시" | "예제" | "مثال" => {
+            "example"
+        }
+
+        "quote" | "cite" | "цитата" | "cytat" | "zitat" | "citation" | "cita" | "citação"
+        | "citazione" | "alıntı" | "引用" | "인용" | "اقتباس" => "quote",
+
         _ => "note",
     }
 }
 
 /// Formats the default title for a callout whose explicit title was omitted
-/// (e.g., `"note"` -> `"Note"`, `"TIP"` -> `"Tip"`, `"frog-unknown"` -> `"Frog-unknown"`).
+/// (e.g., `"note"` -> `"Note"`, `"TIP"` -> `"Tip"`, `"примітка"` -> `"Примітка"`).
 fn default_callout_title(raw_type: &str) -> String {
-    let lower = raw_type.trim().to_ascii_lowercase();
+    let lower = raw_type.trim().to_lowercase();
     let mut chars = lower.chars();
     match chars.next() {
         Some(first) => {
@@ -1738,9 +1984,27 @@ fn parse_callout_marker<'a>(
     let close_pos = after_open.find(']')?;
     let raw_type = &after_open[..close_pos];
     if raw_type.is_empty()
-        || !raw_type
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || !raw_type.chars().any(char::is_alphanumeric)
+        || !raw_type.chars().all(|c| {
+            !c.is_whitespace()
+                && !c.is_control()
+                && !matches!(
+                    c,
+                    '[' | ']'
+                        | '('
+                        | ')'
+                        | '{'
+                        | '}'
+                        | '<'
+                        | '>'
+                        | '"'
+                        | '\''
+                        | '`'
+                        | '\\'
+                        | '|'
+                        | '/'
+                )
+        })
     {
         return None;
     }
@@ -1805,6 +2069,21 @@ mod tests {
     }
 
     #[test]
+    fn bundle_note_bounds_total_local_transclusion_output() {
+        let body = "text ".repeat(super::MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES / 20);
+        let md = format!("{body}^block\n\n{}", "![[#^block]]\n\n".repeat(6));
+        const TRANSCLUSION: &str = "data-frog-transclusion=\"1\"";
+        const FALLBACK: &str = "data-frog-embed-kind=\"note\"";
+
+        let bundle = crate::markdown::render_markdown(&md, true).unwrap();
+        assert_eq!(bundle.matches(TRANSCLUSION).count(), 3);
+        assert_eq!(bundle.matches(FALLBACK).count(), 3);
+        let standalone = crate::markdown::render_markdown_html(&md).unwrap();
+        assert_eq!(standalone.matches(TRANSCLUSION).count(), 6);
+        assert_eq!(standalone.matches(FALLBACK).count(), 0);
+    }
+
+    #[test]
     fn callouts_all_13_canonical_14_aliases_case_unknown_and_defaults() {
         let cases: &[(&str, &str)] = &[
             ("note", "note"),
@@ -1842,7 +2121,9 @@ mod tests {
 
         let mut md = String::new();
         for (raw, _) in cases {
-            md.push_str(&format!("> [!{raw}] Title for {raw}\n> Body for {raw}.\n\n"));
+            md.push_str(&format!(
+                "> [!{raw}] Title for {raw}\n> Body for {raw}.\n\n"
+            ));
         }
         // Omitted title defaults + unknown omitted title
         md.push_str("> [!note]\n> Default note title.\n\n");
@@ -1895,6 +2176,70 @@ mod tests {
     }
 
     #[test]
+    fn stage2_unicode_multilingual_callouts_parse_and_preserve_title() {
+        let md = concat!(
+            "> [!Примітка]\n",
+            "> До військових звань додаються слова.\n\n",
+            "> [!УВАГА]- Згорнуте попередження\n",
+            "> Деталі.\n\n",
+            "> [!Achtung]\n",
+            "> Deutsch.\n\n",
+            "> [!Consejo]\n",
+            "> Español.\n\n",
+            "> [!注意]\n",
+            "> 中文/日本語.\n\n",
+            "> [!질문]\n",
+            "> 한국어.\n\n",
+            "> [!تحذير]\n",
+            "> العربية.\n\n",
+            "> [!Кастомний-Блок]\n",
+            "> Текст.\n",
+        );
+        let book = parse_book(md);
+        let ch = &book.chapters[0];
+        let callouts: Vec<_> = ch
+            .publisher_boxes
+            .iter()
+            .filter_map(|b| b.box_meta.as_ref())
+            .filter(|m| m.kind == FrbMarkdownBoxKind::Callout)
+            .collect();
+        assert_eq!(
+            callouts.len(),
+            8,
+            "expected 8 multilingual callouts: {callouts:?}"
+        );
+
+        assert_eq!(callouts[0].callout_type.as_deref(), Some("note"));
+        assert_eq!(callouts[0].title.as_ref().unwrap().text, "Примітка");
+
+        assert_eq!(callouts[1].callout_type.as_deref(), Some("warning"));
+        assert_eq!(
+            callouts[1].title.as_ref().unwrap().text,
+            "Згорнуте попередження"
+        );
+        assert!(callouts[1].collapsible);
+        assert!(callouts[1].default_folded);
+
+        assert_eq!(callouts[2].callout_type.as_deref(), Some("warning"));
+        assert_eq!(callouts[2].title.as_ref().unwrap().text, "Achtung");
+
+        assert_eq!(callouts[3].callout_type.as_deref(), Some("tip"));
+        assert_eq!(callouts[3].title.as_ref().unwrap().text, "Consejo");
+
+        assert_eq!(callouts[4].callout_type.as_deref(), Some("warning"));
+        assert_eq!(callouts[4].title.as_ref().unwrap().text, "注意");
+
+        assert_eq!(callouts[5].callout_type.as_deref(), Some("question"));
+        assert_eq!(callouts[5].title.as_ref().unwrap().text, "질문");
+
+        assert_eq!(callouts[6].callout_type.as_deref(), Some("warning"));
+        assert_eq!(callouts[6].title.as_ref().unwrap().text, "تحذير");
+
+        assert_eq!(callouts[7].callout_type.as_deref(), Some("note"));
+        assert_eq!(callouts[7].title.as_ref().unwrap().text, "Кастомний-блок");
+    }
+
+    #[test]
     fn callouts_folding_title_only_formatted_title_3_levels_nested_and_inside_list() {
         let md = concat!(
             "> [!tip] Только заголовок, без тела\n\n",
@@ -1939,7 +2284,10 @@ mod tests {
                     .is_some_and(|t| t.text == "Только заголовок, без тела")
             })
             .expect("missing title-only callout");
-        assert_eq!(title_only.end_element_exclusive, title_only.start_element + 1);
+        assert_eq!(
+            title_only.end_element_exclusive,
+            title_only.start_element + 1
+        );
 
         // 2. Folded `-` vs expanded `+`
         let folded = callouts
@@ -2112,8 +2460,11 @@ mod tests {
             kt_meta.raw_copy_text.as_deref(),
             Some("fun greet(name: String): String = \"Hello, $name!\"")
         );
-        let FrbContentElement::Paragraph { text: kt_text, block: kt_block, .. } =
-            &ch.elements[code_boxes[0].start_element as usize]
+        let FrbContentElement::Paragraph {
+            text: kt_text,
+            block: kt_block,
+            ..
+        } = &ch.elements[code_boxes[0].start_element as usize]
         else {
             panic!("expected code paragraph");
         };
@@ -2132,13 +2483,17 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(kt_tokens.contains(&("kw", "fun".to_owned())), "kt_tokens={kt_tokens:?}");
+        assert!(
+            kt_tokens.contains(&("kw", "fun".to_owned())),
+            "kt_tokens={kt_tokens:?}"
+        );
         assert!(kt_tokens.contains(&("fn", "greet".to_owned())));
         assert!(kt_tokens.contains(&("type", "String".to_owned())));
         assert!(kt_tokens.contains(&("str", "\"Hello, $name!\"".to_owned())));
 
-        let FrbContentElement::Paragraph { text: diff_text, .. } =
-            &ch.elements[code_boxes[1].start_element as usize]
+        let FrbContentElement::Paragraph {
+            text: diff_text, ..
+        } = &ch.elements[code_boxes[1].start_element as usize]
         else {
             panic!("expected diff paragraph");
         };
@@ -2158,7 +2513,10 @@ mod tests {
         assert!(diff_tokens.contains(&("add", "+ new line".to_owned())));
 
         let unk_meta = code_boxes[2].box_meta.as_ref().unwrap();
-        assert_eq!(unk_meta.code_language.as_deref(), Some("unknown-language-frog"));
+        assert_eq!(
+            unk_meta.code_language.as_deref(),
+            Some("unknown-language-frog")
+        );
         assert_eq!(
             unk_meta.raw_copy_text.as_deref(),
             Some("    indented unknown <tag & value>")
@@ -2202,8 +2560,8 @@ mod tests {
             .filter_map(|b| b.box_meta.as_ref()?.callout_type.as_deref())
             .collect();
         for expected in [
-            "note", "abstract", "info", "todo", "tip", "success", "question", "warning",
-            "failure", "danger", "bug", "example", "quote",
+            "note", "abstract", "info", "todo", "tip", "success", "question", "warning", "failure",
+            "danger", "bug", "example", "quote",
         ] {
             assert!(
                 canonical_seen.contains(expected),
@@ -2232,7 +2590,10 @@ mod tests {
             let Some(p1) = b.parent_id.as_deref().and_then(|id| by_id.get(id)) else {
                 return false;
             };
-            p1.parent_id.as_deref().and_then(|id| by_id.get(id)).is_some()
+            p1.parent_id
+                .as_deref()
+                .and_then(|id| by_id.get(id))
+                .is_some()
         });
         assert!(has_depth_3, "expected 3-level nested callout chain in §07");
 
@@ -2280,7 +2641,10 @@ mod tests {
             "markdown",
             "unknown-language-frog",
         ] {
-            assert!(langs.contains(expected), "missing code lang {expected} in {langs:?}");
+            assert!(
+                langs.contains(expected),
+                "missing code lang {expected} in {langs:?}"
+            );
         }
         assert!(code_spans.iter().all(|b| {
             b.box_meta

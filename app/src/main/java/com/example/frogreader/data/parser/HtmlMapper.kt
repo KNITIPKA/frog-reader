@@ -82,6 +82,8 @@ class HtmlMapper(
     private val expansionBudget: HtmlExpansionBudget = HtmlExpansionBudget(),
     /** Stable per-source namespace; EPUB can merge ranges from several files. */
     private val publisherBoxIdPrefix: String = "document",
+    /** Only Markdown's sanitized markup can carry generated diagram markers. */
+    private val markdownMermaid: Boolean = false,
 ) {
 
     init {
@@ -151,6 +153,7 @@ class HtmlMapper(
             acceptExternalLink = ::safeExternalHref,
             onInternalLink = linkTargets::add,
             resolveAuthorStyle = ::inlineStyleFor,
+            isDisplayMath = ::isDisplayMath,
         )
     }
 
@@ -565,6 +568,13 @@ class HtmlMapper(
         // display:none — skip the element entirely, but keep its anchors
         // (already registered) pointing at the next visible element.
         if (css?.computed(node)?.hidden == true) return
+
+        val mermaidSource = markdownMermaidSource(node)
+        if (mermaidSource != null) {
+            flushPending(quote)
+            out += ContentElement.Image("mermaid://${resourceDigest(mermaidSource, full = true)}", mermaidSource = mermaidSource)
+            return
+        }
 
         // Presentation MathML is neither ordinary flattened XML text nor an
         // image: keep scripts/fractions/roots readable and selectable. A
@@ -1283,7 +1293,7 @@ class HtmlMapper(
         val childCount = element.childNodeSize()
         for (i in 0 until childCount) {
             val child = element.childNode(i)
-            if (child is Element && isNestedListTag(child)) continue
+            if (child is Element && (isNestedListTag(child) || markdownMermaidSource(child) != null)) continue
             appendInline(
                 child,
                 builder,
@@ -1380,15 +1390,20 @@ class HtmlMapper(
         val hasNestedList = preindexOf(element)?.let { pre ->
             if (treePreindexValid()) pre.hasSubtree(RustChapterMarkup.SUBTREE_HAS_NESTED_LIST) else true
         } ?: true
-        if (hasNestedList) {
+        if (hasNestedList || markdownMermaid) {
             var nested = element.firstElementChild()
             while (nested != null) {
-                if (isNestedListTag(nested) && depth < maxStructureDepth) {
+                if (depth < maxStructureDepth && (isNestedListTag(nested) || markdownMermaidSource(nested) != null)) {
                     walkElement(nested, quote, depth + 1)
                 }
                 nested = nested.nextElementSibling()
             }
         }
+    }
+
+    private fun markdownMermaidSource(node: Element): String? {
+        if (!markdownMermaid || node.normalName() != "div") return null
+        return node.attr("data-frog-mermaid").takeIf { it.isNotBlank() }
     }
 
     private fun emitHeading(element: Element, level: Int) {

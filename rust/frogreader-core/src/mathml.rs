@@ -8,7 +8,7 @@ use super::{
     safe_external_href, sub_sequence_annotated, utf16_len, HtmlInlineBuilder, RubySpan,
 };
 use crate::chapter_markup::{
-    is_java_regex_ws, kotlin_is_whitespace, Document, Kind, TEXT_HTML_BLANK,
+    is_java_regex_ws, kotlin_is_whitespace, Document, Kind, ATTR_IS_DISPLAY_MATH, TEXT_HTML_BLANK,
 };
 use crate::css_engine::format_kotlin_float;
 use crate::frb_model::{
@@ -20,7 +20,7 @@ use crate::frb_model::{
 pub(super) const INLINE_MATH_TAG: &str = "frogreader:math";
 const INLINE_MATH_CONTENT_PREFIX: &str = "frogreader:math:";
 
-const MAX_NODES: usize = 256;
+const MAX_NODES: usize = 512;
 const MAX_DEPTH: usize = 32;
 const MAX_TEXT: usize = 4096;
 const MAX_PAYLOAD: usize = 32768;
@@ -48,6 +48,8 @@ struct InlineMath {
     fallback: String,
     description: String,
     whole_styles: Vec<RubySpan>,
+    display: bool,
+    tag: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +61,8 @@ struct InlineMathNode {
     left_space_em: f32,
     right_space_em: f32,
     stretchy: bool,
+    align: Option<&'static str>,
+    notation: Option<&'static str>,
 }
 
 impl Default for InlineMathNode {
@@ -71,6 +75,8 @@ impl Default for InlineMathNode {
             left_space_em: 0.0,
             right_space_em: 0.0,
             stretchy: false,
+            align: None,
+            notation: None,
         }
     }
 }
@@ -84,6 +90,8 @@ impl InlineMathNode {
             && self.left_space_em.to_bits() == 0.0f32.to_bits()
             && self.right_space_em.to_bits() == 0.0f32.to_bits()
             && !self.stretchy
+            && self.align.is_none()
+            && self.notation.is_none()
     }
 }
 
@@ -145,6 +153,9 @@ fn is_valid_inline_math(value: &InlineMath) -> bool {
         || utf16_len(&value.fallback) > MAX_TEXT
         || utf16_len(&value.description) > MAX_TEXT
         || value.fallback.contains('\n')
+        || value.tag.as_deref().is_some_and(|tag| {
+            kotlin_is_blank(tag) || utf16_len(tag) > MAX_TEXT || tag.contains(['\r', '\n'])
+        })
     {
         return false;
     }
@@ -154,6 +165,7 @@ fn is_valid_inline_math(value: &InlineMath) -> bool {
         node: &InlineMathNode,
         depth: usize,
         parent_scale: f32,
+        parent_kind: Option<&str>,
         nodes: &mut usize,
         text: &mut usize,
     ) -> bool {
@@ -165,15 +177,7 @@ fn is_valid_inline_math(value: &InlineMath) -> bool {
         if *text > MAX_TEXT {
             return false;
         }
-        let count = node.children.len();
-        let bad_arity = match node.kind {
-            "token" => count != 0 || node.text.is_empty(),
-            "row" | "sqrt" => count == 0,
-            "frac" | "root" | "sup" | "sub" => count != 2,
-            "subsup" => count != 3,
-            _ => true,
-        };
-        if bad_arity {
+        if !valid_node_structure(node, parent_kind) {
             return false;
         }
         let style = &node.style;
@@ -203,9 +207,35 @@ fn is_valid_inline_math(value: &InlineMath) -> bool {
         }
         node.children
             .iter()
-            .all(|child| visit(child, depth + 1, scale, nodes, text))
+            .all(|child| visit(child, depth + 1, scale, Some(node.kind), nodes, text))
     }
-    visit(&value.root, 0, 1.0, &mut nodes, &mut text)
+    visit(&value.root, 0, 1.0, None, &mut nodes, &mut text)
+}
+
+fn valid_node_structure(node: &InlineMathNode, parent_kind: Option<&str>) -> bool {
+    if node.align.is_some_and(|align| {
+        !matches!(node.kind, "table" | "td") || !matches!(align, "left" | "center" | "right")
+    }) || node
+        .notation
+        .is_some_and(|notation| node.kind != "enclose" || notation != "box")
+    {
+        return false;
+    }
+    let count = node.children.len();
+    match node.kind {
+        "token" => count == 0 && !node.text.is_empty(),
+        "row" | "sqrt" | "enclose" => count > 0,
+        "frac" | "root" | "sup" | "sub" | "under" | "over" => count == 2,
+        "subsup" | "underover" => count == 3,
+        "table" => count > 0 && node.children.iter().all(|child| child.kind == "tr"),
+        "tr" => {
+            parent_kind == Some("table")
+                && count > 0
+                && node.children.iter().all(|child| child.kind == "td")
+        }
+        "td" => parent_kind == Some("tr"),
+        _ => false,
+    }
 }
 
 fn write_inline_math_json(out: &mut String, value: &InlineMath) {
@@ -244,6 +274,21 @@ fn write_inline_math_json(out: &mut String, value: &InlineMath) {
             span.write_json(out);
         }
         out.push(']');
+        comma = true;
+    }
+    if value.display {
+        if comma {
+            out.push(',');
+        }
+        out.push_str("\"display\":true");
+        comma = true;
+    }
+    if let Some(tag) = &value.tag {
+        if comma {
+            out.push(',');
+        }
+        out.push_str("\"tag\":");
+        push_json_string_escaped(out, tag);
     }
     out.push('}');
 }
@@ -307,6 +352,22 @@ fn write_math_node_json(out: &mut String, node: &InlineMathNode) {
             out.push(',');
         }
         out.push_str("\"stretchy\":true");
+        comma = true;
+    }
+    if let Some(align) = node.align {
+        if comma {
+            out.push(',');
+        }
+        out.push_str("\"align\":");
+        push_json_string_escaped(out, align);
+        comma = true;
+    }
+    if let Some(notation) = node.notation {
+        if comma {
+            out.push(',');
+        }
+        out.push_str("\"notation\":");
+        push_json_string_escaped(out, notation);
     }
     out.push('}');
 }
@@ -433,6 +494,11 @@ pub(super) fn append_math<C: MathContext>(
         fallback: fallback.text.clone(),
         description,
         whole_styles,
+        display: ctx.doc().node_meta(math_node).attr_flags & ATTR_IS_DISPLAY_MATH != 0,
+        tag: ctx
+            .doc()
+            .attr(math_node, "data-frogreader-math-tag")
+            .map(str::to_owned),
     };
     let Some(payload) = encode_inline_math(&inline_math) else {
         out.append_annotated(&fallback, false);
@@ -496,15 +562,17 @@ fn visit_native<C: MathContext>(
         None
     };
     let mut style = native_style(ctx.doc(), element, author_css.as_ref())?;
-    if style.color_argb.is_some() {
-        return None;
-    }
 
     if matches!(name.as_str(), "mi" | "mn" | "mo" | "mtext") {
-        if !children.is_empty() || direct.is_empty() || direct.contains('\n') {
+        let text = if name == "mtext" {
+            direct_raw.replace(['\r', '\n', '\t'], " ")
+        } else {
+            direct.to_owned()
+        };
+        if !children.is_empty() || text.is_empty() || text.contains('\n') {
             return None;
         }
-        *chars += utf16_len(direct);
+        *chars += utf16_len(&text);
         if *chars > MAX_TEXT {
             return None;
         }
@@ -521,20 +589,18 @@ fn visit_native<C: MathContext>(
         } else {
             0.0
         };
+        let stretch_attr = ctx.doc().attr_or_empty(element, "stretchy");
         let stretchy = name == "mo"
-            && fence
-            && !ctx
-                .doc()
-                .attr_or_empty(element, "stretchy")
-                .eq_ignore_ascii_case("false");
+            && (stretch_attr.eq_ignore_ascii_case("true")
+                || (fence && !stretch_attr.eq_ignore_ascii_case("false")));
         return Some(InlineMathNode {
             kind: "token",
-            text: direct.to_owned(),
-            children: Vec::new(),
+            text,
             style,
             left_space_em,
             right_space_em,
             stretchy,
+            ..InlineMathNode::default()
         });
     }
 
@@ -554,15 +620,31 @@ fn visit_native<C: MathContext>(
         "msup" => "sup",
         "msub" => "sub",
         "msubsup" => "subsup",
+        "mtable" => "table",
+        "mtr" => "tr",
+        "mtd"
+            if ["rowspan", "columnspan"]
+                .into_iter()
+                .all(|key| matches!(ctx.doc().attr(element, key), None | Some("1"))) =>
+        {
+            "td"
+        }
+        "munder" => "under",
+        "mover" => "over",
+        "munderover" => "underover",
+        "menclose" if ctx.doc().attr_or_empty(element, "notation") == "box" => "enclose",
+        "mspace" if children.is_empty() && ctx.doc().attr(element, "linebreak").is_none() => {
+            let width = ctx.doc().attr_or_empty(element, "width");
+            return Some(InlineMathNode {
+                kind: "token",
+                text: "\u{200B}".to_owned(),
+                right_space_em: native_space_em(width)?,
+                ..InlineMathNode::default()
+            });
+        }
         _ => return None,
     };
 
-    if children.is_empty()
-        || (matches!(kind, "frac" | "root" | "sup" | "sub") && children.len() != 2)
-        || (kind == "subsup" && children.len() != 3)
-    {
-        return None;
-    }
     if name == "mfrac"
         && ctx
             .doc()
@@ -592,15 +674,87 @@ fn visit_native<C: MathContext>(
             chars,
         )?);
     }
+    if kind == "tr" {
+        if let Some(table) = ctx.doc().parent_element(element) {
+            for (column, cell) in parsed.iter_mut().enumerate() {
+                if cell.kind == "td" && cell.align.is_none() {
+                    cell.align = column_alignment(ctx.doc(), element, table, column);
+                }
+            }
+        }
+    }
     Some(InlineMathNode {
         kind,
-        text: String::new(),
         children: parsed,
         style,
-        left_space_em: 0.0,
-        right_space_em: 0.0,
-        stretchy: false,
+        align: match kind {
+            "td" => align_value(ctx.doc().attr_or_empty(element, "columnalign")),
+            "table" => table_alignment(ctx.doc(), element),
+            _ => None,
+        },
+        notation: (kind == "enclose").then_some("box"),
+        ..InlineMathNode::default()
     })
+}
+
+fn align_value(value: &str) -> Option<&'static str> {
+    match value.trim() {
+        "left" => Some("left"),
+        "center" => Some("center"),
+        "right" => Some("right"),
+        _ => None,
+    }
+}
+
+fn table_alignment(doc: &Document, element: usize) -> Option<&'static str> {
+    align_value(doc.attr_or_empty(element, "columnalign")).or_else(|| {
+        doc.attr_or_empty(element, "class")
+            .split_ascii_whitespace()
+            .find_map(|class| match class {
+                "menv-cells-left" => Some("left"),
+                "menv-cells-right" => Some("right"),
+                _ => None,
+            })
+    })
+}
+
+fn column_alignment(
+    doc: &Document,
+    row: usize,
+    table: usize,
+    column: usize,
+) -> Option<&'static str> {
+    for element in [row, table] {
+        let alignments = doc.attr_or_empty(element, "columnalign");
+        let values = alignments.split_ascii_whitespace();
+        if let Some(align) = values.clone().nth(column).or_else(|| values.last()) {
+            if let Some(align) = align_value(align) {
+                return Some(align);
+            }
+        }
+    }
+    doc.attr_or_empty(table, "class")
+        .split_ascii_whitespace()
+        .any(|class| class == "menv-alignlike")
+        .then_some(if column.is_multiple_of(2) {
+            "right"
+        } else {
+            "left"
+        })
+}
+
+fn native_space_em(raw: &str) -> Option<f32> {
+    let value = raw.trim();
+    if value.is_empty() || value == "0" {
+        return Some(0.0);
+    }
+    let number = value
+        .strip_suffix("em")
+        .or_else(|| value.strip_suffix("mu"))?
+        .parse::<f32>()
+        .ok()?;
+    // pulldown-latex already scales TeX mu to em in its MathML output.
+    number.is_finite().then(|| number.clamp(0.0, 2.0))
 }
 
 fn native_style(
@@ -713,17 +867,8 @@ fn parse_native_relative_size(raw: &str) -> Option<f32> {
 }
 
 fn parse_native_color(raw: &str) -> Option<i32> {
-    let value = kotlin_trim(raw).to_lowercase();
-    if !value.starts_with('#') {
-        return match value.as_str() {
-            "black" => Some(0xFF00_0000_u32 as i32),
-            "white" => Some(0xFFFF_FFFF_u32 as i32),
-            "red" => Some(0xFFFF_0000_u32 as i32),
-            "blue" => Some(0xFF00_00FF_u32 as i32),
-            _ => None,
-        };
-    }
-    parse_hex_rgb_color(&value)
+    parse_formatter_color(raw)
+        .or_else(|| crate::css_color::parse_color(raw).map(|argb| argb as i32))
 }
 
 fn parse_hex_rgb_color(value: &str) -> Option<i32> {
@@ -760,7 +905,25 @@ fn is_native_fence(s: &str) -> bool {
 fn is_native_operator(s: &str) -> bool {
     matches!(
         s,
-        "=" | "+" | "−" | "-" | "×" | "÷" | "<" | ">" | "≤" | "≥" | "≠" | "≈" | "∝" | "±"
+        "=" | "+"
+            | "−"
+            | "-"
+            | "×"
+            | "÷"
+            | "<"
+            | ">"
+            | "≤"
+            | "≥"
+            | "≠"
+            | "≈"
+            | "∝"
+            | "±"
+            | "→"
+            | "←"
+            | "↔"
+            | "⇒"
+            | "⇐"
+            | "⇔"
     )
 }
 
@@ -1315,7 +1478,7 @@ fn append_space(doc: &Document, element: usize, out: &mut HtmlInlineBuilder) {
         return;
     }
     let width = kotlin_trim(doc.attr_or_empty(element, "width")).to_lowercase();
-    if width.starts_with('0') || width.starts_with('-') {
+    if width.starts_with('-') || (!width.is_empty() && native_space_em(&width) == Some(0.0)) {
         return;
     }
     out.text(" ");

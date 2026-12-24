@@ -3,11 +3,12 @@ package com.example.frogreader.data.parser
 import java.security.MessageDigest
 
 /** Collision-resistant identity for generated cache files and resolver keys. */
-internal fun resourceDigest(canonical: String): String {
+internal fun resourceDigest(canonical: String, full: Boolean = false): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
     // 128 bits in the name keeps it short while avoiding 32-bit hash aliasing.
-    return buildString(32) {
-        for (index in 0 until 16) append("%02x".format(bytes[index].toInt() and 0xff))
+    val length = if (full) bytes.size else 16
+    return buildString(length * 2) {
+        for (index in 0 until length) append("%02x".format(bytes[index].toInt() and 0xff))
     }
 }
 

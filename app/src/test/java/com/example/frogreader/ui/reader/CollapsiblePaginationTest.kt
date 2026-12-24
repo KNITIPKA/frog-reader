@@ -6,12 +6,16 @@ import androidx.compose.ui.text.TextLayoutInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.Chapter
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.BlockStyle
 import com.example.frogreader.data.model.MarkdownBoxKind
 import com.example.frogreader.data.model.MarkdownBoxMeta
 import com.example.frogreader.data.model.MarkdownPropertyEntry
@@ -31,6 +35,45 @@ import kotlin.math.max
 class CollapsiblePaginationTest {
 
     private val density = Density(density = 2f, fontScale = 1f)
+
+    @Test
+    fun `callout body shares the title column and preserves authored indentation`() {
+        val chapter = Chapter(
+            title = null,
+            elements = List(3) { ContentElement.Paragraph(AnnotatedString("Callout text")) },
+            publisherBoxes = listOf(
+                PublisherBoxSpan("outer", startElement = 0, endElementExclusive = 3,
+                    boxMeta = MarkdownBoxMeta(kind = MarkdownBoxKind.CALLOUT)),
+                PublisherBoxSpan("inner", parentId = "outer", startElement = 1, endElementExclusive = 3,
+                    boxMeta = MarkdownBoxMeta(kind = MarkdownBoxKind.CALLOUT)),
+            ),
+        )
+        val frames = ReaderChapterItems(listOf(chapter))[2].publisherBoxes.markdownSemanticFrameBoxes()
+        with(Density(2.63f, 1.3f)) {
+            val titleStart = 10.dp.roundToPx() + 14.dp.roundToPx() + 18.dp.roundToPx() + 8.dp.roundToPx()
+            val insets = markdownFrameContentInsets(frames)
+            assertEquals(titleStart, insets.first)
+            val geometry = PublisherBoxGeometry.empty(360).withMarkdownFrameInsets(insets, 360)
+            assertEquals(titleStart, geometry.contentLeftPx)
+            assertEquals(360 - titleStart - insets.second, geometry.contentWidthPx)
+        }
+        val paragraph = chapter.elements[2] as ContentElement.Paragraph
+        val style = TextStyle(textIndent = TextIndent(firstLine = 24.sp))
+        assertEquals(TextIndent.None, style.withMarkdownCalloutBodyIndent(paragraph, frames).textIndent)
+        assertEquals(style, style.withMarkdownCalloutBodyIndent(paragraph, emptyList()))
+        val authored = paragraph.copy(block = BlockStyle(firstLineIndent = true))
+        assertEquals(style, style.withMarkdownCalloutBodyIndent(authored, frames))
+    }
+
+    @Test
+    fun `code scrollbar fits in the body padding available on every page fragment`() {
+        with(Density(2.63f)) {
+            val trackTop = MARKDOWN_CODE_SCROLLBAR_GAP_DP.toPx()
+            val trackBottom = trackTop + MARKDOWN_CODE_SCROLLBAR_HEIGHT_DP.toPx()
+            assertTrue(trackTop > 0f)
+            assertTrue(trackBottom < MARKDOWN_CODE_BODY_PADDING_DP.roundToPx())
+        }
+    }
 
     @Test
     fun `isMarkdownBoxCollapsed resolves default-folded, default-expanded, non-collapsible, and toggled states`() {
@@ -335,7 +378,7 @@ class CollapsiblePaginationTest {
         assertEquals(listOf(0, 1, 2), visiblePages.flatMap { it.parts }.map { it.itemIndex })
 
         // PaginationSpec.key determinism, canonical ordering, and engine version bump.
-        assertEquals(25, LAYOUT_ENGINE_VERSION)
+        assertEquals(27, LAYOUT_ENGINE_VERSION)
         val baseSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = true)
         val hiddenPropsSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = false)
         val settingsHiddenPropsSpec = spec(settings = ReaderSettings(showMarkdownProperties = false))
@@ -343,7 +386,7 @@ class CollapsiblePaginationTest {
         val toggleOrderB = spec(toggledCollapsibleIds = linkedSetOf("box-a", "box-b"))
         val toggleSingle = spec(toggledCollapsibleIds = setOf("box-a"))
 
-        assertTrue(baseSpec.key.startsWith("e25 |"))
+        assertTrue(baseSpec.key.startsWith("e$LAYOUT_ENGINE_VERSION |"))
         assertNotEquals(baseSpec.key, hiddenPropsSpec.key)
         assertEquals(hiddenPropsSpec.key, settingsHiddenPropsSpec.key)
         assertNotEquals(baseSpec.key, toggleSingle.key)

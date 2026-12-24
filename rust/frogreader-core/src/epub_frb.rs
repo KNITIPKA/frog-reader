@@ -4264,6 +4264,8 @@ fn map_single_spine_item(
         max_generated_total_chars: max_gen_total,
         remaining_generated_total_chars: max_gen_total,
         fb2_epub_conversion,
+        markdown_mermaid: false,
+        markdown_bundle_blocks: false,
     };
 
     let mapped = map_document(

@@ -49,11 +49,11 @@ internal fun applyMarkdownInlineStyles(
     if (length == 0) return text
     val hasHighlight = text.hasStringAnnotations(MARKDOWN_HIGHLIGHT_TAG, 0, length)
     val hasSyntax = text.hasStringAnnotations(MARKDOWN_SYNTAX_TAG, 0, length)
-    val hasTagPill = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
+    val hasTag = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
     val hasKbd = text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
     val hasAbbr = text.hasStringAnnotations(MARKDOWN_ABBR_TAG, 0, length)
     val hasUnresolvedLink = text.hasStringAnnotations(MARKDOWN_UNRESOLVED_LINK_TAG, 0, length)
-    if (!hasHighlight && !hasSyntax && !hasTagPill && !hasKbd && !hasAbbr && !hasUnresolvedLink) {
+    if (!hasHighlight && !hasSyntax && !hasTag && !hasKbd && !hasAbbr && !hasUnresolvedLink) {
         return text
     }
     return AnnotatedString.Builder(text).apply {
@@ -74,11 +74,15 @@ internal fun applyMarkdownInlineStyles(
                 }
             }
         }
-        if (hasTagPill) {
-            val pillStyle = SpanStyle(color = readerColors.tagPillText, fontWeight = FontWeight.Medium)
+        if (hasTag) {
+            val tagStyle = SpanStyle(
+                color = readableReaderForeground(readerColors.accent, readerColors.background),
+                fontWeight = FontWeight.Medium,
+                textDecoration = TextDecoration.Underline,
+            )
             for (ann in text.getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)) {
                 if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
-                    addStyle(pillStyle, ann.start, ann.end)
+                    addStyle(tagStyle, ann.start, ann.end)
                 }
             }
         }
@@ -119,15 +123,15 @@ internal fun applyMarkdownInlineStyles(
 private fun applyMarkdownMetricStyles(text: AnnotatedString): AnnotatedString {
     val length = text.length
     if (length == 0) return text
-    val hasTagPill = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
+    val hasTag = text.hasStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)
     val hasKbd = text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, length)
-    if (!hasTagPill && !hasKbd) return text
+    if (!hasTag && !hasKbd) return text
     return AnnotatedString.Builder(text).apply {
-        if (hasTagPill) {
-            val pillMetric = SpanStyle(fontWeight = FontWeight.Medium)
+        if (hasTag) {
+            val tagMetric = SpanStyle(fontWeight = FontWeight.Medium)
             for (ann in text.getStringAnnotations(MARKDOWN_TAG_PILL_TAG, 0, length)) {
                 if (ann.start in 0 until length && ann.end in (ann.start + 1)..length) {
-                    addStyle(pillMetric, ann.start, ann.end)
+                    addStyle(tagMetric, ann.start, ann.end)
                 }
             }
         }

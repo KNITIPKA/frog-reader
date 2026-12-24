@@ -3218,7 +3218,9 @@ fn collect_element_resources(elements: &[FrbContentElement], paths: &mut HashSet
     for element in elements {
         match element {
             FrbContentElement::Image(img) => {
-                paths.insert(img.path.clone());
+                if img.mermaid_source.is_none() {
+                    paths.insert(img.path.clone());
+                }
             }
             FrbContentElement::Paragraph { text, block, .. } => {
                 collect_text_resources(text, paths);
@@ -4705,16 +4707,11 @@ mod tests {
         assert_eq!(crc32fast::hash(&ch_bytes), 0x3248_7999);
 
         // Verify book_search strictly decodes every rev 9 field without error and finds hits.
-        let table_hit = search_frb_chapter_payload(
-            &ch_bytes,
-            0,
-            0,
-            Some(8),
-            "WideTableNeedle",
-            false,
-            10,
-        )
-        .expect("book_search must decode rev 9 chapter with box_meta, table scroll, mermaid");
+        let table_hit =
+            search_frb_chapter_payload(&ch_bytes, 0, 0, Some(8), "WideTableNeedle", false, 10)
+                .expect(
+                    "book_search must decode rev 9 chapter with box_meta, table scroll, mermaid",
+                );
         assert_eq!(table_hit.total_count, 1);
         assert_eq!(table_hit.matches[0].item_index, 5);
 

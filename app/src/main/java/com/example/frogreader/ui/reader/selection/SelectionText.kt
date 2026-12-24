@@ -2,6 +2,7 @@ package com.example.frogreader.ui.reader.selection
 
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.INLINE_IMAGE_CHAR
+import com.example.frogreader.data.model.anchorText
 import java.text.BreakIterator
 
 /**
@@ -29,12 +30,7 @@ object SelectionText {
      * and anchors index into, or null for elements that hold no text (an
      * image or a divider is not somewhere a selection edge can land).
      */
-    fun elementText(element: ContentElement): String? = when (element) {
-        is ContentElement.Paragraph -> element.text.text
-        is ContentElement.Heading -> element.text
-        is ContentElement.Table -> element.flatText()
-        is ContentElement.Image, is ContentElement.Spacer, ContentElement.Divider -> null
-    }
+    fun elementText(element: ContentElement): String? = element.anchorText()
 
     /** The character an inline image occupies inside the text flow. */
     private val IMAGE_PLACEHOLDER = INLINE_IMAGE_CHAR.single()

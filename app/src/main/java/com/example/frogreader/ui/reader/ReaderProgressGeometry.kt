@@ -296,7 +296,16 @@ internal class ReaderProgressLayout private constructor(
             } else if (right > x) pivot + (1f - pivot) * ((value - x) / (right - x)).coerceIn(0f, 1f) else pivot
         } else if (right > left) ((value - left) / (right - left)).coerceIn(0f, 1f) else 0.5f
         val fraction = chapter.start + local * chapter.span
-        val lastPosition = positionCount?.minus(1)?.takeIf { it > 0 } ?: return fraction
+        val lastPosition = positionCount?.minus(1)?.takeIf { it > 0 }
+        if (lastPosition == null) {
+            return if (low < chapters.size - 1 && chapter.span > 0f) {
+                // Staying strictly inside [chapter.start, chapter.end) prevents right-edge
+                // padding touches from oscillating into the next segmented capsule.
+                fraction.coerceAtMost(Math.nextDown(chapter.end).coerceAtLeast(chapter.start))
+            } else {
+                fraction
+            }
+        }
         val first = (chapter.start * lastPosition).roundToInt()
         val last = if (low == chapters.size - 1) lastPosition else {
             ((chapter.end * lastPosition).roundToInt() - 1).coerceAtLeast(first)
@@ -356,7 +365,7 @@ internal fun readerProgressSeekReached(actual: Float, target: Float, positionCou
     return if (positionCount != null && positionCount > 0) {
         ReaderNavigationPolicy.progressTargetIndex(actual, 0, positionCount - 1) ==
             ReaderNavigationPolicy.progressTargetIndex(target, 0, positionCount - 1)
-    } else abs(actual - target) < 0.00001f
+    } else abs(actual - target) <= 0.003f
 }
 
 /** Cheap capacity gate; the segment plan also checks the actual distribution and focused geometry. */

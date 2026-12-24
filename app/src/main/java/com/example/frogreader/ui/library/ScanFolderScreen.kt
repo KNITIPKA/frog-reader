@@ -1,8 +1,22 @@
 package com.example.frogreader.ui.library
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Surface
+import com.example.frogreader.ui.components.FrogField
+import com.example.frogreader.ui.components.FrogMenu
+import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.motion.Swap
+import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.motion.turnedWhen
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,35 +31,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FolderOff
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,40 +55,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
-import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.FolderScanner
 import com.example.frogreader.data.ImportShelfDestination
 import com.example.frogreader.data.model.Shelf
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.DockTone
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.dock.dockClearance
+import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.theme.LocalFrogColors
-import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.cardSurface
 
 /**
  * What was found in the folder the user picked, and which of it to add.
  *
- * Built out of the library's own controls — the gradient header with its glass
- * search pill, the 20dp list row, the morphing button — rather than stock
- * Material ones. A screen reached from the library in one tap that answers with
- * outlined text fields, square checkboxes and a hairline-bordered card does not
- * read as the same app; it reads as a system picker that happens to be inside
- * it. Nothing here is decoration for its own sake: every value below is lifted
- * from LibraryScreen so the two cannot drift.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -99,14 +95,12 @@ fun ScanFolderScreen(
     onFinished: (added: Int, failed: Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalFrogHaptics.current
     val scope = rememberCoroutineScope()
     val app = context.applicationContext as FrogReaderApp
     val frog = LocalFrogColors.current
     val scheme = MaterialTheme.colorScheme
 
-    // Keyed on the folder: picking a different one starts a different scan
-    // rather than appending to this one's results.
     val state = remember(treeUri) {
         ScanFolderState(
             repository = app.bookRepository,
@@ -118,42 +112,38 @@ fun ScanFolderScreen(
     LaunchedEffect(treeUri) { state.start(context, treeUri) }
     DisposableEffect(treeUri) { onDispose { state.dispose() } }
 
-    val visible = state.visibleRows
+    val visible by remember(state) { derivedStateOf { state.visibleRows } }
     val importing = state.importing
-    val selected = state.selectedCount
+    val selectedBooks = state.selectedCount
+    val totalSelected = state.totalSelectedToImport
     val folderName = remember(treeUri) { FolderScanner.folderName(treeUri) }
     val shelves by app.bookRepository.shelves.collectAsStateWithLifecycle()
     val destination = state.shelfDestination
-    val available = destination !is ImportShelfDestination.Existing || shelves.any { it.id == destination.shelfId }
-    val canAdd = selected > 0 && importing == null && available && state.shelfNameValid
+    val showShelfPicker = !state.isCollectionModeActive || selectedBooks > 0
+    val available = !showShelfPicker || destination !is ImportShelfDestination.Existing ||
+        shelves.any { it.id == destination.shelfId }
+    val shelfValid = !showShelfPicker || state.shelfNameValid
+    val canAdd = totalSelected > 0 && importing == null && available && shelfValid
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            // Or the dialog stops short of the system bars and the activity
-            // shows through as a dark band above the header — the app looks
-            // like it changed theme on the way in.
-            decorFitsSystemWindows = false,
-        ),
-    ) {
+    val showSearchField = when {
+        state.isCollectionModeActive -> state.companionBookRowsCount >= 3
+        else -> state.rows.isNotEmpty()
+    }
+
+    val hasActions = state.hasAnyContent && !state.accessLost
+
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scheme.surface)
-                // Drawing under the system bars is what keeps the header's
-                // gradient continuous with the status bar; the keyboard still
-                // has to push the list and the button up rather than cover them.
+                .texturedBackground(scheme.surface)
                 .imePadding(),
         ) {
             // ---------------------------------------------------------- header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))
-                    .background(Brush.verticalGradient(listOf(frog.headerTop, frog.headerBottom)))
-                    // Same inset the library header takes, and for the same
-                    // reason: measured whether or not the bar is on screen.
+                    .texturedBackground(scheme.surface)
                     .padding(WindowInsets.statusBarsIgnoringVisibility.asPaddingValues())
                     .padding(bottom = 14.dp),
             ) {
@@ -162,11 +152,9 @@ fun ScanFolderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.dup_action_cancel),
-                        onClick = onDismiss,
-                    )
+                    androidx.compose.material3.IconButton(onClick = onDismiss) {
+                        Icon(frogIcon(R.drawable.ic_fr_x), stringResource(R.string.dup_action_cancel))
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = folderName ?: stringResource(R.string.scan_folder_fallback),
@@ -178,11 +166,32 @@ fun ScanFolderScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val summary = state.rootSummary
                         Text(
-                            text = if (state.scanning) {
-                                pluralStringResource(R.plurals.scan_looking, state.rows.size, state.rows.size)
-                            } else {
-                                pluralStringResource(R.plurals.scan_found, state.rows.size, state.rows.size, state.alreadyInLibraryCount)
+                            text = when {
+                                state.scanning -> pluralStringResource(
+                                    R.plurals.scan_looking,
+                                    state.rows.size,
+                                    state.rows.size,
+                                )
+
+                                state.isCollectionModeActive && summary != null -> {
+                                    val attachments = if (state.includePdfsInCollection) {
+                                        summary.totalAttachmentCount
+                                    } else {
+                                        summary.otherAttachmentCount
+                                    }
+                                    val originLabel = stringResource(markdownOriginFormatLabelRes(state.rootCollectionOrigin))
+                                    val counts = markdownBundleSummaryLabel(summary.noteCount, attachments)
+                                    "$originLabel · $counts"
+                                }
+
+                                else -> pluralStringResource(
+                                    R.plurals.scan_found,
+                                    state.rows.size,
+                                    state.rows.size,
+                                    state.alreadyInLibraryCount,
+                                )
                             },
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
@@ -193,7 +202,7 @@ fun ScanFolderScreen(
                     }
                 }
 
-                if (state.rows.isNotEmpty()) {
+                Unfolding(showSearchField) {
                     FrogSearchField(
                         query = state.query,
                         onQueryChange = { state.query = it },
@@ -206,215 +215,260 @@ fun ScanFolderScreen(
             }
 
             // ----------------------------------------------------------- body
-            // Boxed with a weight so every branch shares one rule about how
-            // much height it may take, and none of them can push the add
-            // button off the bottom of the screen.
             Box(modifier = Modifier.weight(1f)) {
-                when {
-                state.accessLost -> ScanEmpty(
-                    icon = Icons.Rounded.FolderOff,
-                    title = stringResource(R.string.scan_access_lost),
-                    subtitle = stringResource(R.string.scan_access_lost_hint),
-                    actionLabel = stringResource(R.string.scan_pick_again),
-                    onAction = onPickAnotherFolder,
-                )
-
-                state.rows.isEmpty() && state.scanning -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        LoadingIndicator(Modifier.size(48.dp))
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = stringResource(R.string.scan_title),
-                            fontSize = 13.sp,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+                val stage = when {
+                    state.accessLost -> ScanStage.LOST
+                    !state.hasAnyContent -> if (state.scanning) ScanStage.LOOKING else ScanStage.EMPTY
+                    state.isCollectionModeActive -> ScanStage.COLLECTION
+                    else -> ScanStage.FILES
                 }
+                AnimatedContent(stage, Modifier.fillMaxSize(), { FrogMotion.swap() }, label = "scan") { shown ->
+                // The list on its way out keeps the rows it had.
+                val visible = rememberLast(visible.takeIf { shown == stage }) ?: visible
+                when (shown) {
+                    ScanStage.LOST -> ScanEmpty(
+                        icon = frogIcon(R.drawable.ic_fr_folder_x),
+                        title = stringResource(R.string.scan_access_lost),
+                        subtitle = stringResource(R.string.scan_access_lost_hint),
+                        actionLabel = stringResource(R.string.scan_pick_again),
+                        onAction = onPickAnotherFolder,
+                    )
 
-                state.rows.isEmpty() -> ScanEmpty(
-                    icon = Icons.Rounded.FolderOff,
-                    title = stringResource(R.string.scan_empty),
-                    subtitle = stringResource(R.string.scan_empty_hint),
-                    actionLabel = stringResource(R.string.scan_pick_again),
-                    onAction = onPickAnotherFolder,
-                )
-
-                else -> Column {
-                    val allTicked = visible.isNotEmpty() &&
-                        visible.all { !it.selectable || it.selected }
-
-                    // The library's section header, to the pixel: uppercase
-                    // label on the left, control on the right.
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    ScanStage.LOOKING -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        SectionLabel(
-                            text = if (selected > 0) {
-                                pluralStringResource(R.plurals.scan_selected_count, selected, selected)
-                            } else {
-                                stringResource(R.string.scan_section_found)
-                            },
-                        )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(scheme.surfaceContainerHigh)
-                                .clickable(enabled = importing == null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    state.setAllSelected(!allTicked)
-                                }
-                                .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            SelectionCheck(selected = allTicked, enabled = importing == null)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            LoadingIndicator(Modifier.size(48.dp))
+                            Spacer(Modifier.height(14.dp))
                             Text(
-                                text = stringResource(
-                                    if (allTicked) R.string.scan_clear_all else R.string.scan_select_all,
-                                ).uppercase(),
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.9.sp,
-                                color = frog.ink2,
-                                maxLines = 1,
+                                text = stringResource(R.string.scan_title),
+                                fontSize = 13.sp,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
                     }
 
-                    if (visible.isEmpty()) {
-                        ScanEmpty(
-                            icon = Icons.Rounded.Search,
-                            title = stringResource(R.string.scan_empty_search),
-                            subtitle = null,
-                            actionLabel = null,
-                            onAction = {},
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(visible, key = { it.id }) { row ->
-                                ScanRowCard(
-                                    row = row,
-                                    enabled = importing == null,
-                                    onToggle = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                        state.toggleSelected(row.id)
-                                    },
-                                    onRetry = { state.retry(row.id) },
-                                )
-                            }
+                    ScanStage.EMPTY -> ScanEmpty(
+                        icon = frogIcon(R.drawable.ic_fr_folder_x),
+                        title = stringResource(R.string.scan_empty),
+                        subtitle = stringResource(R.string.scan_empty_hint),
+                        actionLabel = stringResource(R.string.scan_pick_again),
+                        onAction = onPickAnotherFolder,
+                    )
+
+                    ScanStage.COLLECTION -> ScanCollectionBody(
+                        state = state,
+                        folderName = folderName ?: stringResource(R.string.scan_folder_fallback),
+                        companionRows = visible,
+                        enabled = importing == null,
+                        onSelectMode = {
+                            if (it != state.importMode) haptics.tick()
+                            state.chooseImportMode(it)
+                        },
+                        onToggleCollection = {
+                            haptics.tick()
+                            state.toggleCollectionSelected()
+                        },
+                        onToggleIncludePdfs = {
+                            haptics.tick()
+                            state.chooseIncludePdfs(!state.includePdfsInCollection)
+                        },
+                        onToggleRow = { id ->
+                            haptics.tick()
+                            state.toggleSelected(id)
+                        },
+                        onSelectAllCompanions = { selectAll ->
+                            haptics.tick()
+                            state.setAllSelected(selectAll)
+                        },
+                        onRetry = { state.retry(it) },
+                    )
+
+                    ScanStage.FILES -> Column(modifier = Modifier.fillMaxSize()) {
+                        Unfolding(state.canOfferCollectionMode) {
+                            ScanImportModeSelector(
+                                isVault = state.rootIsObsidianVault,
+                                selectedMode = state.importMode,
+                                enabled = importing == null,
+                                onSelect = {
+                                    if (it != state.importMode) haptics.tick()
+                                    state.chooseImportMode(it)
+                                },
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                            )
                         }
+
+                        ScanHeading(
+                            text = if (selectedBooks > 0) pluralStringResource(R.plurals.scan_selected_count, selectedBooks, selectedBooks)
+                                else stringResource(R.string.scan_section_found),
+                            rows = visible,
+                            enabled = importing == null,
+                            modifier = Modifier.padding(start = 19.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                        ) {
+                            haptics.tick()
+                            state.setAllSelected(it)
+                        }
+
+                        Swap(visible.isEmpty(), Modifier.fillMaxSize()) { nothing -> if (nothing) {
+                            ScanEmpty(
+                                icon = frogIcon(R.drawable.ic_fr_search),
+                                title = stringResource(R.string.scan_empty_search),
+                                subtitle = null,
+                                actionLabel = null,
+                                onAction = {},
+                            )
+                        } else {
+                            val rows = rememberLast(visible.takeIf { it.isNotEmpty() }) ?: visible
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    bottom = 16.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, _ -> 0 }) { index, row ->
+                                    ScanRowCard(
+                                        modifier = moving(),
+                                        row = row,
+                                        first = index == 0,
+                                        last = index == rows.lastIndex,
+                                        enabled = importing == null,
+                                        onToggle = {
+                                            haptics.tick()
+                                            state.toggleSelected(row.id)
+                                        },
+                                        onRetry = { state.retry(row.id) },
+                                    )
+                                }
+                            }
+                        } }
                     }
-                }
-                }
+                } }
             }
 
             // ------------------------------------------------------ add button
-            if (state.rows.isNotEmpty() && !state.accessLost) {
+            AnimatedVisibility(hasActions, enter = FrogMotion.unfold(Alignment.Bottom), exit = FrogMotion.fold(Alignment.Bottom)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(scheme.surface)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .texturedBackground(scheme.surface)
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = dockClearance()),
                 ) {
-                    if (importing != null) {
-                        Text(
-                            text = stringResource(
-                                R.string.scan_adding,
-                                importing.done + 1,
-                                importing.total,
-                            ),
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.6.sp,
-                            color = frog.ink2,
-                        )
-                        Spacer(Modifier.height(7.dp))
-                        LinearProgressIndicator(
-                            progress = {
-                                if (importing.total == 0) 0f
-                                else importing.done.toFloat() / importing.total
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    } else {
-                        ScanShelfPicker(
-                            destination = destination,
-                            folderName = folderName.orEmpty(),
-                            shelves = shelves,
-                            onSelect = state::chooseShelf,
-                            modifier = Modifier.padding(bottom = 12.dp),
-                        )
+                    val bottom = when {
+                        importing != null -> ScanBottom.PROGRESS
+                        showShelfPicker -> ScanBottom.SHELF
+                        else -> ScanBottom.NOTHING
                     }
-                    MorphingButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            state.addSelected { added, failed ->
-                                // Close on success and let the library report
-                                // it: the books are there now, and staying on a
-                                // list where every row says "already added"
-                                // helps nobody. A run with failures stays put so
-                                // the rows that went wrong can be seen.
-                                onFinished(added, failed)
-                                if (failed == 0) onDismiss()
-                            }
-                        },
-                        enabled = canAdd,
-                        color = if (canAdd) scheme.primary else frog.chip,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text(
-                            text = if (selected > 0) {
-                                pluralStringResource(R.plurals.scan_add_n, selected, selected).uppercase()
-                            } else {
-                                stringResource(R.string.scan_add_none).uppercase()
-                            },
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp,
-                            color = if (canAdd) {
-                                scheme.onPrimary
-                            } else {
-                                frog.ink2
-                            },
-                            maxLines = 1,
-                        )
+                    AnimatedContent(bottom, Modifier.fillMaxWidth(), { swapInPlace() }, label = "scan bottom") { shown ->
+                        when (shown) {
+                            ScanBottom.PROGRESS -> rememberLast(importing)?.let { ScanProgress(it) }
+                            ScanBottom.SHELF -> ScanShelfPicker(
+                                destination = destination,
+                                folderName = folderName.orEmpty(),
+                                shelves = shelves,
+                                onSelect = state::chooseShelf,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                            ScanBottom.NOTHING -> {}
+                        }
                     }
                 }
             }
         }
 
+        ScreenDock(if (!hasActions) DockSpec.None else DockSpec(listOf(DockItem(
+            key = "scan:add", icon = frogIcon(R.drawable.ic_fr_check), label = scanPrimaryButtonLabel(state),
+            tone = DockTone.SAVE, enabled = canAdd, busy = importing != null,
+        ) {
+            state.addSelected { added, failed ->
+                onFinished(added, failed)
+                if (failed == 0) onDismiss()
+            }
+        }), fade = false))
+
         val conflict by state.conflicts.current.collectAsStateWithLifecycle()
         conflict?.let { pending ->
-            DuplicateBookDialog(
+            BookFileSheet(
                 conflict = pending,
                 onChoice = { choice, applyToRest -> state.answerConflict(choice, applyToRest) },
             )
         }
+    }
+}
+
+private enum class ScanStage { LOOKING, LOST, EMPTY, COLLECTION, FILES }
+
+private enum class ScanBottom { PROGRESS, SHELF, NOTHING }
+
+@Composable
+private fun ScanProgress(progress: ScanImportProgress) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = if (progress.packingCollection) {
+                stringResource(R.string.scan_packing_collection)
+            } else {
+                stringResource(
+                    R.string.scan_adding,
+                    progress.done + 1,
+                    progress.total,
+                )
+            },
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.6.sp,
+            color = LocalFrogColors.current.ink2,
+        )
+        Spacer(Modifier.height(7.dp))
+        val bar = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+        if (progress.packingCollection && progress.total <= 1) {
+            LinearProgressIndicator(modifier = bar)
+        } else {
+            val done = animateFloatAsState(
+                if (progress.total == 0) 0f else progress.done.toFloat() / progress.total,
+                FrogMotion.fill(.002f), label = "importing",
+            )
+            LinearProgressIndicator(progress = { done.value }, modifier = bar)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun scanPrimaryButtonLabel(state: ScanFolderState): String {
+    val selectedBooks = state.selectedCount
+    if (state.collectionWillBeAdded) {
+        val isVault = state.rootIsObsidianVault
+        val updating = state.collectionExistingBookId != null
+        return when {
+            selectedBooks > 0 && isVault -> pluralStringResource(
+                R.plurals.scan_add_vault_and_books,
+                selectedBooks,
+                selectedBooks,
+            )
+
+            selectedBooks > 0 -> pluralStringResource(
+                R.plurals.scan_add_bundle_and_books,
+                selectedBooks,
+                selectedBooks,
+            )
+
+            isVault && updating -> stringResource(R.string.scan_update_vault)
+            isVault -> stringResource(R.string.scan_add_vault)
+            updating -> stringResource(R.string.scan_update_bundle)
+            else -> stringResource(R.string.scan_add_bundle)
+        }
+    }
+    return if (selectedBooks > 0) {
+        pluralStringResource(R.plurals.scan_add_n, selectedBooks, selectedBooks)
+    } else {
+        stringResource(R.string.scan_add_none)
     }
 }
 
@@ -427,6 +481,12 @@ private fun ScanShelfPicker(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val haptics = LocalFrogHaptics.current
+    fun pick(next: ImportShelfDestination?) {
+        expanded = false
+        if (next != destination) haptics.tick()
+        onSelect(next)
+    }
     val unnamedShelf = stringResource(R.string.shelf_unnamed)
     val label = when (destination) {
         null -> stringResource(R.string.scan_shelf_none)
@@ -435,59 +495,42 @@ private fun ScanShelfPicker(
             ?.name?.ifBlank { unnamedShelf } ?: stringResource(R.string.scan_shelf_unavailable)
     }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier) {
         Box {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.scan_shelf_target, label),
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-            }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                containerColor = MaterialTheme.colorScheme.floatingSurface,
-                tonalElevation = 0.dp,
+            val press = remember { MutableInteractionSource() }
+            Surface(
+                onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().pressScale(press), interactionSource = press,
+                shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.cardSurface,
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.scan_shelf_none)) },
-                    onClick = {
-                        expanded = false
-                        onSelect(null)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.scan_shelf_create)) },
-                    onClick = {
-                        expanded = false
-                        onSelect(ImportShelfDestination.New((destination as? ImportShelfDestination.New)?.name ?: folderName))
-                    },
-                )
-                if (shelves.isNotEmpty()) HorizontalDivider()
-                shelves.forEach { shelf ->
-                    DropdownMenuItem(
-                        text = { Text(shelf.name.ifBlank { unnamedShelf }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        onClick = {
-                            expanded = false
-                            onSelect(ImportShelfDestination.Existing(shelf.id))
-                        },
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.scan_shelf_target, label),
+                        modifier = Modifier.weight(1f),
+                        fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Icon(frogIcon(R.drawable.ic_fr_chevron_down), contentDescription = null, Modifier.size(18.dp).turnedWhen(expanded),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            FrogMenu(expanded, { expanded = false }) {
+                FrogMenuItem(R.drawable.ic_fr_library, stringResource(R.string.scan_shelf_none), { pick(null) }, selected = destination == null)
+                FrogMenuItem(R.drawable.ic_fr_folder_plus, stringResource(R.string.scan_shelf_create), {
+                    pick(ImportShelfDestination.New((destination as? ImportShelfDestination.New)?.name ?: folderName))
+                }, selected = destination is ImportShelfDestination.New)
+                shelves.forEach { shelf ->
+                    FrogMenuItem(R.drawable.ic_fr_folder, shelf.name.ifBlank { unnamedShelf }, { pick(ImportShelfDestination.Existing(shelf.id)) },
+                        selected = (destination as? ImportShelfDestination.Existing)?.shelfId == shelf.id)
                 }
             }
         }
-        if (destination is ImportShelfDestination.New) {
-            OutlinedTextField(
-                value = destination.name,
-                onValueChange = { onSelect(ImportShelfDestination.New(it)) },
-                label = { Text(stringResource(R.string.scan_shelf_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        val naming = destination as? ImportShelfDestination.New
+        Unfolding(naming != null, 8.dp) {
+            FrogField(rememberLast(naming)?.name.orEmpty(), { if (naming != null) onSelect(ImportShelfDestination.New(it)) },
+                stringResource(R.string.scan_shelf_name), stringResource(R.string.shelf_name_hint))
         }
-        if (destination != null) {
+        Unfolding(destination != null, 8.dp) {
             Text(
                 text = stringResource(R.string.scan_shelf_duplicates),
                 style = MaterialTheme.typography.bodySmall,
@@ -498,143 +541,9 @@ private fun ScanShelfPicker(
     }
 }
 
-/**
- * One found book.
- *
- * The library's list row, down to the 20dp corner, the surfaceContainer fill,
- * the 48×72 cover at 10dp and the tiny letterspaced meta line — with the
- * progress fill swapped for a selection state, because that is the one thing
- * this list is for.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ScanRowCard(
-    row: ScanRow,
-    enabled: Boolean,
-    onToggle: () -> Unit,
-    onRetry: () -> Unit,
-) {
-    val frog = LocalFrogColors.current
-    val scheme = MaterialTheme.colorScheme
-    val failed = row.state == ScanRowState.FAILED
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (row.selected) frog.folder else scheme.surfaceContainer)
-            .clickable(enabled = enabled && row.selectable, onClick = onToggle),
-    ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 48.dp, height = 72.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(scheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (row.cover != null) {
-                    AsyncImage(
-                        model = row.cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        Icons.Rounded.AutoStories,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = frog.ink2.copy(alpha = 0.5f),
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = row.title,
-                    fontSize = 13.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (failed) scheme.onSurface.copy(alpha = 0.5f) else scheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = row.author ?: stringResource(R.string.import_author_unknown),
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    text = scanMetaLine(row).uppercase(),
-                    fontSize = 8.5.sp,
-                    lineHeight = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.7.sp,
-                    color = when (row.state) {
-                        ScanRowState.IN_LIBRARY -> scheme.primary
-                        ScanRowState.FAILED -> scheme.error
-                        else -> frog.ink2.copy(alpha = 0.6f)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Box(
-                modifier = Modifier.size(34.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (row.state) {
-                    ScanRowState.PENDING -> LoadingIndicator(Modifier.size(18.dp))
-                    ScanRowState.FAILED -> Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.scan_retry),
-                        tint = frog.ink2,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(enabled = enabled, onClick = onRetry),
-                    )
-
-                    else -> SelectionCheck(selected = row.selected, enabled = enabled)
-                }
-            }
-        }
-    }
-}
-
-/** "EPUB · 2.5 MB · ALREADY ADDED" — one line, the way a library row reads. */
-@Composable
-private fun scanMetaLine(row: ScanRow): String {
-    val size = formatFileSize(row.sizeBytes)
-    val status = when (row.state) {
-        ScanRowState.IN_LIBRARY -> stringResource(
-            if (row.match == DuplicateMatch.SAME_FILE) {
-                R.string.scan_state_in_library
-            } else {
-                R.string.scan_state_similar
-            },
-        )
-
-        ScanRowState.FAILED -> stringResource(R.string.scan_state_failed)
-        ScanRowState.PENDING -> stringResource(R.string.scan_state_reading)
-        ScanRowState.READY -> null
-    }
-    return listOfNotNull("${row.format.name} · $size", status).joinToString(" · ")
-}
-
 @Composable
 private fun ScanEmpty(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String?,
     actionLabel: String?,

@@ -8,6 +8,9 @@ pub(crate) mod sanitize;
 
 use comrak::{parse_document, Arena, Options};
 
+pub(crate) const MAX_MERMAID_SOURCE_BYTES: usize = 128 * 1024;
+pub(crate) const BUNDLE_IMAGE_PREFIX: &str = "frog-bundle-image:";
+
 /// Builds the canonical `comrak 1.3.0` configuration for FrogReader Obsidian Markdown.
 ///
 /// Explicitly enables GFM tables, strikethrough, tasklists (with relaxed symbol
@@ -63,11 +66,15 @@ pub(crate) fn comrak_options() -> Options<'static> {
 /// Parses Obsidian Flavored Markdown and renders sanitized, semantic HTML for
 /// FrogReader's `chapter_markup` + `html_mapper` pipeline.
 pub(crate) fn render_markdown_html(markdown: &str) -> Result<String, String> {
+    render_markdown(markdown, false)
+}
+
+pub(crate) fn render_markdown(markdown: &str, bundle_note: bool) -> Result<String, String> {
     let pre = prepass::run_prepass(markdown);
     let options = comrak_options();
     let arena = Arena::new();
     let root = parse_document(&arena, &pre.markdown, &options);
-    ofm_ast::render_document(root)
+    ofm_ast::render_document(root, bundle_note)
 }
 
 /// Extracts the document title from YAML frontmatter `title:` first, falling back
@@ -104,6 +111,35 @@ mod tests {
             MarkdownParseOutcome::Fallback => panic!("unexpected Fallback"),
             MarkdownParseOutcome::Err(e) => panic!("unexpected Err: {e}"),
         }
+    }
+
+    #[test]
+    fn mermaid_fences_preserve_source_and_leave_other_markdown_literal() {
+        let source = "flowchart TD\n  A[\"Так &amp; < 3\"] --> B\n";
+        let long_fence = "x".repeat(MAX_MERMAID_SOURCE_BYTES);
+        let markdown = format!(
+            "# Diagrams\n\n- Nested under a list\n\n  ```Mermaid\n  {}  ```\n\n<div data-frog-mermaid=\"graph LR\">Literal HTML</div>\n\n```mermaid\n{long_fence}\n```\n",
+            source.replace('\n', "\n  ").trim_end_matches("  "),
+        );
+        let book = parse_book(&markdown);
+        let chapter = &book.chapters[0];
+        let diagrams: Vec<_> = chapter
+            .elements
+            .iter()
+            .filter_map(|element| match element {
+                FrbContentElement::Image(image) => Some(image),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(diagrams.len(), 1);
+        assert_eq!(diagrams[0].mermaid_source.as_deref(), Some(source));
+        assert!(diagrams[0].path.starts_with("mermaid://"));
+        assert!(chapter.elements.iter().any(|element| matches!(element,
+            FrbContentElement::Paragraph { text, .. } if text.text == "Literal HTML"
+        )));
+        assert!(chapter.publisher_boxes.iter().any(|span| matches!(span.box_meta.as_ref(),
+            Some(meta) if meta.kind == FrbMarkdownBoxKind::CodeBlock && meta.code_language.as_deref() == Some("mermaid")
+        )));
     }
 
     fn all_string_annotations<'a>(
@@ -208,7 +244,10 @@ mod tests {
                 .find(|p| p.key == k)
                 .unwrap_or_else(|| panic!("missing property {k}"))
         };
-        assert_eq!(by_key("title").value, "Frog Reader — Obsidian Markdown parity test");
+        assert_eq!(
+            by_key("title").value,
+            "Frog Reader — Obsidian Markdown parity test"
+        );
         assert_eq!(by_key("title").value_type, "text");
         assert_eq!(by_key("aliases").value, "Frog Markdown Test, Renderer QA");
         assert_eq!(by_key("aliases").value_type, "list");
@@ -239,20 +278,30 @@ mod tests {
         );
 
         let html = render_markdown_html(md).unwrap();
-        assert!(html.contains("<mark data-frog-hl=\"default\">Выделено.</mark>"), "html:\n{html}");
         assert!(
-            html.contains("<mark data-frog-hl=\"default\"><strong>Жирное выделение</strong></mark>"),
+            html.contains("<mark data-frog-hl=\"default\">Выделено.</mark>"),
             "html:\n{html}"
         );
         assert!(
-            html.contains("<strong><mark data-frog-hl=\"default\">Выделение внутри жирного</mark></strong>"),
+            html.contains(
+                "<mark data-frog-hl=\"default\"><strong>Жирное выделение</strong></mark>"
+            ),
+            "html:\n{html}"
+        );
+        assert!(
+            html.contains(
+                "<strong><mark data-frog-hl=\"default\">Выделение внутри жирного</mark></strong>"
+            ),
             "html:\n{html}"
         );
         assert!(
             html.contains("<del><mark data-frog-hl=\"default\">Зачёркнутое выделение</mark></del>"),
             "html:\n{html}"
         );
-        assert!(html.contains("<mark data-frog-hl=\"red\">Красный</mark>"), "html:\n{html}");
+        assert!(
+            html.contains("<mark data-frog-hl=\"red\">Красный</mark>"),
+            "html:\n{html}"
+        );
         assert!(html.contains("<mark data-frog-hl=\"orange\">Оранжевый</mark>"));
         assert!(html.contains("<mark data-frog-hl=\"yellow\">Жёлтый</mark>"));
         assert!(html.contains("<mark data-frog-hl=\"green\">Зелёный</mark>"));
@@ -272,7 +321,10 @@ mod tests {
 
         let book = parse_book(md);
         let hls = all_string_annotations(&book, MARKDOWN_HIGHLIGHT_TAG);
-        assert!(hls.iter().any(|(c, t)| *c == "red" && t == "Красный"), "hls: {hls:?}");
+        assert!(
+            hls.iter().any(|(c, t)| *c == "red" && t == "Красный"),
+            "hls: {hls:?}"
+        );
         assert!(hls.iter().any(|(c, t)| *c == "purple" && t == "Фиолетовый"));
         assert!(hls.iter().any(|(c, t)| *c == "default" && t == "цвет темы"));
     }
@@ -310,7 +362,11 @@ mod tests {
         let book = parse_book(md);
         for el in &book.chapters[0].elements {
             if let FrbContentElement::Paragraph { text, .. } = el {
-                assert!(!text.text.contains("HIDDEN"), "HIDDEN leaked: {}", text.text);
+                assert!(
+                    !text.text.contains("HIDDEN"),
+                    "HIDDEN leaked: {}",
+                    text.text
+                );
             }
         }
     }
@@ -355,7 +411,10 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        assert!(ordered_first.starts_with("1. "), "ordered_first={ordered_first:?}");
+        assert!(
+            ordered_first.starts_with("1. "),
+            "ordered_first={ordered_first:?}"
+        );
     }
 
     #[test]
@@ -377,7 +436,10 @@ mod tests {
 
         let book = parse_book(md);
         let fn_refs = all_string_annotations(&book, FOOTNOTE_TAG);
-        assert!(fn_refs.len() >= 6, "expected >=6 footnote refs, got {fn_refs:?}");
+        assert!(
+            fn_refs.len() >= 6,
+            "expected >=6 footnote refs, got {fn_refs:?}"
+        );
         for (target, _) in &fn_refs {
             assert!(
                 book.notes.contains_key(*target),
@@ -408,10 +470,18 @@ mod tests {
 
         let html = render_markdown_html(md).unwrap();
         assert!(html.contains("<h3 id=\"target-anchor\">Target anchor</h3>"));
-        assert!(html.contains("<p id=\"^local-block\">Это целевой абзац с <strong>жирным текстом</strong>.</p>"), "html:\n{html}");
+        assert!(
+            html.contains(
+                "<p id=\"^local-block\">Это целевой абзац с <strong>жирным текстом</strong>.</p>"
+            ),
+            "html:\n{html}"
+        );
         assert!(!html.contains(">^local-block<"));
         assert!(!html.contains(" ^local-block"));
-        assert!(html.contains("<blockquote id=\"^quote-block\">"), "html:\n{html}");
+        assert!(
+            html.contains("<blockquote id=\"^quote-block\">"),
+            "html:\n{html}"
+        );
         assert!(!html.contains("<p>^quote-block</p>"));
         // Local transclusion rendered cloned content inside transclusion blockquote.
         assert!(
@@ -430,9 +500,15 @@ mod tests {
         assert!(book.link_targets.contains_key("#^quote-block"));
 
         let links = all_string_annotations(&book, LINK_TAG);
-        assert!(links.iter().any(|(k, t)| *k == "#target-anchor" && t == "Jump within this file"));
-        assert!(links.iter().any(|(k, t)| *k == "#target-anchor" && t == "Markdown anchor"));
-        assert!(links.iter().any(|(k, t)| *k == "#^local-block" && t == "Local block link"));
+        assert!(links
+            .iter()
+            .any(|(k, t)| *k == "#target-anchor" && t == "Jump within this file"));
+        assert!(links
+            .iter()
+            .any(|(k, t)| *k == "#target-anchor" && t == "Markdown anchor"));
+        assert!(links
+            .iter()
+            .any(|(k, t)| *k == "#^local-block" && t == "Local block link"));
     }
 
     #[test]
@@ -460,12 +536,24 @@ mod tests {
             "TAG",
             "tag",
         ] {
-            assert!(tags.contains(&expected), "missing tag {expected} in {tags:?}");
+            assert!(
+                tags.contains(&expected),
+                "missing tag {expected} in {tags:?}"
+            );
         }
-        assert!(!tags.contains(&"1984"), "pure-numeric #1984 must be rejected");
+        assert!(
+            !tags.contains(&"1984"),
+            "pure-numeric #1984 must be rejected"
+        );
         assert!(!tags.contains(&"не"), "escaped \\#не must be rejected");
-        assert!(!tags.contains(&"not-a-tag"), "code/url tags must be rejected");
-        assert!(!tags.contains(&"not-heading-tag"), "heading tags must be rejected");
+        assert!(
+            !tags.contains(&"not-a-tag"),
+            "code/url tags must be rejected"
+        );
+        assert!(
+            !tags.contains(&"not-heading-tag"),
+            "heading tags must be rejected"
+        );
     }
 
     #[test]
@@ -493,11 +581,22 @@ mod tests {
         );
 
         let html = render_markdown_html(md).unwrap();
-        assert!(html.contains("<a data-frog-unresolved-link=\"Companion Note\">Alias</a>"), "html:\n{html}");
-        assert!(html.contains("<img src=\"assets/test.png\" alt=\"test\" width=\"80\" />"), "html:\n{html}");
-        assert!(html.contains("<img src=\"assets/test.svg\" alt=\"SVG\" width=\"140\" />"), "html:\n{html}");
         assert!(
-            html.contains("<img src=\"assets/Тест image.png\" alt=\"Dual\" width=\"180\" height=\"90\" />"),
+            html.contains("<a data-frog-unresolved-link=\"Companion Note\">Alias</a>"),
+            "html:\n{html}"
+        );
+        assert!(
+            html.contains("<img src=\"assets/test.png\" alt=\"test\" width=\"80\" />"),
+            "html:\n{html}"
+        );
+        assert!(
+            html.contains("<img src=\"assets/test.svg\" alt=\"SVG\" width=\"140\" />"),
+            "html:\n{html}"
+        );
+        assert!(
+            html.contains(
+                "<img src=\"assets/Тест image.png\" alt=\"Dual\" width=\"180\" height=\"90\" />"
+            ),
             "html:\n{html}"
         );
         assert!(html.contains("<a data-frog-unresolved-link=\"Missing Note\">Unresolved</a>"));
@@ -516,7 +615,10 @@ mod tests {
                 })
             })
             .collect();
-        assert!(embed_kinds.contains(&("note", "Companion Note")), "embeds: {embed_kinds:?}");
+        assert!(
+            embed_kinds.contains(&("note", "Companion Note")),
+            "embeds: {embed_kinds:?}"
+        );
         assert!(embed_kinds.contains(&("pdf", "assets/sample.pdf#page=2")));
         assert!(embed_kinds.contains(&("audio", "assets/tone.mp3")));
         assert!(embed_kinds.contains(&("video", "assets/clip.mp4")));
@@ -533,7 +635,10 @@ mod tests {
         };
         let wiki_cell = &tbl.rows[1].cells[1].text;
         assert_eq!(wiki_cell.text, "Alias");
-        assert!(wiki_cell.ranges.iter().any(|r| r.tag == MARKDOWN_UNRESOLVED_LINK_TAG));
+        assert!(wiki_cell
+            .ranges
+            .iter()
+            .any(|r| r.tag == MARKDOWN_UNRESOLVED_LINK_TAG));
     }
 
     #[test]
@@ -590,8 +695,14 @@ mod tests {
             "abbrs: {abbrs:?}"
         );
         let meters = all_string_annotations(&book, MARKDOWN_METER_TAG);
-        assert!(meters.iter().any(|(item, t)| *item == "0.65" && t == "65%"), "meters: {meters:?}");
-        assert!(meters.iter().any(|(item, t)| *item == "0.7" && t == "70%"), "meters: {meters:?}");
+        assert!(
+            meters.iter().any(|(item, t)| *item == "0.65" && t == "65%"),
+            "meters: {meters:?}"
+        );
+        assert!(
+            meters.iter().any(|(item, t)| *item == "0.7" && t == "70%"),
+            "meters: {meters:?}"
+        );
 
         // Centered div resolved via ChapterCss!
         assert!(book.chapters[0].elements.iter().any(|el| matches!(
@@ -646,22 +757,43 @@ mod tests {
 
         let html = render_markdown_html(md).unwrap();
         assert!(html.contains("H~2~O"), "H~2~O was mangled:\n{html}");
-        assert!(!html.contains("<del>2</del>"), "H~2~O turned into strikethrough:\n{html}");
-        assert!(!html.contains("<sub>2</sub>"), "H~2~O turned into subscript:\n{html}");
+        assert!(
+            !html.contains("<del>2</del>"),
+            "H~2~O turned into strikethrough:\n{html}"
+        );
+        assert!(
+            !html.contains("<sub>2</sub>"),
+            "H~2~O turned into subscript:\n{html}"
+        );
         assert!(html.contains("x^2^"), "x^2^ was mangled:\n{html}");
-        assert!(!html.contains("<sup>2</sup>"), "x^2^ turned into superscript:\n{html}");
-        assert!(html.contains("++inserted++"), "++inserted++ was mangled:\n{html}");
-        assert!(!html.contains("<ins>"), "++inserted++ turned into ins:\n{html}");
+        assert!(
+            !html.contains("<sup>2</sup>"),
+            "x^2^ turned into superscript:\n{html}"
+        );
+        assert!(
+            html.contains("++inserted++"),
+            "++inserted++ was mangled:\n{html}"
+        );
+        assert!(
+            !html.contains("<ins>"),
+            "++inserted++ turned into ins:\n{html}"
+        );
         assert!(html.contains(":frog:"), ":frog: was mangled:\n{html}");
         assert!(html.contains("::: note"), "::: note was mangled:\n{html}");
-        assert!(html.contains("[@example2026]"), "citation was mangled:\n{html}");
+        assert!(
+            html.contains("[@example2026]"),
+            "citation was mangled:\n{html}"
+        );
         assert!(html.contains("<strong>THIS MUST STILL RENDER</strong>"));
         assert!(html.contains("<strong>END OF TEST"));
     }
 
     #[test]
     fn full_obsidian_parity_spec_parses_and_encodes_frb_cleanly_if_present() {
-        let spec_path = std::path::Path::new("/Users/frog/Downloads/Obsidian-Parity-Test.md");
+        let spec_path = std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../app/src/test/resources/markdown/Obsidian-Parity-Test.md"
+        ));
         let Ok(bytes) = std::fs::read(spec_path) else {
             return;
         };
@@ -714,12 +846,15 @@ mod tests {
 
         let book = parse_book(md);
         // Inline-prefixed audio embed produces an EmbedCard without raw `![[` leak.
-        assert!(book.chapters[0].publisher_boxes.iter().any(|b| b
-            .box_meta
-            .as_ref()
-            .is_some_and(|m| m.kind == FrbMarkdownBoxKind::EmbedCard
-                && m.embed_kind.as_deref() == Some("audio")
-                && m.embed_target.as_deref() == Some("assets/tone.wav"))));
+        assert!(book.chapters[0]
+            .publisher_boxes
+            .iter()
+            .any(|b| b
+                .box_meta
+                .as_ref()
+                .is_some_and(|m| m.kind == FrbMarkdownBoxKind::EmbedCard
+                    && m.embed_kind.as_deref() == Some("audio")
+                    && m.embed_target.as_deref() == Some("assets/tone.wav"))));
 
         // Flex columns preserved.
         let all_text: String = book.chapters[0]

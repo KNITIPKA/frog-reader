@@ -54,6 +54,15 @@ internal class ReaderChapterItems(
         val chapter = ReaderNavigationPolicy.chapterIndexAt(chapterStarts, sourceIndex)
         return preparedChapters[chapter].value.floatTargetsBySource[sourceIndex]
     }
+
+    /** True only when the chapter owning [index] is already prepared and suppresses it via a publisher float. */
+    fun isSuppressedFloatIfPrepared(index: Int): Boolean {
+        if (index !in coverCount until size) return false
+        val chapter = ReaderNavigationPolicy.chapterIndexAt(chapterStarts, index)
+        val prepared = preparedChapters[chapter]
+        if (!prepared.isInitialized()) return false
+        return prepared.value.items[index - chapterStarts[chapter]].suppressedByPublisherFloat
+    }
 }
 
 internal class PreparedReaderChapter(

@@ -70,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 25
+const val LAYOUT_ENGINE_VERSION = 27
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(
@@ -282,7 +282,7 @@ internal fun Density.markdownBoxChrome(
                     minHeightPx = maxOf(minHeightPx, 48.dp.roundToPx())
                 }
                 if (box.endsAtElement) {
-                    bottomExtraPx += 16.dp.roundToPx()
+                    bottomExtraPx += MARKDOWN_CODE_FRAME_GAP_DP.roundToPx()
                 }
             }
         }
@@ -604,6 +604,7 @@ private suspend fun paginateLayout(
                     spec.fontSize,
                     spec.settings.bookStyles,
                 )
+                val nextSemanticFrames = next.publisherBoxes.markdownSemanticFrameBoxes()
                 val nextBoxes = publisherBoxGeometry(
                     boxes = next.publisherBoxes,
                     columnWidthPx = spec.contentWidthPx,
@@ -613,7 +614,7 @@ private suspend fun paginateLayout(
                     enabled = spec.settings.bookStyles,
                     inlineWidths = inlineWidths,
                     viewportHeightPx = spec.contentHeightPx,
-                )
+                ).withMarkdownFrameInsets(markdownFrameContentInsets(nextSemanticFrames), spec.contentWidthPx)
                 when (val el = next.element) {
                     is ContentElement.Table -> {
                         // A table after a heading: keep two text lines' worth.
@@ -665,7 +666,8 @@ private suspend fun paginateLayout(
                         val bidiText = BidiLayoutText.of(text)
                         val nextLayout = measureParagraph(
                             text = bidiText.display,
-                            style = textStyleCache.textStyle(el, spec.fontSize),
+                            style = textStyleCache.textStyle(el, spec.fontSize)
+                                .withMarkdownCalloutBodyIndent(el, nextSemanticFrames),
                             widthPx = w,
                         )
                         // A following heading moves whole; a paragraph must
@@ -759,6 +761,7 @@ private suspend fun paginateLayout(
             }
             if (elementBlock?.pageBreakBefore == true && pageHasParts) closePage()
 
+            val semanticFrames = item.publisherBoxes.markdownSemanticFrameBoxes()
             val boxGeometry = publisherBoxGeometry(
                 boxes = item.publisherBoxes,
                 columnWidthPx = spec.contentWidthPx,
@@ -768,7 +771,7 @@ private suspend fun paginateLayout(
                 enabled = spec.settings.bookStyles,
                 inlineWidths = itemInlineWidths,
                 viewportHeightPx = spec.contentHeightPx,
-            )
+            ).withMarkdownFrameInsets(markdownFrameContentInsets(semanticFrames), spec.contentWidthPx)
             // Short authored full-viewport flex pages begin as one group.
             // Oversized contents receive no centering spare and retain flow.
             if (pageHasParts && spec.settings.bookStyles &&
@@ -782,7 +785,11 @@ private suspend fun paginateLayout(
                 itemFontSize,
                 spec.settings.bookStyles,
             )
-            val baseVPaddingPx = vTop.roundToPx() + vBottom.roundToPx()
+            val baseVPaddingPx = if (item.publisherBoxes.markdownCodeBlockBox() != null) {
+                MARKDOWN_CODE_BODY_PADDING_DP.roundToPx() * 2
+            } else {
+                vTop.roundToPx() + vBottom.roundToPx()
+            }
             val markdownChrome = markdownBoxChrome(item.publisherBoxes, spec.toggledCollapsibleIds)
             val itemCollapsedBoxId = resolveCollapsedMarkdownBoxId(
                 publisherBoxes = item.publisherBoxes,
@@ -839,6 +846,7 @@ private suspend fun paginateLayout(
                     val layout = measureParagraph(
                         text = fullBidi.display,
                         style = textStyleCache.textStyle(element, itemFontSize)
+                            .withMarkdownCalloutBodyIndent(element, semanticFrames)
                             .withPublisherHangingIndent(boxGeometry, spec.density, true),
                         widthPx = widthPx,
                     )
@@ -1030,7 +1038,8 @@ private suspend fun paginateLayout(
                                 text = packedBidi.display,
                                 style = textStyleCache.textStyle(
                                     element, itemFontSize, isParagraphStart = false,
-                                ).withPublisherHangingIndent(boxGeometry, spec.density, false),
+                                ).withMarkdownCalloutBodyIndent(element, semanticFrames)
+                                    .withPublisherHangingIndent(boxGeometry, spec.density, false),
                                 widthPx = widthPx,
                             )
                         }
@@ -1072,7 +1081,8 @@ private suspend fun paginateLayout(
                         fun resolveFragmentStyle(): TextStyle = cachedFragmentStyle
                             ?: textStyleCache.textStyle(
                                 element, itemFontSize, isParagraphStart = firstPart,
-                            ).withPublisherHangingIndent(boxGeometry, spec.density, firstPart)
+                            ).withMarkdownCalloutBodyIndent(element, semanticFrames)
+                                .withPublisherHangingIndent(boxGeometry, spec.density, firstPart)
                                 .also { cachedFragmentStyle = it }
                         var endChar: Int
                         var fragmentHeight: Int
@@ -1529,7 +1539,9 @@ internal fun imageHeightPx(
     publisherOwnsWidth: Boolean = false,
     viewportHeightPx: Int? = null,
 ): Int {
-    val aspect = imageAspectRatio(element.path) ?: 1.4f
+    // A deferred Mermaid diagram keeps the same page coordinates before and
+    // after rendering, including when it is shown as a scrollable code card.
+    val aspect = if (element.mermaidSource != null) 0.75f else imageAspectRatio(element.path) ?: 1.4f
     val authoredViewportLimit = element.maxHeightViewportFrac
         ?.takeIf { it.isFinite() && it > 0f }
         ?.let { fraction -> viewportHeightPx?.let { (it * fraction).roundToInt() } }

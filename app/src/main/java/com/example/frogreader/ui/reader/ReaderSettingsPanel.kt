@@ -42,6 +42,7 @@ fun ReaderSettingsPanel(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
     preserveScrollEnd: Boolean = false,
+    isMarkdown: Boolean = false,
 ) {
     val scrollAnchor = if (preserveScrollEnd) Modifier.layout { measurable, constraints ->
         val (previousEnd, distanceToEnd) = Snapshot.withoutReadObservation {
@@ -73,6 +74,7 @@ fun ReaderSettingsPanel(
                 onBrightnessChange = onBrightnessChange,
                 onPeekHeight = onPeekHeight,
                 publisherStyle = publisherStyle,
+                isMarkdown = isMarkdown,
                 pageCounterInfo = pageCounterInfo,
             )
         }

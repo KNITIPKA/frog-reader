@@ -16,14 +16,16 @@ internal class ReaderNavigationSession(
     private var expiryJob: Job? = null
     private val _returnLocation = MutableStateFlow<ReaderReturnLocation?>(null)
     val returnLocation = _returnLocation.asStateFlow()
+    private val _usesSystemBack = MutableStateFlow(false)
+    val usesSystemBack = _usesSystemBack.asStateFlow()
 
     fun configureExpiry(timeoutMillis: Long?) {
         history.configureExpiry(timeoutMillis)
         refresh()
     }
 
-    fun remember(location: ReaderReturnLocation, expires: Boolean) {
-        history.push(location, expires)
+    fun remember(location: ReaderReturnLocation, expires: Boolean, systemBack: Boolean = false) {
+        history.push(location, expires, systemBack)
         refresh()
     }
 
@@ -39,6 +41,7 @@ internal class ReaderNavigationSession(
         expiryJob = null
         val remaining = history.nextExpiryDelayMillis()
         _returnLocation.value = history.peek()
+        _usesSystemBack.value = history.usesSystemBack()
         if (remaining == null) return
         expiryJob = scope.launch {
             delay(remaining)

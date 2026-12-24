@@ -406,7 +406,10 @@ fn is_yaml_number(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
-    let body = s.strip_prefix('-').or_else(|| s.strip_prefix('+')).unwrap_or(s);
+    let body = s
+        .strip_prefix('-')
+        .or_else(|| s.strip_prefix('+'))
+        .unwrap_or(s);
     if body.is_empty() {
         return false;
     }

@@ -46,6 +46,7 @@ use crate::frb_model::{
     MARKDOWN_UNRESOLVED_LINK_TAG, TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -99,6 +100,8 @@ pub(crate) struct MapOptions {
     pub max_generated_total_chars: usize,
     pub remaining_generated_total_chars: usize,
     pub fb2_epub_conversion: bool,
+    pub markdown_mermaid: bool,
+    pub markdown_bundle_blocks: bool,
 }
 
 impl Default for MapOptions {
@@ -110,6 +113,8 @@ impl Default for MapOptions {
             max_generated_total_chars: DEFAULT_MAX_GENERATED_TOTAL_CHARS,
             remaining_generated_total_chars: DEFAULT_MAX_GENERATED_TOTAL_CHARS,
             fb2_epub_conversion: false,
+            markdown_mermaid: false,
+            markdown_bundle_blocks: false,
         }
     }
 }
@@ -119,6 +124,7 @@ pub(crate) struct MappedBody {
     pub elements: Vec<FrbContentElement>,
     pub publisher_boxes: Vec<FrbPublisherBoxSpan>,
     pub anchors: BTreeMap<String, i32>,
+    pub markdown_block_ranges: BTreeMap<String, (i32, i32)>,
     pub link_targets: BTreeSet<String>,
     pub note_targets: BTreeSet<String>,
     pub note_documents: BTreeMap<String, FrbNoteDocument>,
@@ -496,6 +502,7 @@ struct HtmlMapper<'doc, 'css, 'cb, 'opt> {
     list_stack: Vec<ListContext>,
 
     anchors: BTreeMap<String, i32>,
+    markdown_block_ranges: BTreeMap<String, (i32, i32)>,
     anchor_ids_by_start: HashMap<i32, Vec<String>>,
     link_targets: BTreeSet<String>,
     note_targets: BTreeSet<String>,
@@ -529,6 +536,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             heading_level: None,
             list_stack: Vec::new(),
             anchors: BTreeMap::new(),
+            markdown_block_ranges: BTreeMap::new(),
             anchor_ids_by_start: HashMap::new(),
             link_targets: BTreeSet::new(),
             note_targets: BTreeSet::new(),
@@ -544,6 +552,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             elements: self.out,
             publisher_boxes: self.publisher_boxes,
             anchors: self.anchors,
+            markdown_block_ranges: self.markdown_block_ranges,
             link_targets: self.link_targets,
             note_targets: self.note_targets,
             note_documents: self.note_documents,
@@ -915,9 +924,15 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
     fn walk_element(&mut self, node_id: usize, quote: bool, depth: usize) -> Result<(), MapError> {
         let opens_flow_box =
             !self.has_tag(node_id, TAG_IMAGE) && self.is_publisher_box_element(node_id, false);
-        if opens_flow_box {
+        let block_anchor = self
+            .options
+            .markdown_bundle_blocks
+            .then(|| self.anchor_id_of(node_id))
+            .filter(|id| id.starts_with('^'));
+        if opens_flow_box || block_anchor.is_some() {
             self.flush_pending(quote)?;
         }
+        let start = self.out.len() as i32;
         let open_box = if opens_flow_box {
             self.begin_publisher_box(node_id, false, true)
         } else {
@@ -925,6 +940,12 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         };
         let res = self.walk_element_content(node_id, quote, depth);
         self.end_publisher_box(open_box);
+        let end = self.out.len() as i32;
+        if let Some(anchor) = block_anchor.filter(|_| res.is_ok() && end > start) {
+            self.markdown_block_ranges
+                .entry(anchor.to_owned())
+                .or_insert((start, end));
+        }
         res
     }
 
@@ -1124,6 +1145,16 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 }
                 if self.doc.attr_or_empty(node_id, "data-frog-code-block") == "1" {
                     self.emit_markdown_code_block_box(node_id, quote)?;
+                    return Ok(());
+                }
+                if let Some(source) = self.markdown_mermaid_source(node_id) {
+                    let mut path = String::from("mermaid://");
+                    for byte in crate::fb2_stream::body::sha256(source.as_bytes()) {
+                        let _ = write!(&mut path, "{byte:02x}");
+                    }
+                    let mut image = FrbImageElement::new(path);
+                    image.mermaid_source = Some(source.to_owned());
+                    self.out.push(FrbContentElement::Image(Box::new(image)));
                     return Ok(());
                 }
                 if self.doc.attr_or_empty(node_id, "data-frog-md-table") == "1" {
@@ -1760,13 +1791,26 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         if self.doc.normal_name(node_id) == "details" {
             return true;
         }
-        !self.doc.attr_or_empty(node_id, "data-frog-callout").is_empty()
+        !self
+            .doc
+            .attr_or_empty(node_id, "data-frog-callout")
+            .is_empty()
             || self.doc.attr_or_empty(node_id, "data-frog-code-block") == "1"
+            || self.markdown_mermaid_source(node_id).is_some()
             || !self
                 .doc
                 .attr_or_empty(node_id, "data-frog-embed-kind")
                 .is_empty()
             || self.doc.attr_or_empty(node_id, "data-frog-md-table") == "1"
+    }
+
+    fn markdown_mermaid_source(&self, node_id: usize) -> Option<&str> {
+        if !self.options.markdown_mermaid || self.doc.normal_name(node_id) != "div" {
+            return None;
+        }
+        let source = self.doc.attr_or_empty(node_id, "data-frog-mermaid");
+        (source.len() <= crate::markdown::MAX_MERMAID_SOURCE_BYTES && !source.trim().is_empty())
+            .then_some(source)
     }
 
     // -------------------------------------------------------------- Block Emitters
@@ -2054,8 +2098,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             }
         }
         if tag == "li" && has_li_inline_children {
-            let suppress_bullet =
-                self.doc.attr_or_empty(element, "data-frog-task-item") == "1";
+            let suppress_bullet = self.doc.attr_or_empty(element, "data-frog-task-item") == "1";
             if let Some(ctx) = self.list_stack.last_mut() {
                 is_list_item = true;
                 if ctx.ordered {
@@ -5722,9 +5765,12 @@ fn append_syntax_highlight_ranges(annotated: &mut FrbAnnotatedString, lang: &str
         advance_to(span.end, &mut byte_cursor, &mut u16_cursor);
         let u16_end = u16_cursor;
         if u16_end > u16_start {
-            annotated
-                .ranges
-                .push(FrbTextRange::string(u16_start, u16_end, MARKDOWN_SYNTAX_TAG, span.role));
+            annotated.ranges.push(FrbTextRange::string(
+                u16_start,
+                u16_end,
+                MARKDOWN_SYNTAX_TAG,
+                span.role,
+            ));
         }
     }
 }
@@ -7621,7 +7667,7 @@ mod tests {
         assert!(styled_payload.contains(r#""fontSizeEm":1.5"#));
         assert!(styled_payload.contains(r#""wholeStyles":[{"fontSize":1.5}]"#));
 
-        // 4. Display math centered, no indent, anchors & links preserved, plus mtable/color fallback
+        // 4. Linked display math remains centered with anchors, links, and linear text.
         let fallback_xml = r##"<body>
             <math display="block" id="eq1">
               <mrow id="expr1" href="#target"><mi>x</mi><mo>=</mo><mn>1</mn></mrow>
@@ -7641,12 +7687,25 @@ mod tests {
             if text.text == "x = 1"
                 && b.align == Some(FrbBlockAlign::Center)
                 && b.first_line_indent == Some(false)
+                && !text.ranges.iter().any(|r| r.tag == INLINE_MATH_TAG)
         ));
         let FrbContentElement::Paragraph { text: fb_text, .. } = &fb_mapped.elements[1] else {
-            panic!("expected fallback paragraph");
+            panic!("expected paragraph with native math");
         };
         assert_eq!(fb_text.text, "x⁄2 [1, 2; 3, 4]");
-        assert!(!fb_text.ranges.iter().any(|r| r.tag == INLINE_MATH_TAG));
+        let payloads: Vec<&str> = fb_text
+            .ranges
+            .iter()
+            .filter_map(|range| match &range.annotation {
+                FrbTextAnnotation::String(payload) if range.tag == INLINE_MATH_TAG => {
+                    Some(payload.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(payloads.len(), 2);
+        assert!(payloads[0].contains(r#""colorArgb":-65536"#));
+        assert!(payloads[1].contains(r#""kind":"table""#));
     }
 
     #[test]
@@ -8158,8 +8217,9 @@ mod tests {
             code.box_meta.as_ref().unwrap().raw_copy_text.as_deref(),
             Some("val x = 1")
         );
-        let FrbContentElement::Paragraph { text: code_text, .. } =
-            &mapped.elements[code.start_element as usize]
+        let FrbContentElement::Paragraph {
+            text: code_text, ..
+        } = &mapped.elements[code.start_element as usize]
         else {
             panic!("expected code paragraph");
         };
@@ -8183,7 +8243,13 @@ mod tests {
             })
             .collect();
         assert_eq!(tables.len(), 2);
-        assert!(!tables[0].allow_horizontal_scroll, "EPUB table must default to false");
-        assert!(tables[1].allow_horizontal_scroll, "Markdown table must enable horizontal scroll");
+        assert!(
+            !tables[0].allow_horizontal_scroll,
+            "EPUB table must default to false"
+        );
+        assert!(
+            tables[1].allow_horizontal_scroll,
+            "Markdown table must enable horizontal scroll"
+        );
     }
 }

@@ -1,5 +1,9 @@
 package com.example.frogreader.ui.reader
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.MarkdownBoxKind
 import com.example.frogreader.data.model.MarkdownBoxMeta
@@ -343,6 +347,53 @@ internal fun List<ReaderPublisherBox>.markdownSemanticFrameBoxes(): List<ReaderP
         val kind = box.boxMeta?.kind
         kind == MarkdownBoxKind.CALLOUT || kind == MarkdownBoxKind.DETAILS
     }
+
+internal const val MAX_MARKDOWN_NESTED_INSET_DEPTH = 4
+internal val MARKDOWN_NESTED_STEP_LEFT_DP = 10.dp
+internal val MARKDOWN_NESTED_STEP_RIGHT_DP = 8.dp
+internal val MARKDOWN_FRAME_CONTENT_LEFT_DP = 14.dp
+internal val MARKDOWN_FRAME_CONTENT_RIGHT_DP = 12.dp
+internal val MARKDOWN_CALLOUT_ICON_DP = 18.dp
+internal val MARKDOWN_CALLOUT_ICON_GAP_DP = 8.dp
+internal val MARKDOWN_CODE_BODY_PADDING_DP = 10.dp
+internal val MARKDOWN_CODE_FRAME_GAP_DP = 6.dp
+internal val MARKDOWN_CODE_SCROLLBAR_GAP_DP = 6.dp
+internal val MARKDOWN_CODE_SCROLLBAR_HEIGHT_DP = 2.dp
+
+internal fun Density.markdownFrameContentInsets(
+    frames: List<ReaderPublisherBox>,
+): Pair<Int, Int> {
+    if (frames.isEmpty()) return 0 to 0
+    val depth = (frames.size - 1).coerceAtMost(MAX_MARKDOWN_NESTED_INSET_DEPTH)
+    val frameLeft = (MARKDOWN_NESTED_STEP_LEFT_DP * depth).roundToPx()
+    val frameRight = (MARKDOWN_NESTED_STEP_RIGHT_DP * depth).roundToPx()
+    val titleInset = MARKDOWN_FRAME_CONTENT_LEFT_DP.roundToPx()
+    val iconInset = if (frames.last().boxMeta?.kind == MarkdownBoxKind.CALLOUT) {
+        MARKDOWN_CALLOUT_ICON_DP.roundToPx() + MARKDOWN_CALLOUT_ICON_GAP_DP.roundToPx()
+    } else 0
+    return (frameLeft + titleInset + iconInset) to (frameRight + MARKDOWN_FRAME_CONTENT_RIGHT_DP.roundToPx())
+}
+
+internal fun PublisherBoxGeometry.withMarkdownFrameInsets(
+    insets: Pair<Int, Int>,
+    columnWidthPx: Int,
+): PublisherBoxGeometry {
+    if (insets.first == 0 && insets.second == 0) return this
+    val left = maxOf(contentLeftPx, insets.first).coerceAtMost((columnWidthPx - 1).coerceAtLeast(0))
+    val right = minOf(contentRightPx, columnWidthPx - insets.second).coerceAtLeast(left + 1)
+    return copy(contentLeftPx = left, contentRightPx = right)
+}
+
+internal fun TextStyle.withMarkdownCalloutBodyIndent(
+    element: ContentElement,
+    frames: List<ReaderPublisherBox>,
+): TextStyle {
+    if (frames.lastOrNull()?.boxMeta?.kind != MarkdownBoxKind.CALLOUT ||
+        element !is ContentElement.Paragraph || element.block?.firstLineIndent != null ||
+        element.block?.firstLineIndentEm != null
+    ) return this
+    return copy(textIndent = TextIndent.None)
+}
 
 /** Innermost enclosing `CODE_BLOCK` semantic box, if any. */
 internal fun List<ReaderPublisherBox>.markdownCodeBlockBox(): ReaderPublisherBox? =

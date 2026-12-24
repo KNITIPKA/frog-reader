@@ -33,7 +33,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DensityLarge
 import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.FormatAlignJustify
@@ -113,6 +118,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -141,9 +147,13 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.PublisherStyle
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.ui.theme.LiterataFamily
 import com.example.frogreader.ui.theme.customFontFamily
 import com.example.frogreader.ui.theme.bundledFontFamilyForCss
+import com.example.frogreader.ui.theme.displayNameRes
 import com.example.frogreader.ui.theme.publisherFontFamily
+import com.example.frogreader.ui.theme.readingPageBackground
+import com.example.frogreader.ui.theme.readingPageText
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.ReadingMode
 import kotlinx.coroutines.Deferred
@@ -179,31 +189,52 @@ fun ReaderPanelsContent(
     onToggleBookmark: () -> Unit = {},
     /** Exact nav anchor when one spine chapter contains several subchapters. */
     currentNavigationIndex: Int? = null,
+    /** Current flat item index in [ready.items], used to highlight headings inside a bundle note. */
+    currentFlatIndex: Int = 0,
     /** Changes when the Contents button opens the panel again. */
     openRequest: Int = 0,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(openRequest) { tab = 0 }
+    val isBundle = ready.book.isMarkdownBundle
+    val defaultTab = if (isBundle) 1 else 0
+    var tab by rememberSaveable(ready.book.id, isBundle) { mutableIntStateOf(defaultTab) }
+    LaunchedEffect(openRequest, defaultTab) { tab = defaultTab }
+
+    val bundleNoteHeadings = remember(isBundle, ready.items, ready.chapterStarts, currentChapter) {
+        if (isBundle) markdownBundleNoteHeadings(ready.items, ready.chapterStarts, currentChapter) else emptyList()
+    }
+    val bundleCurrentHeadingIndex = remember(isBundle, bundleNoteHeadings, currentFlatIndex) {
+        if (!isBundle) null
+        else bundleNoteHeadings.indexOfLast { entry ->
+            val target = entry.target as? ReaderNavigationTarget.ReadingOrder
+            target != null && target.flatItemIndex <= currentFlatIndex
+        }.takeIf { it >= 0 }
+    }
 
     // Match the reader surface even while the app-wide theme is transitioning.
     MaterialTheme(colorScheme = colorScheme) {
         Column(Modifier.fillMaxSize()) {
-            val tabs: @Composable () -> Unit = {
+            val tabLabels = if (isBundle) {
+                listOf(R.string.reader_vault, R.string.reader_contents, R.string.reader_bookmarks, R.string.reader_quotes)
+            } else {
                 listOf(R.string.reader_contents, R.string.reader_bookmarks, R.string.reader_quotes)
-                    .forEachIndexed { index, label ->
-                        Tab(
-                            selected = tab == index,
-                            onClick = { tab = index },
-                            unselectedContentColor = colorScheme.onSurfaceVariant,
-                            text = { Text(stringResource(label), maxLines = 1) },
-                        )
-                    }
+            }
+            val tabs: @Composable () -> Unit = {
+                tabLabels.forEachIndexed { index, label ->
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        unselectedContentColor = colorScheme.onSurfaceVariant,
+                        text = { Text(stringResource(label), maxLines = 1) },
+                    )
+                }
             }
             val fontScale = LocalDensity.current.fontScale
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth < 280.dp || fontScale > 1.25f) {
+                val scrollable = if (isBundle) maxWidth < 400.dp || fontScale > 1.15f
+                else maxWidth < 280.dp || fontScale > 1.25f
+                if (scrollable) {
                     PrimaryScrollableTabRow(
-                        selectedTabIndex = tab,
+                        selectedTabIndex = tab.coerceIn(0, tabLabels.lastIndex),
                         containerColor = colorScheme.surfaceContainerLow,
                         contentColor = colorScheme.primary,
                         edgePadding = 0.dp,
@@ -213,7 +244,7 @@ fun ReaderPanelsContent(
                     )
                 } else {
                     PrimaryTabRow(
-                        selectedTabIndex = tab,
+                        selectedTabIndex = tab.coerceIn(0, tabLabels.lastIndex),
                         containerColor = colorScheme.surfaceContainerLow,
                         contentColor = colorScheme.primary,
                         divider = {},
@@ -224,13 +255,56 @@ fun ReaderPanelsContent(
             }
 
             Box(Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> ContentsTab(ready, currentChapter, chapterStartPages, onChapterClick, currentNavigationIndex, openRequest)
-                    1 -> BookmarksTab(
-                        ready, book, bookmarked, onToggleBookmark,
-                        onBookmarkClick, onRemoveBookmark,
-                    )
-                    else -> QuotesTab(ready, book, onCopyQuote, onQuoteClick, onRemoveQuote)
+                if (isBundle) {
+                    when (tab) {
+                        0 -> MarkdownBundleVaultTab(
+                            ready = ready,
+                            currentChapter = currentChapter,
+                            onOpenNote = onChapterClick,
+                        )
+                        1 -> ContentsTab(
+                            ready = ready,
+                            currentChapter = currentChapter,
+                            chapterStartPages = null,
+                            onChapterClick = onChapterClick,
+                            currentNavigationIndex = bundleCurrentHeadingIndex,
+                            openRequest = openRequest,
+                            entriesOverride = bundleNoteHeadings,
+                            emptyState = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.reader_contents_no_headings),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    TextButton(onClick = { tab = 0 }) {
+                                        Text(stringResource(R.string.reader_open_vault))
+                                    }
+                                }
+                            },
+                        )
+                        2 -> BookmarksTab(
+                            ready, book, bookmarked, onToggleBookmark,
+                            onBookmarkClick, onRemoveBookmark,
+                        )
+                        else -> QuotesTab(ready, book, onCopyQuote, onQuoteClick, onRemoveQuote)
+                    }
+                } else {
+                    when (tab) {
+                        0 -> ContentsTab(ready, currentChapter, chapterStartPages, onChapterClick, currentNavigationIndex, openRequest)
+                        1 -> BookmarksTab(
+                            ready, book, bookmarked, onToggleBookmark,
+                            onBookmarkClick, onRemoveBookmark,
+                        )
+                        else -> QuotesTab(ready, book, onCopyQuote, onQuoteClick, onRemoveQuote)
+                    }
                 }
             }
         }
@@ -252,13 +326,16 @@ private fun ContentsTab(
     onChapterClick: (ReaderNavigationTarget) -> Unit,
     currentNavigationIndex: Int?,
     openRequest: Int,
+    entriesOverride: List<ReaderNavigationEntry>? = null,
+    emptyState: (@Composable () -> Unit)? = null,
 ) {
-    val entries = ready.navigation
+    val entries = entriesOverride ?: ready.navigation
     val tree = remember(entries) { ReaderContentsTree(entries.map { it.depth }) }
-    val currentEntryIndex = remember(entries, currentChapter, currentNavigationIndex) {
-        currentNavigationIndex?.takeIf { it in entries.indices } ?: entries.indexOfFirst { entry ->
-            (entry.target as? ReaderNavigationTarget.ReadingOrder)?.chapterIndex == currentChapter
-        }.takeIf { it >= 0 }
+    val currentEntryIndex = remember(entries, currentChapter, currentNavigationIndex, entriesOverride) {
+        currentNavigationIndex?.takeIf { it in entries.indices }
+            ?: if (entriesOverride != null) null else entries.indexOfFirst { entry ->
+                (entry.target as? ReaderNavigationTarget.ReadingOrder)?.chapterIndex == currentChapter
+            }.takeIf { it >= 0 }
     }
     val collapsed = remember(tree) {
         val expanded = currentEntryIndex?.let { tree.ancestorsOf(it) + it }.orEmpty().toSet()
@@ -324,95 +401,101 @@ private fun ContentsTab(
                 color = scheme.onSurfaceVariant,
             )
         }
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(8.dp),
-            modifier = Modifier.fillMaxWidth().weight(1f),
-        ) {
-            itemsIndexed(
-                items = visibleIndices,
-                key = { _, index -> index },
-                contentType = { _, index -> if (tree.isGroup[index]) "group" else "chapter" },
-            ) { visibleIndex, index ->
-                val entry = entries[index]
-                val group = tree.isGroup[index]
-                val isCurrent = index == currentEntryIndex
-                val previous = visibleIndices.getOrNull(visibleIndex - 1)
-                val startsSection = group || previous != null && tree.parent[previous] != tree.parent[index]
-                val title = entry.title ?: stringResource(R.string.reader_chapter_n, index + 1)
-                val titleParts = remember(title, group) {
-                    if (group) contentsGroupTitle(title) else null to title.replace('\n', ' ')
-                }
-                val rowBackground = animateColorAsState(
-                    contentsRowBackground(scheme, current = isCurrent, group = group),
-                    animationSpec = readerChapterSwitchSpec(),
-                    label = "contentsCurrentRow",
-                )
-                // Spacing expresses hierarchy. A single rounded fill marks the
-                // current location; no duplicate stripe, check badge or row grid.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 14.dp * tree.depth[index].coerceAtMost(4),
-                            top = if (startsSection && visibleIndex > 0) 10.dp else 2.dp,
-                            bottom = 2.dp,
-                        )
-                        .clip(RoundedCornerShape(12.dp))
-                        .drawBehind { drawRect(rowBackground.value) }
-                        .semantics { selected = isCurrent }
-                        .clickable { onChapterClick(entry.target) }
-                        .heightIn(min = 48.dp)
-                        .padding(start = 14.dp, end = if (group) 2.dp else 14.dp),
-                ) {
-                    Column(Modifier.weight(1f).padding(vertical = if (group) 14.dp else 12.dp)) {
-                        titleParts.first?.let { prefix ->
+        if (entries.isEmpty() && emptyState != null) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                emptyState()
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(8.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) {
+                itemsIndexed(
+                    items = visibleIndices,
+                    key = { _, index -> index },
+                    contentType = { _, index -> if (tree.isGroup[index]) "group" else "chapter" },
+                ) { visibleIndex, index ->
+                    val entry = entries[index]
+                    val group = tree.isGroup[index]
+                    val isCurrent = index == currentEntryIndex
+                    val previous = visibleIndices.getOrNull(visibleIndex - 1)
+                    val startsSection = group || previous != null && tree.parent[previous] != tree.parent[index]
+                    val title = entry.title ?: stringResource(R.string.reader_chapter_n, index + 1)
+                    val titleParts = remember(title, group) {
+                        if (group) contentsGroupTitle(title) else null to title.replace('\n', ' ')
+                    }
+                    val rowBackground = animateColorAsState(
+                        contentsRowBackground(scheme, current = isCurrent, group = group),
+                        animationSpec = readerChapterSwitchSpec(),
+                        label = "contentsCurrentRow",
+                    )
+                    // Spacing expresses hierarchy. A single rounded fill marks the
+                    // current location; no duplicate stripe, check badge or row grid.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = 14.dp * tree.depth[index].coerceAtMost(4),
+                                top = if (startsSection && visibleIndex > 0) 10.dp else 2.dp,
+                                bottom = 2.dp,
+                            )
+                            .clip(RoundedCornerShape(12.dp))
+                            .drawBehind { drawRect(rowBackground.value) }
+                            .semantics { selected = isCurrent }
+                            .clickable { onChapterClick(entry.target) }
+                            .heightIn(min = 48.dp)
+                            .padding(start = 14.dp, end = if (group) 2.dp else 14.dp),
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = if (group) 14.dp else 12.dp)) {
+                            titleParts.first?.let { prefix ->
+                                Text(
+                                    text = prefix,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.primary,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                            }
                             Text(
-                                text = prefix,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.primary,
+                                text = titleParts.second,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (group || isCurrent && followCurrentEntry) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = scheme.onSurface,
                             )
-                            Spacer(Modifier.height(4.dp))
                         }
-                        Text(
-                            text = titleParts.second,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (group || isCurrent && followCurrentEntry) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Normal
-                            },
-                            color = scheme.onSurface,
-                        )
-                    }
-                    val page = (entry.target as? ReaderNavigationTarget.ReadingOrder)
-                        ?.chapterIndex?.let { chapterStartPages?.getOrNull(it) }
-                        ?.takeIf { it >= 0 }
-                    if (page != null) {
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "${page + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    if (group) {
-                        val isCollapsed = collapsed[index] == true
-                        val rotation = animateFloatAsState(if (isCollapsed) 0f else 180f, label = "contentsChevron")
-                        IconButton(onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            collapsed[index] = !isCollapsed
-                        }) {
-                            Icon(
-                                Icons.Rounded.ExpandMore,
-                                contentDescription = stringResource(
-                                    if (isCollapsed) R.string.reader_expand_section else R.string.reader_collapse_section,
-                                ),
-                                tint = scheme.primary,
-                                modifier = Modifier.graphicsLayer { rotationZ = rotation.value },
+                        val page = (entry.target as? ReaderNavigationTarget.ReadingOrder)
+                            ?.chapterIndex?.let { chapterStartPages?.getOrNull(it) }
+                            ?.takeIf { it >= 0 }
+                        if (page != null) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "${page + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
                             )
+                        }
+                        if (group) {
+                            val isCollapsed = collapsed[index] == true
+                            val rotation = animateFloatAsState(if (isCollapsed) 0f else 180f, label = "contentsChevron")
+                            IconButton(onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                collapsed[index] = !isCollapsed
+                            }) {
+                                Icon(
+                                    Icons.Rounded.ExpandMore,
+                                    contentDescription = stringResource(
+                                        if (isCollapsed) R.string.reader_expand_section else R.string.reader_collapse_section,
+                                    ),
+                                    tint = scheme.primary,
+                                    modifier = Modifier.graphicsLayer { rotationZ = rotation.value },
+                                )
+                            }
                         }
                     }
                 }
@@ -650,6 +733,7 @@ fun ReaderSettingsControls(
     publisherStyle: PublisherStyle? = null,
     /** Live book page numbers for page counter preview cards. */
     pageCounterInfo: PageCounterInfo? = null,
+    isMarkdown: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -760,53 +844,11 @@ fun ReaderSettingsControls(
     }
 
     Column {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
 
-        // Theme
-        val themes = AppTheme.entries
-        val themeLabels = listOf(
-            stringResource(R.string.theme_light),
-            stringResource(R.string.theme_beige),
-            stringResource(R.string.theme_midnight),
-        )
-        val themeSwatch: @Composable (Int) -> Unit = { index ->
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(readerColors(themes[index]).background)
-                    .border(1.dp, colors.onChrome.copy(alpha = 0.25f), CircleShape),
-            )
-        }
-        val fontScale = LocalDensity.current.fontScale
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth < 280.dp || fontScale > 1.25f) {
-                Column(
-                    Modifier.clip(RoundedCornerShape(26.dp)).background(colors.control),
-                ) {
-                    themes.forEachIndexed { index, theme ->
-                        ChipRow(
-                            options = listOf(themeLabels[index]),
-                            selectedIndex = if (theme == appSettings.theme) 0 else -1,
-                            colors = colors,
-                            onSelect = {
-                                onUpdateApp { it.copy(theme = theme, followSystemTheme = false) }
-                            },
-                            leading = { themeSwatch(index) },
-                        )
-                    }
-                }
-            } else {
-                ChipRow(
-                    options = themeLabels,
-                    selectedIndex = themes.indexOf(appSettings.theme),
-                    colors = colors,
-                    onSelect = { index ->
-                        onUpdateApp { it.copy(theme = themes[index], followSystemTheme = false) }
-                    },
-                    leading = themeSwatch,
-                )
-            }
+        PanelSectionLabel(stringResource(R.string.theme_sheet_title), colors)
+        ReaderThemeChips(selected = appSettings.theme, colors = colors) { theme ->
+            onUpdateApp { it.copy(theme = theme, followSystemTheme = false) }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1237,6 +1279,16 @@ fun ReaderSettingsControls(
                 checked = settings.bookStyles,
                 onCheckedChange = { onUpdate { s -> s.copy(bookStyles = it) } },
             )
+            if (isMarkdown) {
+                PanelDivider(colors)
+                SettingToggleRow(
+                    icon = Icons.Rounded.Description,
+                    title = stringResource(R.string.reader_show_note_properties),
+                    colors = colors,
+                    checked = settings.showMarkdownProperties,
+                    onCheckedChange = { checked -> onUpdate { it.copy(showMarkdownProperties = checked) } },
+                )
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1525,6 +1577,158 @@ private fun StepperGroup(
             onStep = onIncrease,
             content = increase,
         )
+    }
+}
+
+@Composable
+internal fun ReaderThemeChips(
+    selected: AppTheme,
+    colors: ReaderColors,
+    onSelect: (AppTheme) -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    val haptics = LocalHapticFeedback.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val themes = AppTheme.entries
+        val columns = if (maxWidth < 280.dp || fontScale >= 1.75f) 2 else themes.size
+        Column(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            themes.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    row.forEach { theme ->
+                        val isSelected = theme == selected
+                        ReaderThemeCard(
+                            theme = theme,
+                            selected = isSelected,
+                            colors = colors,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(theme)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderThemeCard(
+    theme: AppTheme,
+    selected: Boolean,
+    colors: ReaderColors,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val pageBg = theme.readingPageBackground
+    val pageInk = theme.readingPageText
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.onChrome.copy(alpha = 0.16f),
+        animationSpec = tween(160),
+        label = "themeCardBorder",
+    )
+    val badgeProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(160),
+        label = "themeCardBadge",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "themeCardPress",
+    )
+    val label = stringResource(theme.displayNameRes)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 84.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(shape)
+            .background(pageBg)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = borderColor,
+                shape = shape,
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        if (badgeProgress > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(18.dp)
+                    .graphicsLayer {
+                        scaleX = badgeProgress
+                        scaleY = badgeProgress
+                        alpha = badgeProgress
+                    }
+                    .clip(CircleShape)
+                    .background(colors.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = colors.onAccent,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.Center)
+                .padding(horizontal = 4.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = "Aa",
+                fontFamily = LiterataFamily,
+                fontSize = 26.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Normal,
+                color = pageInk,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = pageInk,
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.5.sp,
+                    maxFontSize = 12.5.sp,
+                    stepSize = 0.5.sp,
+                ),
+            )
+        }
     }
 }
 

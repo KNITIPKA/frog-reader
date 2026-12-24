@@ -80,6 +80,9 @@ object BookParsers {
     ): Pair<BookFormat, File> {
         targetDir.mkdirs()
         val header = source.inputStream().use { readPrefix(it, 68) }
+        if (originalName?.endsWith(".${MarkdownBundleArchive.EXTENSION}", ignoreCase = true) == true) {
+            return storeMarkdownBundle(source, targetDir, id)
+        }
         // PDF contents are opened only by isolated PDF workers. A bounded
         // signature check is enough to route the file without touching its object
         // graph, embedded streams or images in the app process. The loader will
@@ -102,6 +105,7 @@ object BookParsers {
         }
 
         if (header.size >= 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()) {
+            MarkdownBundleArchive.checkImportDirectory(source)
             ZipFile(source).use { zip ->
                 val budget = ArchiveResourceBudget(zip, limits)
                 if (zip.getEntry("META-INF/container.xml") != null) {
@@ -123,6 +127,9 @@ object BookParsers {
                     val target = File(targetDir, "$id.fb2.zip")
                     moveFile(source, target)
                     return BookFormat.FB2 to target
+                }
+                if (zip.entries().asSequence().any { !it.isDirectory && MarkdownBundleArchive.isNote(it.name) }) {
+                    return storeMarkdownBundle(source, targetDir, id)
                 }
             }
             throw IOException("Unsupported zip archive: neither EPUB nor FB2")
@@ -153,7 +160,9 @@ object BookParsers {
         BookFormat.EPUB -> EpubParser.parseMetadata(file)
         BookFormat.FB2 -> Fb2Parser.parseMetadata { openFb2InputStream(file) }
         BookFormat.MOBI -> MobiParser.parseMetadata(file)
-        BookFormat.TXT, BookFormat.MD -> TextBookParser.parseMetadata(file, format)
+        BookFormat.MD -> if (MarkdownBundleArchive.isBundle(file)) MarkdownBundleParser.metadata(file)
+            else TextBookParser.parseMetadata(file, format)
+        BookFormat.TXT -> TextBookParser.parseMetadata(file, format)
         // Synchronous callers get a validated fallback. BookRepository augments it
         // with metadata and first-page art from the isolated worker during staging.
         BookFormat.PDF -> {
@@ -168,8 +177,17 @@ object BookParsers {
         BookFormat.EPUB -> EpubParser.parseContent(file, imagesDir)
         BookFormat.FB2 -> Fb2Parser.parseContent(file, imagesDir)
         BookFormat.MOBI -> MobiParser.parseContent(file, imagesDir)
-        BookFormat.TXT, BookFormat.MD -> TextBookParser.parseContent(file, format)
+        BookFormat.MD -> if (MarkdownBundleArchive.isBundle(file)) MarkdownBundleParser.parse(file)
+            else TextBookParser.parseContent(file, format)
+        BookFormat.TXT -> TextBookParser.parseContent(file, format)
         BookFormat.PDF -> throw IOException("PDF documents use the native PDF reader")
+    }
+
+    private fun storeMarkdownBundle(source: File, targetDir: File, id: String): Pair<BookFormat, File> {
+        MarkdownBundleArchive(source).use { it.verifyContents() }
+        val target = File(targetDir, "$id.${MarkdownBundleArchive.EXTENSION}")
+        moveFile(source, target)
+        return BookFormat.MD to target
     }
 
     /** Preserves compound `.fb2.zip` extensions when deriving library filenames. */

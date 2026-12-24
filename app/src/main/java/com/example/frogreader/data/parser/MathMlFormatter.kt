@@ -33,6 +33,7 @@ internal class MathMlFormatter(
     private val acceptExternalLink: (String) -> Boolean,
     private val onInternalLink: (String) -> Unit,
     private val resolveAuthorStyle: (Element) -> SpanStyle?,
+    private val isDisplayMath: (Element) -> Boolean,
 ) {
 
     init {
@@ -67,6 +68,8 @@ internal class MathMlFormatter(
             description = accessibilityLabel(math) ?: fallback.text,
             wholeStyles = fallback.spanStyles.filter { it.start == 0 && it.end == fallback.length }
                 .map { RubySpan.from(it.item, 0, 0) },
+            display = isDisplayMath(math),
+            tag = math.attr("data-frogreader-math-tag").takeIf(String::isNotEmpty),
         ))
         if (payload == null) {
             out.appendAnnotated(fallback)
@@ -396,7 +399,7 @@ internal class MathMlFormatter(
             return
         }
         val width = element.attr("width").trim().lowercase()
-        if (width.startsWith("0") || width.startsWith("-")) return
+        if (width.startsWith("-") || width.isNotEmpty() && nativeMathSpaceEm(width) == 0f) return
         out.text(" ")
     }
 

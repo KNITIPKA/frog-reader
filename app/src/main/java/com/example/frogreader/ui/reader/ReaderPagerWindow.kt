@@ -5,12 +5,13 @@ internal class ReaderPagerWindow(
     val realPageCount: Int,
     val loadingBefore: Boolean,
     val completionAfter: Boolean,
+    val hasAfterPage: Boolean = true,
 ) {
     init { require(realPageCount > 0) }
 
     val firstContentPage: Int = if (loadingBefore) 1 else 0
     val afterPage: Int = firstContentPage + realPageCount
-    val pageCount: Int = afterPage + 1
+    val pageCount: Int = if (hasAfterPage) afterPage + 1 else firstContentPage + realPageCount
 
     fun contentPage(pagerPage: Int): Int? = (pagerPage - firstContentPage)
         .takeIf { it in 0 until realPageCount }
