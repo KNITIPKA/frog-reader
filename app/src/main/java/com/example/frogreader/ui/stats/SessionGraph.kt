@@ -27,12 +27,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
@@ -360,6 +362,7 @@ private fun Session.dayLabel(): String = runCatching { LocalDate.parse(day).form
 @Composable
 private fun SessionCurve(items: List<Session>, cursor: Int, onCursor: (Int) -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val lineColor = colors.primary
     val gridColor = colors.outlineVariant.copy(alpha = 0.5f)
     val cardBg = colors.cardSurface
@@ -371,9 +374,9 @@ private fun SessionCurve(items: List<Session>, cursor: Int, onCursor: (Int) -> U
         modifier
             // The marker itself answers the touch.
             .clickable(interactionSource = null, indication = null) { currentOnCursor((currentCursor + 1) % items.size) }
-            .pointerInput(items.size) {
+            .pointerInput(items.size, rtl) {
                 val inset = 4.dp.toPx()
-                fun under(x: Float) = ((x - inset) / (size.width - inset * 2) * items.lastIndex).roundToInt().coerceIn(0, items.lastIndex)
+                fun under(x: Float) = (((if (rtl) size.width - x else x) - inset) / (size.width - inset * 2) * items.lastIndex).roundToInt().coerceIn(0, items.lastIndex)
                 detectHorizontalDragGestures(onDragStart = { currentOnCursor(under(it.x)) }) { change, _ ->
                     change.consume()
                     currentOnCursor(under(change.position.x))
@@ -381,7 +384,9 @@ private fun SessionCurve(items: List<Session>, cursor: Int, onCursor: (Int) -> U
             },
     ) {
         Spacer(
-            Modifier.fillMaxSize().padding(vertical = 7.dp, horizontal = 4.dp).drawWithCache {
+            Modifier.fillMaxSize().padding(vertical = 7.dp, horizontal = 4.dp)
+                // Time goes the way reading does, like the dates under it.
+                .graphicsLayer { scaleX = if (rtl) -1f else 1f }.drawWithCache {
                 val h = size.height
                 val w = size.width
                 val points = items.mapIndexed { idx, s -> Offset(w * idx / items.lastIndex.coerceAtLeast(1), h * (1f - s.to.coerceIn(0f, 1f))) }

@@ -704,7 +704,7 @@ private fun StorageOptimizeCard(
                 } else {
                     0f
                 }
-                val percentFormat = remember { NumberFormat.getPercentInstance() }
+                val percentFormat = remember { NumberFormat.getPercentInstance(appUiLocale()) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

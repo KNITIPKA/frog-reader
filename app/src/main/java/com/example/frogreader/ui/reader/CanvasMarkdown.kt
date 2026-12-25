@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -782,7 +783,7 @@ internal fun CanvasMarkdownContent(
                     Text(
                         text = styled,
                         color = colors.text,
-                        style = TextStyle(
+                        style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                             fontSize = size,
                             lineHeight = line,
                             fontWeight = FontWeight.Bold,
@@ -797,7 +798,7 @@ internal fun CanvasMarkdownContent(
                     Text(
                         text = styled,
                         color = colors.text,
-                        style = TextStyle(fontSize = bodySize, lineHeight = bodyLine),
+                        style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = bodySize, lineHeight = bodyLine),
                     )
                 }
 
@@ -842,7 +843,7 @@ internal fun CanvasMarkdownContent(
                                 Text(
                                     text = block.orderedNumber,
                                     color = colors.secondaryText,
-                                    style = TextStyle(
+                                    style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                         fontSize = bodySize,
                                         lineHeight = bodyLine,
                                         fontWeight = FontWeight.Medium,
@@ -854,7 +855,7 @@ internal fun CanvasMarkdownContent(
                                 Text(
                                     text = "•",
                                     color = colors.secondaryText,
-                                    style = TextStyle(
+                                    style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                         fontSize = bodySize,
                                         lineHeight = bodyLine,
                                         fontWeight = FontWeight.Bold,
@@ -866,7 +867,7 @@ internal fun CanvasMarkdownContent(
                             text = styled,
                             color = if (block.checked == true) colors.secondaryText else colors.text,
                             textDecoration = if (block.checked == true) TextDecoration.LineThrough else TextDecoration.None,
-                            style = TextStyle(fontSize = bodySize, lineHeight = bodyLine),
+                            style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = bodySize, lineHeight = bodyLine),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -894,7 +895,7 @@ internal fun CanvasMarkdownContent(
                             Text(
                                 text = styled,
                                 color = colors.secondaryText,
-                                style = TextStyle(
+                                style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                     fontSize = bodySize,
                                     lineHeight = bodyLine,
                                     fontStyle = FontStyle.Italic,
@@ -920,7 +921,7 @@ internal fun CanvasMarkdownContent(
                         Text(
                             text = block.title,
                             color = calloutPalette.titleColor,
-                            style = TextStyle(
+                            style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                 fontSize = if (compact) 13.sp else 14.sp,
                                 lineHeight = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -934,7 +935,7 @@ internal fun CanvasMarkdownContent(
                             Text(
                                 text = styled,
                                 color = colors.text,
-                                style = TextStyle(fontSize = bodySize, lineHeight = bodyLine),
+                                style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = bodySize, lineHeight = bodyLine),
                             )
                         }
                     }
@@ -955,7 +956,7 @@ internal fun CanvasMarkdownContent(
                             Text(
                                 text = block.language.uppercase(Locale.ROOT),
                                 color = colors.codeHeaderText,
-                                style = TextStyle(
+                                style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 0.5.sp,
@@ -965,7 +966,7 @@ internal fun CanvasMarkdownContent(
                         Text(
                             text = block.code,
                             color = colors.text,
-                            style = TextStyle(
+                            style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = if (compact) 11.5.sp else 12.5.sp,
                                 lineHeight = if (compact) 16.sp else 18.sp,
@@ -996,7 +997,7 @@ internal fun CanvasMarkdownContent(
                                         color = colors.text,
                                         maxLines = if (compact) 2 else 4,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = TextStyle(
+                                        style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                             fontSize = if (compact) 11.5.sp else 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         ),
@@ -1024,7 +1025,7 @@ internal fun CanvasMarkdownContent(
                                         color = colors.text,
                                         maxLines = if (compact) 2 else 6,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = TextStyle(fontSize = if (compact) 11.5.sp else 13.sp),
+                                        style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = if (compact) 11.5.sp else 13.sp),
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -1049,7 +1050,7 @@ internal fun CanvasMarkdownContent(
                         Text(
                             text = block.alt ?: block.target.substringAfterLast('/'),
                             color = colors.secondaryText,
-                            style = TextStyle(fontSize = 12.sp, fontStyle = FontStyle.Italic),
+                            style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 12.sp, fontStyle = FontStyle.Italic),
                         )
                     }
                 }

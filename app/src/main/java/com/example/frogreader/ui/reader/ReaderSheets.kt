@@ -112,6 +112,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -125,8 +126,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
@@ -663,6 +666,7 @@ private fun QuotesTab(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "“${quote.text}”",
+                        textAlign = TextAlign.Start,
                         style = MaterialTheme.typography.bodyMedium,
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     )
@@ -1816,25 +1820,27 @@ internal fun SettingSlider(
 ) {
     val currentOnChange by rememberUpdatedState(onChange)
     val shown = value.coerceIn(0f, 1f)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    fun at(x: Float, width: Int) = ((if (rtl) width - x else x) / width).coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
             .height(28.dp)
-            .pointerInput(Unit) {
+            .pointerInput(rtl) {
                 detectTapGestures { offset ->
-                    currentOnChange((offset.x / size.width).coerceIn(0f, 1f))
+                    currentOnChange(at(offset.x, size.width))
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(rtl) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    currentOnChange((change.position.x / size.width).coerceIn(0f, 1f))
+                    currentOnChange(at(change.position.x, size.width))
                 }
             },
     ) {
         val active = colors.progress
         val inactive = colors.track
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = if (rtl) -1f else 1f }) {
             val w = size.width
             val trackHeight = 6.dp.toPx()
             val top = (size.height - trackHeight) / 2

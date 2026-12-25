@@ -12,6 +12,7 @@ use crate::frb_model::{
     FrbTableCell, FrbTableElement, FrbTableRow, FrbTextRange, FrbTextUnit,
     COMPOSE_COLOR_UNSPECIFIED,
 };
+use crate::language::resolve_language;
 use crate::{css_color, css_computed, css_computed_model, css_shorthand};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -390,8 +391,10 @@ impl UnresolvedFb2Book {
             .filter(|(_, (ch_idx, _))| (*ch_idx as usize) <= end_chapter_inclusive)
             .cloned()
             .collect();
-        let language = normalize_language_tag(self.declared_language.as_deref())
-            .or_else(|| detect_language_from_chapters(&self.chapters).map(str::to_owned));
+        let language = resolve_language(
+            normalize_language_tag(self.declared_language.as_deref()),
+            detect_language_from_chapters(&self.chapters),
+        );
         Ok(ParsedBook {
             chapters: resolved_chapters,
             notes: Vec::new(),
@@ -427,8 +430,10 @@ impl UnresolvedFb2Book {
                 }
             })
             .collect();
-        let language = normalize_language_tag(self.declared_language.as_deref())
-            .or_else(|| detect_language_from_chapters(&resolved_chapters).map(str::to_owned));
+        let language = resolve_language(
+            normalize_language_tag(self.declared_language.as_deref()),
+            detect_language_from_chapters(&resolved_chapters),
+        );
         Ok(ParsedBook {
             chapters: resolved_chapters,
             notes: resolved_notes,

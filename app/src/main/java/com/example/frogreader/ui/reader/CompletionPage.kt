@@ -74,6 +74,8 @@ import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.ui.profile.starRatingDrag
+import com.example.frogreader.ui.settings.appUiLocale
+import com.example.frogreader.ui.theme.farEdge
 import java.io.File
 import java.text.NumberFormat
 import java.time.ZoneId
@@ -230,7 +232,7 @@ private fun CompletionRating(rating: Int?, onChange: (Int?) -> Unit, enabled: Bo
     val displayedRating = drag.displayedRating
     val value = displayedRating?.let {
         stringResource(R.string.reading_log_reader_rating_value,
-            NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(it / 2.0))
+            NumberFormat.getNumberInstance(appUiLocale()).apply { maximumFractionDigits = 1 }.format(it / 2.0))
     }
     val ratingState = value ?: stringResource(R.string.reading_log_unrated)
     val clearLabel = stringResource(R.string.reading_log_clear_rating)
@@ -304,7 +306,7 @@ private fun StatRow(icon: ImageVector, label: String, value: String, colors: Rea
         Text(label, Modifier.weight(0.46f), style = MaterialTheme.typography.bodyMedium, color = colors.secondaryText)
         Spacer(Modifier.width(12.dp))
         Text(value, Modifier.weight(0.54f), style = MaterialTheme.typography.bodyMedium, color = colors.text,
-            fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+            fontWeight = FontWeight.Medium, textAlign = farEdge)
     }
 }
 

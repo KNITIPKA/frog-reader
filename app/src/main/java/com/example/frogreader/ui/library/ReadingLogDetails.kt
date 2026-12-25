@@ -3,6 +3,7 @@ package com.example.frogreader.ui.library
 import androidx.compose.foundation.text.selection.SelectionContainer
 import com.example.frogreader.ui.components.FrogMenu
 import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.turnedWhen
 import com.example.frogreader.ui.motion.progressFill
@@ -378,7 +379,7 @@ internal fun NoReadingYet(book: Book, onRate: ((Int?) -> Unit)?, onEditReview: (
 @Composable
 private fun ReadingPercent(percent: Int) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.Bottom) {
+    OnePhrase { Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.Bottom) {
         Text(
             percent.toString(),
             fontSize = 31.sp,
@@ -395,7 +396,7 @@ private fun ReadingPercent(percent: Int) {
             color = colors.primary,
             modifier = Modifier.padding(bottom = 2.dp, start = 1.dp),
         )
-    }
+    } }
 }
 
 /** [queueNote] is why the book was put in the queue. */

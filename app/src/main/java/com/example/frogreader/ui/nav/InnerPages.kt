@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,10 +63,11 @@ internal fun <T : Any> InnerPages(
             throw cancelled
         }
     }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier) {
         stage.pages.forEach { page ->
             key(page.key) {
-                Box(Modifier.fillMaxSize().onStage(stage, page).ignoreTouch(page.leaving)) {
+                Box(Modifier.fillMaxSize().onStage(stage, page, rtl).ignoreTouch(page.leaving)) {
                     saved.SaveableStateProvider(page.key) { content(page.entry) }
                 }
             }

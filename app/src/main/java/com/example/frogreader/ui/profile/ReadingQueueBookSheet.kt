@@ -95,8 +95,9 @@ internal fun QueueBookSheet(
     val rank = stringResource(R.string.rq_index, index + 1, entries.size)
     var measured by remember(entry.id) { mutableIntStateOf(0) }
     val height = if (measured > 0) with(LocalDensity.current) { measured.toDp() } else 360.dp
+    val step = FrogMotion.rememberStep()
     AnimatedContent(targetState = choosingPosition, label = "queue position",
-        transitionSpec = { FrogMotion.step(targetState) }) { showingPositions ->
+        transitionSpec = { step(targetState) }) { showingPositions ->
         if (showingPositions) {
             QueuePositions(entries, index, rank, back, close, move, Modifier.height(height))
         } else {

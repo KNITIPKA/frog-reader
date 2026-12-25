@@ -20,9 +20,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 
 /**
  * How everything outside the reader moves. Springs, never fixed times: a new touch takes over from
@@ -75,15 +79,23 @@ internal object FrogMotion {
 
     /**
      * Steps inside one page or panel: deeper and later come from the right, back and earlier from the left.
-     * The old step leaves at the same pace, so they read as neighbours.
+     * The old step leaves at the same pace, so they read as neighbours. On a right-to-left phone all of it is
+     * the other way round, so screens take it from [rememberStep].
      */
-    fun step(forward: Boolean): ContentTransform {
-        val side = if (forward) 1 else -1
+    fun step(forward: Boolean, rtl: Boolean = false): ContentTransform {
+        val side = if (forward != rtl) 1 else -1
         return ContentTransform(
             targetContentEnter = slideInHorizontally(moveOffset) { side * it / 6 } + fadeIn(takeOver),
             initialContentExit = slideOutHorizontally(moveOffset) { -side * it / 6 } + fadeOut(makeWay),
             sizeTransform = SizeTransform(clip = false) { _, _ -> moveSize },
         )
+    }
+
+    /** [step] for the side this phone reads from. */
+    @Composable
+    fun rememberStep(): (forward: Boolean) -> ContentTransform {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        return remember(rtl) { { forward -> step(forward, rtl) } }
     }
 
     /** Something settling into place over the page: a closing welcome screen, a preview. */

@@ -323,9 +323,7 @@ object MobiParser {
                 exactDocuments = exactNoteDocuments,
             ),
             linkTargets = anchorLocations.filterKeys { it in linkTargets },
-            language = LanguageTag.normalize(
-                section.exth.string(Exth.LANGUAGE, mobi.charset),
-            ) ?: LanguageTag.detectFromChapters(chapters),
+            language = LanguageTag.ofBook(section.exth.string(Exth.LANGUAGE, mobi.charset), chapters),
         )
     }
 
@@ -577,9 +575,7 @@ object MobiParser {
             ),
             linkTargets = anchorLocations.filterKeys { it in linkTargets },
             fonts = fonts.values.toList(),
-            language = LanguageTag.normalize(
-                section.exth.string(Exth.LANGUAGE, mobi.charset),
-            ) ?: LanguageTag.detectFromChapters(chapters),
+            language = LanguageTag.ofBook(section.exth.string(Exth.LANGUAGE, mobi.charset), chapters),
         )
     }
 

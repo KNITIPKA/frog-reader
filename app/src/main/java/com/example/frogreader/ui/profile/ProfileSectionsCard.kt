@@ -37,6 +37,7 @@ import com.example.frogreader.R
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.farEdge
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.onHighlightSurface
 
@@ -151,7 +152,7 @@ private fun ProfileSectionRow(
                     countLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 13.5.sp),
                     color = scheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
+                    textAlign = farEdge,
                     maxLines = 1,
                     autoSize = TextAutoSize.StepBased(8.5.sp, 11.5.sp, 0.25.sp),
                 )

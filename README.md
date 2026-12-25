@@ -67,7 +67,7 @@ No accounts, ads, or telemetry. Export full backups (with book files) or lightwe
 - [ ] **Reading analytics** — detailed statistics and insights into reading habits.
 - [ ] **Achievements** — reading milestones and unlockable achievements.
 - [ ] **OLED theme** — a true-black theme for OLED and AMOLED displays.
-- [ ] **RTL support** — full right-to-left text rendering, layout, and navigation for languages such as Arabic and Hebrew.
+- [x] **RTL support** — full right-to-left text rendering, layout, and navigation for languages such as Arabic and Hebrew.
 - [ ] **Localization** — multilingual interface with translations beyond English.
 - [ ] **F-Droid release** — distribution through the F-Droid repository.
 

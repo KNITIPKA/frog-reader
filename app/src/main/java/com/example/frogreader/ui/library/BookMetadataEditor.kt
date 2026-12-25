@@ -66,6 +66,7 @@ import com.example.frogreader.ui.dock.dockSave
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.profile.ReadingLogRatingEditor
+import com.example.frogreader.ui.theme.sided
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
@@ -370,7 +371,7 @@ private fun CoverAndIdentityEditorCard(
                             lineHeight = 24.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.onSurface,
-                        ),
+                        ).sided(),
                         maxLines = 3,
                         cursorBrush = SolidColor(colors.primary),
                         keyboardOptions = KeyboardOptions(
@@ -477,7 +478,7 @@ private fun CoverAndIdentityEditorCard(
                                     lineHeight = 22.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurface,
-                                ),
+                                ).sided(),
                                 maxLines = 2,
                                 cursorBrush = SolidColor(colors.primary),
                                 keyboardOptions = KeyboardOptions(

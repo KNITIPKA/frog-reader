@@ -53,10 +53,11 @@ internal fun AboutLicensesDialog(initialPage: AboutLicensePage, onDismiss: () ->
                     listOf(stringResource(R.string.settings_about_license_app), stringResource(R.string.settings_about_license_third_party)),
                     page.ordinal, enabled = true, { page = AboutLicensePage.entries[it] }, Modifier.padding(bottom = 14.dp),
                 )
+                val step = FrogMotion.rememberStep()
                 AnimatedContent(
                     targetState = page,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    transitionSpec = { FrogMotion.step(forward = targetState > initialState) },
+                    transitionSpec = { step(targetState > initialState) },
                     label = "licensePage",
                 ) { LicenseTexts(it) }
             }

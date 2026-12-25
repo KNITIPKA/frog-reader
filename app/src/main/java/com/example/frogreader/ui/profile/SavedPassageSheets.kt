@@ -52,6 +52,7 @@ import com.example.frogreader.ui.motion.awaitArrival
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
 import com.example.frogreader.ui.theme.sheetControl
+import com.example.frogreader.ui.theme.sided
 import kotlinx.coroutines.launch
 
 /** Everything that can be done with one saved quote or bookmark. Exactly one of the two is set. */
@@ -72,8 +73,9 @@ internal fun SavedPassageSheet(
     val text = quote?.text ?: bookmark?.let { bookmarkExcerpt(it.preview) }.orEmpty()
     val shared = remember(text, book.title, book.author) { formatQuoteForCopy(text, book.title, book.author) }
     FrogSheet(onDismiss, onBack = if (removing) ({ removing = false }) else null) { close ->
+        val step = FrogMotion.rememberStep()
         AnimatedContent(removing, label = "saved passage page",
-            transitionSpec = { FrogMotion.step(forward = targetState) }) { asking ->
+            transitionSpec = { step(targetState) }) { asking ->
             Column(Modifier.fillMaxWidth()) {
                 PassageSheetHeading(
                     if (!asking) place else stringResource(if (quote != null) R.string.quotes_bookmarks_remove_quote_title
@@ -180,7 +182,7 @@ internal fun ThoughtSheet(
         val label = stringResource(R.string.quotes_bookmarks_my_thoughts)
         BasicTextField(
             value = shown.text, onValueChange = onChange, enabled = !slow, minLines = 4, maxLines = 9,
-            textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.onSurface),
+            textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.onSurface).sided(),
             cursorBrush = SolidColor(colors.primary),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
                 .onGloballyPositioned { arrival[0] = it.boundsInWindow().run { if (height > 0f) top else Float.NaN } }

@@ -50,7 +50,7 @@ fun FrogReaderTheme(
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
-            typography = typography,
+            typography = typography.sided(),
             content = content,
         )
     }

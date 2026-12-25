@@ -131,6 +131,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
@@ -1076,7 +1077,7 @@ private fun CanvasGroupLabelSlot(
                     color = palette.groupLabelText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
+                    style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
@@ -1127,7 +1128,7 @@ private fun CanvasEdgeLabelSlot(
                     color = palette.edgeLabelText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
+                    style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                     ),
@@ -1279,7 +1280,7 @@ private fun CanvasCardBox(
                         Text(
                             text = node.text,
                             color = colors.text,
-                            style = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp),
+                            style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 13.5.sp, lineHeight = 19.sp),
                             modifier = Modifier.padding(14.dp),
                         )
                     }
@@ -1318,7 +1319,7 @@ private fun CanvasCardBox(
                                     color = colors.text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
+                                    style = TextStyle(textDirection = TextDirection.ContentOrLtr,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
@@ -1330,7 +1331,7 @@ private fun CanvasCardBox(
                                         color = colors.secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = TextStyle(fontSize = 11.sp),
+                                        style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 11.sp),
                                         modifier = Modifier.widthIn(max = 96.dp),
                                     )
                                 }
@@ -1351,7 +1352,7 @@ private fun CanvasCardBox(
                                     Text(
                                         text = resolved.displayTitle,
                                         color = colors.secondaryText,
-                                        style = TextStyle(fontSize = 13.sp),
+                                        style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 13.sp),
                                         modifier = Modifier.padding(12.dp),
                                     )
                                 }
@@ -1438,13 +1439,13 @@ private fun CanvasCardBox(
                                 color = colors.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                                style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                             )
                             Text(
                                 text = stringResource(R.string.reader_bundle_canvas_link_badge),
                                 color = colors.secondaryText,
                                 maxLines = 1,
-                                style = TextStyle(fontSize = 11.sp),
+                                style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 11.sp),
                             )
                         }
                     }
@@ -1453,7 +1454,7 @@ private fun CanvasCardBox(
                         color = colors.accent,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                        style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 12.sp, lineHeight = 16.sp),
                     )
                 }
             }
@@ -1498,7 +1499,7 @@ private fun CanvasAttachmentFileCard(
             color = colors.text,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
         )
         if (subtitle.isNotBlank()) {
             Spacer(Modifier.height(3.dp))
@@ -1507,7 +1508,7 @@ private fun CanvasAttachmentFileCard(
                 color = colors.secondaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 11.5.sp),
+                style = TextStyle(textDirection = TextDirection.ContentOrLtr, fontSize = 11.5.sp),
             )
         }
     }

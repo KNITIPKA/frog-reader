@@ -39,7 +39,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as lerpFloat
 import com.example.frogreader.ui.dock.dockBarHeight
@@ -140,6 +142,9 @@ internal fun DockMorphContainer(
     val menuShape = RoundedCornerShape(24.dp)
     val swipeEnabled = hero != null && hero.onDismiss != null && !importExpanded && onLibrary && dismissingKey != hero.key
 
+    // It is thrown towards the side reading comes from: left, or right on a right-to-left phone.
+    val outwards = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+
     // Outer Layout reserves the dynamic 6dp bottom gap outside the clipped card.
     // Clip only at the bottom edge (top of the segmented bar) so horizontal swipe-left
     // can glide freely off-screen while vertical tuck never peeks through the 3dp bar gaps.
@@ -163,7 +168,7 @@ internal fun DockMorphContainer(
                     .onSizeChanged { cardWidthPx = it.width }
                     .then(
                         if (swipeEnabled) {
-                            Modifier.pointerInput(hero.key) {
+                            Modifier.pointerInput(hero.key, outwards) {
                                 val velocityTracker = VelocityTracker()
                                 var crossedThreshold = false
                                 var activeDrag = false
@@ -174,12 +179,13 @@ internal fun DockMorphContainer(
                                         activeDrag = true
                                         scope.launch { swipeOffsetX.stop() }
                                     },
-                                    onHorizontalDrag = { change, dragAmount ->
+                                    onHorizontalDrag = { change, dragged ->
+                                        val dragAmount = dragged * outwards
                                         if (!activeDrag) return@detectHorizontalDragGestures
                                         change.consume()
                                         velocityTracker.addPointerInputChange(change)
                                         val current = swipeOffsetX.value
-                                        // Swipe left tracks 1:1; right drag gives subtle rubber-band tension.
+                                        // A swipe away tracks 1:1; the other way gives subtle rubber-band tension.
                                         val maxRight = with(density) { 26.dp.toPx() }
                                         val next = when {
                                             current + dragAmount <= 0f -> current + dragAmount
@@ -207,7 +213,7 @@ internal fun DockMorphContainer(
                                     onDragEnd = {
                                         activeDrag = false
                                         val width = cardWidthPx.coerceAtLeast(1).toFloat()
-                                        val velocityX = velocityTracker.calculateVelocity().x
+                                        val velocityX = velocityTracker.calculateVelocity().x * outwards
                                         val flingThresholdPx = with(density) { 620.dp.toPx() }
                                         val minFlingDragPx = with(density) { 18.dp.toPx() }
                                         val shouldDismiss = swipeOffsetX.value <= -width * 0.28f ||
@@ -248,7 +254,7 @@ internal fun DockMorphContainer(
                         val swipeAlpha = lerpFloat((1f - dragProgress * 1.08f).coerceIn(0f, 1f), 1f, m)
                         val swipeScale = lerpFloat(1f, 0.95f, dragProgress * (1f - m))
                         transformOrigin = TransformOrigin(0.5f, 1f)
-                        translationX = dragX * (1f - m)
+                        translationX = dragX * (1f - m) * outwards
                         translationY = (1f - eff) * 14.dp.toPx()
                         scaleX = swipeScale * tuckScale
                         scaleY = swipeScale * tuckScale

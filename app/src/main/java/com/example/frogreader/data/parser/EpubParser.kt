@@ -577,9 +577,7 @@ object EpubParser {
                 else -> spine
             }
             val publisherDocuments = mutableMapOf<String, PublisherDocumentInfo>()
-            val metadataLanguage = LanguageTag.normalize(
-                opf.dcFields("language").firstOrNull()?.text,
-            )
+            val metadataLanguage = opf.dcFields("language").firstOrNull()?.text
             val fb2EpubConversion = opf.metadata.any {
                 it.tag.equals("meta", ignoreCase = true) && it.name.equals("FB2EPUB.version", ignoreCase = true)
             }
@@ -692,7 +690,7 @@ object EpubParser {
                     notes = notes,
                     linkTargets = navTargets.filterKeys { it in linkTargets },
                     fonts = fonts.values.toList(),
-                    language = metadataLanguage ?: LanguageTag.detectFromChapters(chapters),
+                    language = LanguageTag.ofBook(metadataLanguage, chapters),
                     linkedDocuments = linkedDocuments.toMap(),
                     linkedDocumentTargets = linkedLocations.filterKeys { it in linkTargets },
                     navigation = navigation,

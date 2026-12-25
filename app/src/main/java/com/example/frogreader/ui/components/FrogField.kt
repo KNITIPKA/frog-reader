@@ -45,6 +45,7 @@ import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.profile.Fading
 import com.example.frogreader.ui.profile.Unfolding
 import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.sided
 
 @Composable
 internal fun EditorLabel(text: String, modifier: Modifier = Modifier) {
@@ -93,7 +94,7 @@ internal fun FrogField(
             EditorLabel(label, Modifier.weight(1f))
             Fading(note != null) { EditorLabel(rememberLast(note).orEmpty()) }
         }
-        val style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = colors.onSurface)
+        val style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = colors.onSurface).sided()
         BasicTextField(
             field,
             {

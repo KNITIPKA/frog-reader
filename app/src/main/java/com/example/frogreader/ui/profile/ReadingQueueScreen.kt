@@ -366,7 +366,8 @@ internal fun ReadingQueueContent(
                 // The page that leaves keeps its own book while its data is already gone.
                 val formEditor = rememberLast(mountedEditor)
                 val menuPage = rememberLast(menuEntry?.let { it to menuIndex })
-                AnimatedContent(editing && mountedEditor != null, transitionSpec = { FrogMotion.step(targetState) }, label = "queue sheet") { form ->
+                val step = FrogMotion.rememberStep()
+                AnimatedContent(editing && mountedEditor != null, transitionSpec = { step(targetState) }, label = "queue sheet") { form ->
                     if (form && formEditor != null) Column {
                         // One frame later, so a message of the list that is just being taken away does not flash here.
                         var opened by remember { mutableStateOf(false) }

@@ -36,7 +36,9 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardSurface
+import com.example.frogreader.ui.theme.farEdge
 import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.theme.nearEdge
 import com.example.frogreader.ui.theme.onHighlightSurface
 import java.text.DateFormat
 import java.util.Date
@@ -84,7 +86,7 @@ internal fun BookAboutCard(
                 text = description,
                 foldedLines = 4,
                 expanded = expanded,
-                style = LocalTextStyle.current.copy(fontSize = 15.sp, lineHeight = 22.5.sp),
+                style = LocalTextStyle.current.copy(fontSize = 15.sp, lineHeight = 22.5.sp, textAlign = TextAlign.Start),
                 color = colors.onSurface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -309,7 +311,7 @@ private fun EditionFactRow(fact: EditionFact) {
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
-                    textAlign = if (stacked) TextAlign.Start else TextAlign.End,
+                    textAlign = if (stacked) nearEdge else farEdge,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 )
             }

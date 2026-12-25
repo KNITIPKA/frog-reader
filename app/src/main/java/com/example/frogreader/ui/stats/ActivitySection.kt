@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.model.GoalHistory
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
@@ -90,11 +91,12 @@ internal fun ActivitySection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val step = FrogMotion.rememberStep()
             AnimatedContent(
                 targetState = Triple(period, heading, summary),
                 modifier = Modifier.weight(1f),
                 contentKey = { (range, _, data) -> range to data.start },
-                transitionSpec = { periodMove(initialState.first, initialState.third.start, targetState.first, targetState.third.start) },
+                transitionSpec = { periodMove(step, initialState.first, initialState.third.start, targetState.first, targetState.third.start) },
                 label = "activitySummary",
             ) { (range, title, data) ->
                 val span = (minOf(data.end, today).toEpochDay() - data.start.toEpochDay() + 1L).toInt().coerceAtLeast(1)
@@ -136,11 +138,12 @@ internal fun ActivitySection(
         tonalElevation = 0.dp,
     ) {
         Box(Modifier.padding(14.dp)) {
+            val step = FrogMotion.rememberStep()
             AnimatedContent(
                 targetState = period to summary,
                 // The bars of a week stay and move to the values of the next one.
                 contentKey = { (range, data) -> range to data.start.takeIf { range != Period.WEEK } },
-                transitionSpec = { periodMove(initialState.first, initialState.second.start, targetState.first, targetState.second.start) },
+                transitionSpec = { periodMove(step, initialState.first, initialState.second.start, targetState.first, targetState.second.start) },
                 label = "activityChart",
             ) { (range, data) ->
                 if (range == Period.YEAR) MonthBars(
@@ -321,7 +324,7 @@ private fun GoalDaysRing(
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Swap(goalDays to totalDays) { (days, of) ->
-                Row(verticalAlignment = Alignment.Bottom) {
+                OnePhrase { Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         days.toString(),
                         fontSize = if (of >= 100) 18.sp else 22.sp,
@@ -339,7 +342,7 @@ private fun GoalDaysRing(
                         modifier = Modifier.padding(bottom = 1.dp),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     )
-                }
+                } }
             }
             Text(
                 stringResource(R.string.stats_goals),
@@ -354,6 +357,6 @@ private fun GoalDaysRing(
 }
 
 /** Later weeks, months and years come from the right. Another kind of period changes in place. */
-private fun AnimatedContentTransitionScope<*>.periodMove(fromPeriod: Period, from: LocalDate, toPeriod: Period, to: LocalDate): ContentTransform =
-    if (fromPeriod == toPeriod && from != to) FrogMotion.step(forward = to > from)
+private fun AnimatedContentTransitionScope<*>.periodMove(step: (Boolean) -> ContentTransform, fromPeriod: Period, from: LocalDate, toPeriod: Period, to: LocalDate): ContentTransform =
+    if (fromPeriod == toPeriod && from != to) step(to > from)
     else FrogMotion.swap() using SizeTransform { _, _ -> FrogMotion.moveSize }

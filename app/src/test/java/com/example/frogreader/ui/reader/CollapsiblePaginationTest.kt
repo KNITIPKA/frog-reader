@@ -53,6 +53,8 @@ class CollapsiblePaginationTest {
             val titleStart = 10.dp.roundToPx() + 14.dp.roundToPx() + 18.dp.roundToPx() + 8.dp.roundToPx()
             val insets = markdownFrameContentInsets(frames)
             assertEquals(titleStart, insets.first)
+            assertEquals("a right-to-left note is the same one mirrored", insets.second to insets.first,
+                markdownFrameContentInsets(frames, "ar"))
             val geometry = PublisherBoxGeometry.empty(360).withMarkdownFrameInsets(insets, 360)
             assertEquals(titleStart, geometry.contentLeftPx)
             assertEquals(360 - titleStart - insets.second, geometry.contentWidthPx)
@@ -378,7 +380,7 @@ class CollapsiblePaginationTest {
         assertEquals(listOf(0, 1, 2), visiblePages.flatMap { it.parts }.map { it.itemIndex })
 
         // PaginationSpec.key determinism, canonical ordering, and engine version bump.
-        assertEquals(28, LAYOUT_ENGINE_VERSION)
+        assertEquals(29, LAYOUT_ENGINE_VERSION)
         val baseSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = true)
         val hiddenPropsSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = false)
         val settingsHiddenPropsSpec = spec(settings = ReaderSettings(showMarkdownProperties = false))

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.model.GoalHistory
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
@@ -178,10 +179,14 @@ private fun ActivityHeading(activity: ReadingActivity, goal: Int, expanded: Bool
         Row(Modifier.heightIn(min = 34.dp).clearAndSetSemantics { contentDescription = streakDescription },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Icon(frogIcon(R.drawable.ic_fr_flame), null, Modifier.size(20.dp), tint = scheme.primary)
-            Text(activity.streak.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
-            Text(stringResource(if (activity.streak == 1) R.string.profile_day_in_row else R.string.profile_days_in_row),
-                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+            OnePhrase {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(activity.streak.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+                    Text(stringResource(if (activity.streak == 1) R.string.profile_day_in_row else R.string.profile_days_in_row),
+                        fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+                }
+            }
         }
         val actionLabel = stringResource(if (expanded) R.string.profile_goal_done else R.string.profile_goal_edit)
         val state = stringResource(if (expanded) R.string.profile_goal_expanded else R.string.profile_goal_collapsed)
@@ -192,8 +197,12 @@ private fun ActivityHeading(activity: ReadingActivity, goal: Int, expanded: Bool
                 .heightIn(min = 34.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(stringResource(R.string.profile_goal_short) + " ·", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
-            Text("${goal}m", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+            OnePhrase {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(stringResource(R.string.profile_goal_short) + " ·", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+                    Text("${goal}m", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+                }
+            }
             Swapping(expanded) {
                 Icon(frogIcon(if (it) R.drawable.ic_fr_check else R.drawable.ic_fr_pencil), null, Modifier.size(13.5.dp), tint = scheme.primary)
             }
@@ -212,9 +221,15 @@ private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int, fill: Ani
         progressBarRangeInfo = ProgressBarRangeInfo(activity.fraction, 0f..1f)
     }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.stats_goal_minutes, activity.minutes), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.profile_today), Modifier.weight(1f).padding(start = 4.dp),
-                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+            Box(Modifier.weight(1f)) {
+                OnePhrase {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.stats_goal_minutes, activity.minutes), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.profile_today), Modifier.padding(start = 4.dp),
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
             // The count follows the finger on the ruler at once; only the words change softly.
             Swapping(activity.minutesLeft, alignment = Alignment.CenterEnd, key = { it == 0L }) { left ->
                 Text(if (left == 0L) stringResource(R.string.profile_goal_reached) else stringResource(R.string.profile_minutes_left, left),

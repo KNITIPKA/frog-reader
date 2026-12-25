@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -134,10 +136,11 @@ internal fun AppPages(
     }
 
     val saved = rememberSaveableStateHolder()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier) {
         stage.pages.forEach { page ->
             key(page.key) {
-                Box(Modifier.fillMaxSize().onStage(stage, page).ignoreTouch(page.leaving)) {
+                Box(Modifier.fillMaxSize().onStage(stage, page, rtl).ignoreTouch(page.leaving)) {
                     val pageScope = remember(page) { PageScope(page) }
                     page.entry.LocalOwnersProvider(saved) {
                         screens.first { it.matches(page.entry.destination) }.content(pageScope, page.entry)
@@ -148,10 +151,11 @@ internal fun AppPages(
     }
 }
 
-internal fun <T> Modifier.onStage(stage: PageStage<T>, page: StagePage<T>): Modifier = graphicsLayer {
+/** New pages come from the side reading goes to: the right, or the left where [rtl]. */
+internal fun <T> Modifier.onStage(stage: PageStage<T>, page: StagePage<T>, rtl: Boolean): Modifier = graphicsLayer {
     val reader = stage.readerAbove(page)
     val away = if (page.reader) 0f else 1f - page.covers
-    translationX = size.width * (away - UnderShift * stage.covered(page))
+    translationX = size.width * (away - UnderShift * stage.covered(page)) * (if (rtl) -1 else 1)
     alpha = (if (page.reader) page.covers else 1f) * (1f - (reader?.covers ?: 0f))
     val scale = (if (page.reader) page.readerScale else 1f) * (reader?.behindReaderScale ?: 1f)
     scaleX = scale

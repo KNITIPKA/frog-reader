@@ -70,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 28
+const val LAYOUT_ENGINE_VERSION = 29
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(
@@ -614,7 +614,7 @@ private suspend fun paginateLayout(
                     enabled = spec.settings.bookStyles,
                     inlineWidths = inlineWidths,
                     viewportHeightPx = spec.contentHeightPx,
-                ).withMarkdownFrameInsets(markdownFrameContentInsets(nextSemanticFrames), spec.contentWidthPx)
+                ).withMarkdownFrameInsets(markdownFrameContentInsets(nextSemanticFrames, spec.language), spec.contentWidthPx)
                 when (val el = next.element) {
                     is ContentElement.Table -> {
                         // A table after a heading: keep two text lines' worth.
@@ -771,7 +771,7 @@ private suspend fun paginateLayout(
                 enabled = spec.settings.bookStyles,
                 inlineWidths = itemInlineWidths,
                 viewportHeightPx = spec.contentHeightPx,
-            ).withMarkdownFrameInsets(markdownFrameContentInsets(semanticFrames), spec.contentWidthPx)
+            ).withMarkdownFrameInsets(markdownFrameContentInsets(semanticFrames, spec.language), spec.contentWidthPx)
             // Short authored full-viewport flex pages begin as one group.
             // Oversized contents receive no centering spare and retain flow.
             if (pageHasParts && spec.settings.bookStyles &&

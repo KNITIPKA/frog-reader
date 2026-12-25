@@ -38,6 +38,7 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.MarkdownBoxKind
 import com.example.frogreader.data.model.MarkdownBoxMeta
 import com.example.frogreader.data.model.ParagraphStyle
+import com.example.frogreader.data.parser.LanguageTag
 import com.example.frogreader.ui.reader.selection.ReaderHighlights
 import com.example.frogreader.ui.reader.selection.readerHighlights
 import com.example.frogreader.ui.reader.selection.rememberTextFragment
@@ -124,8 +125,8 @@ internal fun RenderPart(
     val startingHeaderBox = remember(publisherBoxes, publisherStartsElement) {
         publisherBoxes.startingMarkdownHeaderBox(publisherStartsElement)
     }
-    val semanticContentInsets = remember(semanticFrameBoxes, density) {
-        with(density) { markdownFrameContentInsets(semanticFrameBoxes) }
+    val semanticContentInsets = remember(semanticFrameBoxes, density, language) {
+        with(density) { markdownFrameContentInsets(semanticFrameBoxes, language) }
     }
     val contentGeometry = boxGeometry.withMarkdownFrameInsets(semanticContentInsets, columnWidthPx)
     val effectiveBoxContentWidthPx = contentGeometry.contentWidthPx
@@ -242,6 +243,7 @@ internal fun RenderPart(
         }
 
         val columnLeftPx = with(density) { basePadding.toPx() }
+        val framesRtl = LanguageTag.isRtl(language)
         if (startingHeaderBox != null) {
             val headerMeta = startingHeaderBox.boxMeta
             if (headerMeta != null) {
@@ -273,9 +275,12 @@ internal fun RenderPart(
                             partStartsElement = publisherStartsElement,
                             partEndsElement = publisherEndsElement,
                             collapsedHeaderBoxId = if (isCollapsed) startingHeaderBox.id else null,
+                            rtl = framesRtl,
                         ),
                 ) {
-                    when (headerMeta.kind) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (framesRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    ) { when (headerMeta.kind) {
                         MarkdownBoxKind.CALLOUT -> MarkdownCalloutHeader(
                             meta = headerMeta,
                             title = resolvedTitle,
@@ -325,7 +330,7 @@ internal fun RenderPart(
                         )
 
                         else -> Unit
-                    }
+                    } }
                 }
                 return@CompositionLocalProvider
             }
@@ -343,6 +348,7 @@ internal fun RenderPart(
                         partStartsElement = publisherStartsElement,
                         partEndsElement = publisherEndsElement,
                         collapsedHeaderBoxId = null,
+                        rtl = framesRtl,
                     )
                 } else {
                     Modifier
@@ -875,10 +881,13 @@ internal fun RenderPart(
                     fontSize, widthPx, language, bookFonts,
                 )
             }
-            val centeredTableInset = if (settings.bookStyles && publisherBoxes.lastOrNull()?.style?.horizontalAlign ==
-                com.example.frogreader.data.model.PublisherBoxAlign.CENTER) {
-                with(density) { ((widthPx - layout.tableWidthPx).coerceAtLeast(0) / 2f).toDp() }
-            } else 0.dp
+            val spareWidth = with(density) { (widthPx - layout.tableWidthPx).coerceAtLeast(0).toDp() }
+            val tableInset = when {
+                settings.bookStyles && publisherBoxes.lastOrNull()?.style?.horizontalAlign ==
+                    com.example.frogreader.data.model.PublisherBoxAlign.CENTER -> spareWidth / 2
+                ReaderMetrics.isRtl(element) -> spareWidth
+                else -> 0.dp
+            }
             TableBlock(
                 table = element,
                 layout = layout,
@@ -899,7 +908,7 @@ internal fun RenderPart(
                 itemIndex = itemIndex,
                 viewportWidthPx = widthPx,
                 modifier = Modifier.absolutePadding(
-                    left = basePadding + publisherLeftInset + centeredTableInset,
+                    left = basePadding + publisherLeftInset + tableInset,
                     top = effectiveVTop,
                     bottom = effectiveVBottom,
                 ).then(
@@ -931,6 +940,7 @@ internal fun RenderPart(
                         partStartsElement = publisherStartsElement,
                         partEndsElement = publisherEndsElement,
                         collapsedHeaderBoxId = null,
+                        rtl = framesRtl,
                     ),
             ) {
                 renderElementBox()

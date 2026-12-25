@@ -311,6 +311,7 @@ internal fun MarkdownBundleFolder(
                 failed = failed,
             )
         }
+        val step = FrogMotion.rememberStep()
         AnimatedContent(
             targetState = page,
             contentKey = { it.place },
@@ -319,7 +320,7 @@ internal fun MarkdownBundleFolder(
                 val to = targetState.folder
                 // The panel's own edge follows the new height.
                 (if (from == null || to == null) swapInPlace()
-                else FrogMotion.step(forward = from.isEmpty() || to.startsWith("$from/"))) using null
+                else step(from.isEmpty() || to.startsWith("$from/"))) using null
             },
             label = "vault files",
         ) { shown -> folderScroll.SaveableStateProvider(shown.place) {

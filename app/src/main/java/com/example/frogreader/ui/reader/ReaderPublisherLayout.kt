@@ -11,6 +11,7 @@ import com.example.frogreader.data.model.PublisherBoxSpan
 import com.example.frogreader.data.model.PublisherBoxStyle
 import com.example.frogreader.data.model.PublisherClear
 import com.example.frogreader.data.model.PublisherFloatSide
+import com.example.frogreader.data.parser.LanguageTag
 
 /**
  * One structural CSS box as it applies to a single semantic reader item.
@@ -360,8 +361,10 @@ internal val MARKDOWN_CODE_FRAME_GAP_DP = 6.dp
 internal val MARKDOWN_CODE_SCROLLBAR_GAP_DP = 6.dp
 internal val MARKDOWN_CODE_SCROLLBAR_HEIGHT_DP = 2.dp
 
+/** Left and right insets. In a right-to-left book ([language]) the accent bar and the icon are on the right. */
 internal fun Density.markdownFrameContentInsets(
     frames: List<ReaderPublisherBox>,
+    language: String? = null,
 ): Pair<Int, Int> {
     if (frames.isEmpty()) return 0 to 0
     val depth = (frames.size - 1).coerceAtMost(MAX_MARKDOWN_NESTED_INSET_DEPTH)
@@ -371,7 +374,9 @@ internal fun Density.markdownFrameContentInsets(
     val iconInset = if (frames.last().boxMeta?.kind == MarkdownBoxKind.CALLOUT) {
         MARKDOWN_CALLOUT_ICON_DP.roundToPx() + MARKDOWN_CALLOUT_ICON_GAP_DP.roundToPx()
     } else 0
-    return (frameLeft + titleInset + iconInset) to (frameRight + MARKDOWN_FRAME_CONTENT_RIGHT_DP.roundToPx())
+    val start = frameLeft + titleInset + iconInset
+    val end = frameRight + MARKDOWN_FRAME_CONTENT_RIGHT_DP.roundToPx()
+    return if (LanguageTag.isRtl(language)) end to start else start to end
 }
 
 internal fun PublisherBoxGeometry.withMarkdownFrameInsets(

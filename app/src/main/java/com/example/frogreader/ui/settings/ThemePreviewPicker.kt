@@ -77,6 +77,7 @@ import com.example.frogreader.ui.theme.appColorSchemeFor
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.displayNameRes
 import com.example.frogreader.ui.theme.isDark
+import com.example.frogreader.ui.theme.nearEdge
 import com.example.frogreader.ui.theme.previewCovers
 import com.example.frogreader.ui.theme.usesWallpaperColors
 
@@ -367,7 +368,7 @@ private fun ThemePreviewOption(
     )
     val label: @Composable (Modifier) -> Unit = { labelModifier ->
         ChoiceLabel(stringResource(theme.displayNameRes), selected, selectionState, labelModifier,
-            if (horizontal) TextAlign.Start else TextAlign.Center)
+            if (horizontal) nearEdge else TextAlign.Center)
     }
     val source = remember { MutableInteractionSource() }
     val optionModifier = modifier

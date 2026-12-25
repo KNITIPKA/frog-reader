@@ -22,6 +22,20 @@ class LanguageTagTest {
     }
 
     @Test
+    fun `a wrong declared language gives way to the text`() {
+        assertEquals("ar", LanguageTag.resolve("en", "ar"))
+        assertEquals("he", LanguageTag.resolve("ru", "he"))
+        assertEquals("ru", LanguageTag.resolve("en_US", "ru"))
+        assertEquals("zh", LanguageTag.resolve("und", "zh"))
+        assertEquals("fa", LanguageTag.resolve("fa", "ar"))
+        assertEquals("yi", LanguageTag.resolve("yi", "he"))
+        assertEquals("bg", LanguageTag.resolve("bg", "ru"))
+        assertEquals("en", LanguageTag.resolve("en", null))
+        assertEquals("ar", LanguageTag.resolve("not a tag!", "ar"))
+        assertNull(LanguageTag.resolve(null, null))
+    }
+
+    @Test
     fun `rejects garbage`() {
         assertNull(LanguageTag.normalize(null))
         assertNull(LanguageTag.normalize(""))

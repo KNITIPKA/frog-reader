@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -45,6 +47,7 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingQueueEntry
 import com.example.frogreader.ui.components.FrogButton
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.library.CoverAccent
 import com.example.frogreader.ui.motion.FrogMotion
@@ -229,11 +232,11 @@ private fun RowLook(
         Spacer(Modifier.width(10.dp))
         Column(part.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             QueueTitle(entry.title, large = false)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            OnePhrase { Row(verticalAlignment = Alignment.CenterVertically) {
                 if (entry.author.isNotBlank()) QueueAuthor(entry.author, Modifier.weight(1f, fill = false), large = false)
                 Text(if (entry.author.isBlank()) format else " · $format", fontSize = 13.5.sp,
                     lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
-            }
+            } }
             if (note.isNotBlank()) QueueNote(note, full = false, modifier = Modifier.padding(top = 3.dp))
         }
         Box(part.heightIn(min = 60.dp), contentAlignment = Alignment.Center) { handle() }
@@ -252,7 +255,7 @@ private fun HeroLook(
             Icon(frogIcon(R.drawable.ic_fr_bookmark_check), null, Modifier.size(14.dp), tint = colors.primary)
             Text(stringResource(R.string.reading_queue_first), Modifier.padding(horizontal = 6.dp), fontSize = 12.sp,
                 letterSpacing = .8.sp, fontWeight = FontWeight.Bold, color = colors.primary)
-            Text("·  $format", Modifier.weight(1f), fontSize = 12.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+            Text("$format  ·".takeIf { LocalLayoutDirection.current == LayoutDirection.Rtl } ?: "·  $format", Modifier.weight(1f), fontSize = 12.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
             if (count > 1) handle()
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 99.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {

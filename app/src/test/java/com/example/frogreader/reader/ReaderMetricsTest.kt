@@ -137,6 +137,25 @@ class ReaderMetricsTest {
     }
 
     @Test
+    fun `left alignment of a stylesheet follows right to left text unless the book sets the direction`() {
+        fun alignOf(text: String, direction: com.example.frogreader.data.model.BookTextDirection? = null) = listOf(true, false).map {
+            ReaderMetrics.textStyle(
+                ContentElement.Paragraph(
+                    androidx.compose.ui.text.AnnotatedString(text),
+                    block = BlockStyle(align = com.example.frogreader.data.model.BlockAlign.LEFT, direction = direction),
+                ),
+                settings.copy(bookStyles = it), 20f,
+            ).textAlign
+        }.distinct().single()
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Left, alignOf("Plain text"))
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Start, alignOf("نص عربي"))
+        assertEquals(
+            androidx.compose.ui.text.style.TextAlign.Left,
+            alignOf("نص عربي", com.example.frogreader.data.model.BookTextDirection.RTL),
+        )
+    }
+
+    @Test
     fun `scene ornaments stay centered but author alignment still wins`() {
         for (text in listOf("* * *", "⁂", "❦")) {
             val ornament = ContentElement.Heading(text, 4)

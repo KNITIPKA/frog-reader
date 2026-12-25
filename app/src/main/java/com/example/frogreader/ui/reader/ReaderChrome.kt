@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ReaderChromeStyle
+import com.example.frogreader.ui.theme.farEdge
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -296,7 +297,7 @@ internal fun ReaderBookHeader(
             ReaderChromeText(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Medium, textAlign = TextAlign.Start, lineBreak = LineBreak.Heading,
+                    fontWeight = FontWeight.Medium, lineBreak = LineBreak.Heading,
                 ),
                 color = colors.onChrome,
                 preferredLines = 2,
@@ -307,7 +308,7 @@ internal fun ReaderBookHeader(
             if (!author.isNullOrBlank()) {
                 ReaderChromeText(
                     text = author,
-                    style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Start),
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onChromeVariant,
                     preferredLines = 1,
                     largestSp = 12,
@@ -767,7 +768,7 @@ private fun ReaderBookProgress(
                             fontFeatureSettings = "tnum",
                         ),
                         color = colors.onChromeVariant,
-                        textAlign = TextAlign.End,
+                        textAlign = farEdge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clearAndSetSemantics { contentDescription = captions.second },

@@ -28,7 +28,7 @@ use crate::frb_model::{
     FrbNavigationTarget, FrbNoteDocument, FrbPageProgression, FrbParagraphStyle,
     FrbPublisherBoxSpan, FrbPublisherStyle, FrbTextAnnotation, INLINE_IMAGE_TAG,
 };
-use crate::language::LanguageSampler;
+use crate::language::{resolve_language, LanguageSampler};
 use crate::woff;
 use quick_xml::events::Event as XmlEvent;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -3242,7 +3242,10 @@ impl BookAccumulator {
             .filter(|(k, _)| self.link_targets.contains(k))
             .collect();
 
-        let language = metadata_language.or_else(|| detect_language_from_chapters(&self.chapters));
+        let language = resolve_language(
+            metadata_language,
+            detect_language_from_chapters(&self.chapters).as_deref(),
+        );
 
         FrbBookContent {
             chapters: self.chapters,
@@ -3814,10 +3817,10 @@ impl StreamingBookAccumulator {
             .filter(|(k, _)| self.link_targets.contains(k))
             .collect();
 
-        let language = prep
-            .metadata_language
-            .clone()
-            .or_else(|| self.language_sampler.finish().map(str::to_owned));
+        let language = resolve_language(
+            prep.metadata_language.clone(),
+            self.language_sampler.finish(),
+        );
 
         let counts: Vec<i32> = self.spool_entries.iter().map(|e| e.element_count).collect();
         let book_index = FrbBookIndex {

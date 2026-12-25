@@ -74,7 +74,7 @@ internal fun QuoteCard(
                 PassageMore(onMore)
             }
             Text(
-                quote.text, fontFamily = FontFamily.Serif, fontSize = 17.5.sp, lineHeight = 27.sp, letterSpacing = 0.sp,
+                quote.text, textAlign = TextAlign.Start, fontFamily = FontFamily.Serif, fontSize = 17.5.sp, lineHeight = 27.sp, letterSpacing = 0.sp,
                 maxLines = if (expanded) Int.MAX_VALUE else 7, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!expanded) hasOverflow = it.hasVisualOverflow },
                 modifier = Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 11.dp).animateContentSize(FrogMotion.resize),
@@ -175,7 +175,7 @@ private fun QuietAction(label: String, onClick: () -> Unit) {
 /** "Nov 2", with the year once it is not this one. */
 @Composable
 internal fun savedDate(millis: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = readingLogUiLocale(LocalConfiguration.current.locales[0])
     return remember(millis, locale) {
         val date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
         val skeleton = if (date.year == LocalDate.now().year) "MMMd" else "MMMdyyyy"

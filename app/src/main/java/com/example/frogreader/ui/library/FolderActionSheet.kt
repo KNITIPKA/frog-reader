@@ -95,8 +95,9 @@ internal fun FolderActionSheet(
     val haptics = LocalFrogHaptics.current
     FrogSheet(onDismiss, onBack = toMain.takeIf { page != FolderPage.MAIN }) { close ->
         val dismiss = { close(onDismiss) }
+        val step = FrogMotion.rememberStep()
         val move: AnimatedContentTransitionScope<FolderPage>.() -> ContentTransform = {
-            FrogMotion.step(forward = initialState == FolderPage.MAIN)
+            step(initialState == FolderPage.MAIN)
         }
         Spacer(Modifier.height(12.dp))
         // The first page and the question about deleting share one heading, and it stays put between them.

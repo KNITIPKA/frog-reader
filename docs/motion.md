@@ -25,7 +25,7 @@ The code is in `ui/motion/`: `FrogMotion` (springs and ready transitions), `Frog
 | `itemPlacement` | `Modifier.animateItem(FrogMotion.fadeAlpha, FrogMotion.itemPlacement, FrogMotion.fadeAlpha)` |
 | `unfold()` / `fold()` | `AnimatedVisibility` in the flow of a page |
 | `appear()` / `vanish()` | `AnimatedVisibility` for a small thing in its own place |
-| `swap()` / `step(forward)` | `AnimatedContent`: same place / next or previous step |
+| `swap()` / `rememberStep()` | `AnimatedContent`: same place / next or previous step |
 | `rememberResort(order)` | another sort or filter of a whole list: the new order is there in the very next frame, from its first row, and settles into place. The list is never empty on the way. Rows travel only when one or a few of them change |
 | `scope.slideAway(sheetState) { … }` | closing a bottom panel before acting; never wait for `hide()` |
 | `FrogMenu` | every small menu: it grows out of its button and never changes sides while open |

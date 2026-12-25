@@ -315,6 +315,13 @@ object ReaderMetrics {
             settings.lineHeight
         }
 
+    /**
+     * Stylesheets written for Latin books say `left` where they mean the normal side. In right-to-left text
+     * that is obeyed only where the book also sets the direction itself.
+     */
+    private fun leftAlign(element: ContentElement): TextAlign =
+        if (blockOf(element)?.direction == null && isRtl(element)) TextAlign.Start else TextAlign.Left
+
     private fun paragraphStyle(
         element: ContentElement.Paragraph,
         settings: ReaderSettings,
@@ -344,7 +351,7 @@ object ReaderMetrics {
             BlockAlign.END -> TextAlign.End
             BlockAlign.START -> if (settings.bookStyles) TextAlign.Start else defaultAlign
             BlockAlign.JUSTIFY -> if (settings.bookStyles) TextAlign.Justify else defaultAlign
-            BlockAlign.LEFT -> TextAlign.Left
+            BlockAlign.LEFT -> leftAlign(element)
             BlockAlign.RIGHT -> TextAlign.Right
             null -> defaultAlign
         }
@@ -404,7 +411,7 @@ object ReaderMetrics {
             BlockAlign.END -> TextAlign.End
             BlockAlign.START -> TextAlign.Start
             BlockAlign.JUSTIFY -> TextAlign.Justify
-            BlockAlign.LEFT -> TextAlign.Left
+            BlockAlign.LEFT -> leftAlign(element)
             BlockAlign.RIGHT -> TextAlign.Right
             null -> defaultAlign
         }

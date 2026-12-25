@@ -18,6 +18,29 @@ class EpubBidiTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    /** Converters leave "en" in Arabic books, and the pages used to turn the wrong way. */
+    @Test
+    fun `an Arabic book that calls itself English is read as Arabic`() {
+        val text = "وقف القارئ بجانب النافذة ينظر إلى الجبال البعيدة. ".repeat(4)
+        fun languageOf(declared: String, body: String): String? {
+            val epub = tempFolder.newFile()
+            ZipOutputStream(epub.outputStream()).use { zip ->
+                fun entry(path: String, content: String) {
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write(content.toByteArray())
+                    zip.closeEntry()
+                }
+                entry("META-INF/container.xml", """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="p.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+                entry("p.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>$declared</dc:language></metadata><manifest><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch"/></spine></package>""")
+                entry("ch.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>$body</p></body></html>""")
+            }
+            return EpubParser.parseContent(epub, tempFolder.newFolder()).language
+        }
+        assertEquals("ar", languageOf("en", text))
+        assertEquals("fa", languageOf("fa", text))
+        assertEquals("en-us", languageOf("en-US", "It was the best of times, it was the worst of times, it was the age of wisdom."))
+    }
+
     @Test
     fun `epub package retains html and css bidi semantics`() {
         val epub = tempFolder.newFile("rtl.epub")

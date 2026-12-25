@@ -76,6 +76,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
@@ -83,16 +84,19 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.data.ReaderSettings
@@ -528,9 +532,12 @@ internal fun Modifier.drawMarkdownSemanticFrames(
     partStartsElement: Boolean,
     partEndsElement: Boolean,
     collapsedHeaderBoxId: String?,
+    rtl: Boolean,
 ): Modifier {
     if (frames.isEmpty()) return this
     return drawBehind {
+        // Nothing here has a side of its own but the frame, so a right-to-left one is the same drawing mirrored.
+        scale(if (rtl) -1f else 1f, 1f, Offset((columnLeftPx + columnWidthPx / 2f).coerceIn(0f, size.width), 0f)) {
         val baseLeft = columnLeftPx.coerceIn(0f, size.width)
         val baseRight = (columnLeftPx + columnWidthPx).coerceIn(baseLeft, size.width)
         val stepLeftPx = MARKDOWN_NESTED_STEP_LEFT_DP.toPx()
@@ -613,8 +620,14 @@ internal fun Modifier.drawMarkdownSemanticFrames(
                 -> Unit
             }
         }
+        }
     }
 }
+
+/** A heading stays by its icon whichever way its own words run. */
+@Composable
+private fun besideIcon(): TextAlign =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
 
 @Composable
 internal fun MarkdownCalloutHeader(
@@ -691,6 +704,7 @@ internal fun MarkdownCalloutHeader(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = palette.titleColor,
+                textAlign = besideIcon(),
             ),
             onTextLayout = { fragment?.layout = it },
             invertImages = invertImages,
@@ -748,7 +762,11 @@ internal fun MarkdownDetailsHeader(
         bidi = bidiTitle,
     )
     val chevronRotation by animateFloatAsState(
-        targetValue = if (isCollapsed) 0f else 90f,
+        targetValue = when {
+            isCollapsed -> 0f
+            LocalLayoutDirection.current == LayoutDirection.Rtl -> -90f
+            else -> 90f
+        },
         animationSpec = tween(durationMillis = 160),
         label = "detailsDisclosureRotation",
     )
@@ -790,6 +808,7 @@ internal fun MarkdownDetailsHeader(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Medium,
                 color = colors.text,
+                textAlign = besideIcon(),
             ),
             onTextLayout = { fragment?.layout = it },
             invertImages = invertImages,

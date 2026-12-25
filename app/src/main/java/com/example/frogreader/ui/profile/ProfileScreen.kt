@@ -84,6 +84,7 @@ import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingStatus
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.components.showMessage
 import com.example.frogreader.ui.components.MessageTone
 import com.example.frogreader.ui.components.FrogSnackbarHost
@@ -459,7 +460,7 @@ private fun ProfileHighlights(
                 }
                 if (stats) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
+                        OnePhrase { Row(verticalAlignment = Alignment.Bottom) {
                             val total = if (readSeconds >= 3600) stringResource(R.string.profile_goal_hours, readSeconds / 3600)
                                 else readingTime(readSeconds)
                             Text(
@@ -478,7 +479,7 @@ private fun ProfileHighlights(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
                             )
-                        }
+                        } }
                         Text(
                             pluralStringResource(R.plurals.profile_finished, finished, finished),
                             color = scheme.onSurfaceVariant,

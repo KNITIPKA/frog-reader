@@ -67,7 +67,6 @@ import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.sheetControl
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 internal fun BackupSettingsPage(
@@ -675,5 +674,5 @@ internal fun formatBytes(bytes: Long): String {
         unit++
     }
     val pattern = if (value >= 10.0 || unit == 0) "%.0f %s" else "%.1f %s"
-    return String.format(Locale.getDefault(), pattern, value, units[unit])
+    return String.format(appUiLocale(), pattern, value, units[unit])
 }

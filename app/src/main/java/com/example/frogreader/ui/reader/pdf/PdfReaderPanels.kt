@@ -485,7 +485,7 @@ private fun PdfSavedQuote(
                     }
                 }
             }
-            Text(quote.text, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
+            Text(quote.text, textAlign = TextAlign.Start, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth().clickable(enabled = location != null) { location?.let(onNavigate) }
                     .padding(bottom = 4.dp))
             if (editingNote && onQuoteNote != null) {
@@ -508,7 +508,7 @@ private fun PdfSavedQuote(
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Rounded.EditNote, stringResource(R.string.pdf_saved_note_label),
                         tint = colors.onChromeVariant, modifier = Modifier.size(22.dp))
-                    Text(quote.note, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
+                    Text(quote.note, textAlign = TextAlign.Start, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f))
                 }
             }

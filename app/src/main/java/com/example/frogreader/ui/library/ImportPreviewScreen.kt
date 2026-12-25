@@ -264,6 +264,7 @@ fun ImportPreviewScreen(
                 Spacer(Modifier.height(22.dp))
                 Text(
                     text = description,
+                    textAlign = TextAlign.Start,
                     fontSize = 14.5.sp,
                     lineHeight = 23.sp,
                     color = scheme.onSurfaceVariant,

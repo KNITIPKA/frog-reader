@@ -28,6 +28,7 @@ import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.db.BookReadingTime
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingLogEntry
+import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.library.BookCover
 import com.example.frogreader.ui.motion.FrogMotion
@@ -661,7 +662,7 @@ private fun OverviewTopBookCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Row(
+                    OnePhrase { Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -688,7 +689,7 @@ private fun OverviewTopBookCard(
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             )
                         }
-                    }
+                    } }
                     if (book != null) {
                         Box(
                             Modifier

@@ -64,6 +64,7 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.theme.LocalFrogColors
+import com.example.frogreader.ui.theme.sided
 
 /**
  * The controls the library is built out of, shared with every screen that has
@@ -249,7 +250,7 @@ internal fun FrogSearchField(
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Normal,
                     color = primaryInk,
-                ),
+                ).sided(),
                 cursorBrush = SolidColor(scheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()

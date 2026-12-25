@@ -61,6 +61,7 @@ import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.readerColors
+import com.example.frogreader.ui.theme.nearEdge
 
 @Composable
 internal fun ReaderChromeStyleSettingsRow(
@@ -170,7 +171,7 @@ private fun ReaderChromeStyleOption(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            textAlign = if (horizontal) TextAlign.Start else TextAlign.Center,
+            textAlign = if (horizontal) nearEdge else TextAlign.Center,
             modifier = captionModifier.clearAndSetSemantics { },
         )
     }

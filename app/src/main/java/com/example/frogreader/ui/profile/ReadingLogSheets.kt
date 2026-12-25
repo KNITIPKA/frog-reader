@@ -44,7 +44,8 @@ internal fun ReadingLogEntrySheet(
 ) {
     var removing by remember { mutableStateOf(asking) }
     FrogSheet(onDismiss, onBack = if (removing && !asking) ({ removing = false }) else null) { close ->
-        AnimatedContent(removing, label = "reading menu page", transitionSpec = { FrogMotion.step(forward = targetState) }) { question ->
+        val step = FrogMotion.rememberStep()
+        AnimatedContent(removing, label = "reading menu page", transitionSpec = { step(targetState) }) { question ->
             if (question) RemoveQuestion(entry, onClose = { close(onDismiss) },
                 onCancel = { if (asking) close(onDismiss) else removing = false },
                 onRemove = { close { onDismiss(); onRemove() } })

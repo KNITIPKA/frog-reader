@@ -266,10 +266,11 @@ internal fun Timeline(
             tonalElevation = 0.dp,
         ) {
             Column(Modifier.fillMaxWidth()) {
+                val step = FrogMotion.rememberStep()
                 AnimatedContent(
                     targetState = TimelineHeading(range, rangeStart, heading, subtitle),
                     contentKey = { it.range to it.start },
-                    transitionSpec = { timelineMove(initialState.range, initialState.start, targetState.range, targetState.start) },
+                    transitionSpec = { timelineMove(step, initialState.range, initialState.start, targetState.range, targetState.start) },
                     label = "timelineHeading",
                 ) { shown ->
                     Column(
@@ -322,7 +323,7 @@ internal fun Timeline(
                     targetState = page,
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                     contentKey = { Triple(it.range, it.start, it.grouped) to (it.rows.isEmpty() && it.days.isEmpty()) },
-                    transitionSpec = { timelineMove(initialState.range, initialState.start, targetState.range, targetState.start) },
+                    transitionSpec = { timelineMove(step, initialState.range, initialState.start, targetState.range, targetState.start) },
                     contentAlignment = Alignment.TopStart,
                     label = "timelineRows",
                 ) { shown -> TimelineRows(shown, onOpenBookReading) { opened = it } }
@@ -356,8 +357,8 @@ private data class TimelinePage(
 )
 
 /** Later days come from the right. Another length or order of the same days changes in place. */
-private fun AnimatedContentTransitionScope<*>.timelineMove(fromRange: TimelineRange, from: LocalDate, toRange: TimelineRange, to: LocalDate): ContentTransform =
-    if (fromRange == toRange && from != to) FrogMotion.step(forward = to > from)
+private fun AnimatedContentTransitionScope<*>.timelineMove(step: (Boolean) -> ContentTransform, fromRange: TimelineRange, from: LocalDate, toRange: TimelineRange, to: LocalDate): ContentTransform =
+    if (fromRange == toRange && from != to) step(to > from)
     else FrogMotion.swap() using SizeTransform { _, _ -> FrogMotion.moveSize }
 
 @Composable

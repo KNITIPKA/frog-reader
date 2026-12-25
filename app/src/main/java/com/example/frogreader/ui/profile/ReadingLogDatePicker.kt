@@ -138,8 +138,9 @@ internal fun ReadingLogDatePickerContent(
         )
         Spacer(Modifier.height(8.dp))
 
+        val step = FrogMotion.rememberStep()
         AnimatedContent(precision, label = "date precision",
-                transitionSpec = { FrogMotion.step(targetState > initialState) }) { shown -> when (shown) {
+                transitionSpec = { step(targetState > initialState) }) { shown -> when (shown) {
                 ReadingDatePrecision.EXACT -> {
                     ReadingLogCalendar(
                         year = year,

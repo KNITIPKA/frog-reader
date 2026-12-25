@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfTextBounds
@@ -160,8 +161,8 @@ internal fun PdfNoteViewerContent(quote: Quote, colors: ReaderColors, onEdit: ()
                 Icon(Icons.Rounded.EditNote, stringResource(R.string.pdf_note_edit))
             }
         }
-        SelectionContainer { Text(quote.text, color = colors.onChromeVariant, style = MaterialTheme.typography.bodyMedium) }
+        SelectionContainer { Text(quote.text, textAlign = TextAlign.Start, color = colors.onChromeVariant, style = MaterialTheme.typography.bodyMedium) }
         HorizontalDivider(color = colors.onChromeVariant.copy(alpha = 0.2f))
-        SelectionContainer { Text(quote.note.orEmpty(), style = MaterialTheme.typography.bodyLarge) }
+        SelectionContainer { Text(quote.note.orEmpty(), textAlign = TextAlign.Start, style = MaterialTheme.typography.bodyLarge) }
     }
 }

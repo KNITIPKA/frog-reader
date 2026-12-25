@@ -224,7 +224,8 @@ private fun RemovedBookSheet(
     var erasing by rememberSaveable(book.id) { mutableStateOf(false) }
     val leaveQuestion = { if (!busy) { erasing = false; actions.forgetFailure() } }
     FrogSheet(onDismiss, onBack = if (erasing) leaveQuestion else null, open = open, mayClose = { !busy || !open }) { close ->
-        AnimatedContent(erasing, label = "removed book page", transitionSpec = { FrogMotion.step(forward = targetState) }) { question ->
+        val step = FrogMotion.rememberStep()
+        AnimatedContent(erasing, label = "removed book page", transitionSpec = { step(targetState) }) { question ->
             Column(Modifier.fillMaxWidth()) {
                 if (question) {
                     SheetQuestion(stringResource(R.string.fr_forget), stringResource(R.string.fr_forget_note, book.title)) {

@@ -103,6 +103,7 @@ import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.dock.DockHost
 import com.example.frogreader.ui.dock.DockPage
+import com.example.frogreader.ui.latinDigits
 import com.example.frogreader.ui.library.BookInfoScreen
 import com.example.frogreader.ui.library.BookMetadataScreen
 import com.example.frogreader.ui.library.BookFileSheet
@@ -162,6 +163,7 @@ import com.example.frogreader.ui.theme.FrogReaderTheme
 import com.example.frogreader.ui.theme.MaterialTypography
 import com.example.frogreader.ui.theme.appColorScheme
 import com.example.frogreader.ui.theme.isDark
+import com.example.frogreader.ui.theme.sided
 import com.example.frogreader.ui.tracker.TrackerScreen
 import com.example.frogreader.widget.ContinueReadingWidget
 import kotlinx.coroutines.CancellationException
@@ -241,6 +243,11 @@ class MainActivity : ComponentActivity() {
 
     /** Read by the splash screen every frame until the app has something to show. */
     private var contentReady = false
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        latinDigits(newBase.resources.configuration)?.let(::applyOverrideConfiguration)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Before super.onCreate, as the splash API requires. It holds the
@@ -1288,7 +1295,7 @@ class MainActivity : ComponentActivity() {
                         else -> null
                     }
                     // The reader keeps its own type and motion.
-                    MaterialExpressiveTheme(typography = MaterialTypography, motionScheme = MotionScheme.expressive()) {
+                    MaterialExpressiveTheme(typography = MaterialTypography.sided(), motionScheme = MotionScheme.expressive()) {
                         ReaderScreen(
                             bookId = route.bookId,
                             initialQuoteId = route.quoteId,

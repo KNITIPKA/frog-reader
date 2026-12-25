@@ -30,6 +30,29 @@ object LanguageTag {
         return if (tag == "ua") "uk" else tag
     }
 
+    /** Languages converters write by default whatever the book is in, all in Latin script, and "unknown". */
+    private val latinOrUnknown = setOf(
+        "en", "de", "fr", "es", "it", "pt", "nl", "pl", "cs", "sv", "da", "no", "nb", "fi", "ro", "hu", "tr",
+        "id", "vi", "und", "mul", "mis", "zxx",
+    )
+
+    /**
+     * The language to read a book in. What the file declares wins unless its text is plainly in another
+     * script: converters often leave "en" in an Arabic book, and its pages would then turn the wrong way.
+     */
+    fun resolve(declared: String?, detected: String?): String? {
+        val tag = normalize(declared) ?: return detected
+        val contradicted = when (detected) {
+            null -> false
+            "ar", "he" -> !isRtl(tag)
+            else -> tag.substringBefore('-') in latinOrUnknown
+        }
+        return if (contradicted) detected else tag
+    }
+
+    /** [resolve] against the text itself. */
+    fun ofBook(declared: String?, chapters: List<Chapter>): String? = resolve(declared, detectFromChapters(chapters))
+
     /** Whether the tag's primary language conventionally uses RTL script. */
     fun isRtl(raw: String?): Boolean {
         val subtags = normalize(raw)?.split('-') ?: return false

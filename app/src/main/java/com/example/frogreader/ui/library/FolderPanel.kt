@@ -102,6 +102,7 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.rememberBackPeek
+import com.example.frogreader.ui.theme.sided
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.folderSurface
@@ -467,7 +468,7 @@ private fun FolderNameField(
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.5).sp,
             color = scheme.onSurface,
-        )
+        ).sided()
 
         if (renaming) {
             BasicTextField(

@@ -78,9 +78,69 @@ impl LanguageSampler {
     }
 }
 
+/// The language to read a book in. What the file declares wins unless its text is plainly in another
+/// script: converters often leave "en" in an Arabic book, and its pages would then turn the wrong way.
+/// `declared` is a normalized tag.
+pub(crate) fn resolve_language(declared: Option<String>, detected: Option<&str>) -> Option<String> {
+    let Some(tag) = declared else {
+        return detected.map(str::to_owned);
+    };
+    let contradicted = match detected {
+        None => false,
+        Some("ar" | "he") => !crate::fb2_stream::body::is_rtl_language(&tag),
+        Some(_) => matches!(
+            tag.split('-').next().unwrap_or_default(),
+            // Languages converters write by default, all in Latin script, and "unknown".
+            "en" | "de"
+                | "fr"
+                | "es"
+                | "it"
+                | "pt"
+                | "nl"
+                | "pl"
+                | "cs"
+                | "sv"
+                | "da"
+                | "no"
+                | "nb"
+                | "fi"
+                | "ro"
+                | "hu"
+                | "tr"
+                | "id"
+                | "vi"
+                | "und"
+                | "mul"
+                | "mis"
+                | "zxx"
+        ),
+    };
+    if contradicted {
+        detected.map(str::to_owned)
+    } else {
+        Some(tag)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wrong_declared_language_gives_way_to_the_text() {
+        let resolve =
+            |declared: &str, detected| resolve_language(Some(declared.to_owned()), detected);
+        assert_eq!(resolve("en", Some("ar")).as_deref(), Some("ar"));
+        assert_eq!(resolve("ru", Some("he")).as_deref(), Some("he"));
+        assert_eq!(resolve("en-us", Some("ru")).as_deref(), Some("ru"));
+        assert_eq!(resolve("und", Some("zh")).as_deref(), Some("zh"));
+        assert_eq!(resolve("fa", Some("ar")).as_deref(), Some("fa"));
+        assert_eq!(resolve("yi", Some("he")).as_deref(), Some("yi"));
+        assert_eq!(resolve("bg", Some("ru")).as_deref(), Some("bg"));
+        assert_eq!(resolve("en", None).as_deref(), Some("en"));
+        assert_eq!(resolve_language(None, Some("ar")).as_deref(), Some("ar"));
+        assert_eq!(resolve_language(None, None), None);
+    }
 
     fn detect(text: &str) -> Option<&'static str> {
         let mut sampler = LanguageSampler::default();

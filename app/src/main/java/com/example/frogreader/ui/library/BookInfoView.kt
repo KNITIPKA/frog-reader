@@ -151,7 +151,8 @@ internal fun LibraryBookInfoView(
             }
 
             val pages = rememberSaveableStateHolder()
-            val step = remember(readingTab) { FrogMotion.step(forward = readingTab) }
+            val stepTo = FrogMotion.rememberStep()
+            val step = remember(readingTab, stepTo) { stepTo(readingTab) }
             // Both pages begin with the same heading. While both show it in one place, only what is below it moves.
             val headingStays = remember(readingTab) { readingScroll.value == scrollState.value }
             AnimatedContent(
@@ -208,12 +209,13 @@ private fun MyReadingPage(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalFrogHaptics.current
+    val step = FrogMotion.rememberStep()
     // Another reading of the same book: earlier ones to the left, later ones to the right.
     AnimatedContent(
         targetState = activePass,
         contentKey = { it?.id },
         transitionSpec = {
-            FrogMotion.step(forward = (targetState?.createdAtMillis ?: 0L) >= (initialState?.createdAtMillis ?: 0L))
+            step((targetState?.createdAtMillis ?: 0L) >= (initialState?.createdAtMillis ?: 0L))
         },
         label = "readingPass",
     ) { pass ->
