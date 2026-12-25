@@ -191,6 +191,7 @@ internal fun formatAppDiagnosticInfo(data: AboutDiagnosticData): String = buildS
     line("Automatic PDF inversion", yesNo(appearance.autoInvertPdf))
     line("Volume key paging", yesNo(appearance.volumeKeyPaging))
     line("Keep screen on", yesNo(appearance.keepScreenOn))
+    line("Hide the camera", yesNo(appearance.hideCamera))
     appendLine()
     appendLine("[Last reader layout in this app session]")
     if (snapshot == null) {

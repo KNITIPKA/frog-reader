@@ -1,6 +1,8 @@
 package com.example.frogreader.screens
 
 import com.example.frogreader.FrogReaderApp
+import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.model.ReadingProgress
 import java.io.File
 import java.util.zip.ZipEntry
@@ -62,6 +64,38 @@ internal fun AppDriver.bookOpening(app: FrogReaderApp) {
     film("19_open_d_cover", 10)
     settle()
     shot("19_open_d_there")
+}
+
+/** The black band over the camera: on the page, with the menus, and while the book flies. */
+internal fun AppDriver.cameraBand(app: FrogReaderApp) {
+    numberedBooks(app)
+    settings { it.copy(hideCamera = true) }
+    cameraInScreen(CameraTop)
+    touchAndLift(HeroX, HeroY)
+    film("36_band_open", 8)
+    settle(2_500)
+    cameraInScreen(CameraTop)
+    shot("36_band_page")
+    fun openWithMenus(name: String) {
+        touchAndLift(.5f, .5f)
+        settle(1_500)
+        // The bars that come with the menus reset what the window was told.
+        cameraInScreen(CameraTop)
+        shot("36_band_$name")
+    }
+    openWithMenus("menus")
+    fun reopen(change: (AppSettings) -> AppSettings) {
+        settings(change)
+        cameraInScreen(CameraTop)
+        touchAndLift(HeroX, HeroY)
+        settle(2_500)
+    }
+    reopen { it.copy(readerChromeStyle = ReaderChromeStyle.REGULAR) }
+    openWithMenus("menus_classic")
+    reopen { it.copy(hideCamera = false) }
+    cameraInScreen(CameraTop)
+    shot("36_band_off")
+    settings { it.copy(readerChromeStyle = ReaderChromeStyle.FLOATING) }
 }
 
 /** The way back into the card in the bar: with the button, the back gesture and the header pulled down. */
@@ -235,6 +269,7 @@ internal fun AppDriver.bookPlaces(app: FrogReaderApp) {
 
 private const val HeaderY = .07f
 private const val HeroX = .4f
+private const val CameraTop = 130
 private const val HeroY = .885f
 
 private fun AppDriver.touchAndLift(x: Float, y: Float) = drag(x, y, y, holdMillis = 64, steps = 0, lift = false).also { lift(x, y, 0) }

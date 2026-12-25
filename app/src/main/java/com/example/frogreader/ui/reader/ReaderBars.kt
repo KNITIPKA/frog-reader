@@ -112,14 +112,16 @@ internal fun SystemBarsEffect(
     theme: AppTheme,
     chromeVisible: Boolean,
     restoreTheme: AppTheme = theme,
+    /** The status bar lies on black, whatever the theme. */
+    blackTop: Boolean = false,
 ) {
     val activity = LocalActivity.current
     val exitTheme by rememberUpdatedState(restoreTheme)
 
-    LaunchedEffect(theme, chromeVisible) {
+    LaunchedEffect(theme, chromeVisible, blackTop) {
         val window = activity?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !theme.isDark()
+        controller.isAppearanceLightStatusBars = !theme.isDark() && !blackTop
         controller.isAppearanceLightNavigationBars = !theme.isDark()
         // Transient-by-swipe, not BEHAVIOR_DEFAULT: under DEFAULT anything that
         // reveals the bars leaves them up for good, and immersion measurably

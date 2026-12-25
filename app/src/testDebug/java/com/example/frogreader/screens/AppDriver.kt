@@ -63,6 +63,21 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         settle(2_000)
     }
 
+    /** Gives the window a status bar [top] pixels tall with a round camera in it. This machine has neither. */
+    fun cameraInScreen(top: Int) {
+        val root = roots().first()
+        val hole = android.graphics.Rect(root.width / 2 - 35, 30, root.width / 2 + 35, 100)
+        val type = android.view.WindowInsets.Type.statusBars()
+        root.dispatchApplyWindowInsets(
+            android.view.WindowInsets.Builder()
+                .setInsets(type, android.graphics.Insets.of(0, top, 0, 0))
+                .setInsetsIgnoringVisibility(type, android.graphics.Insets.of(0, top, 0, 0))
+                .setDisplayCutout(android.view.DisplayCutout(android.graphics.Insets.of(0, top, 0, 0), null, hole, null, null))
+                .build(),
+        )
+        settle()
+    }
+
     /** Replaces the app with a component, for states the sample library does not reach. */
     fun show(content: @Composable () -> Unit) {
         controller.get().setContent(content = content)

@@ -43,6 +43,10 @@ import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.pdf.PdfOutlineRepository
+import com.example.frogreader.data.model.ReaderChromeStyle
+import com.example.frogreader.ui.reader.ReaderUpdateLayout
+import com.example.frogreader.ui.reader.SystemBarsEffect
+import com.example.frogreader.ui.reader.rememberCameraBand
 import com.example.frogreader.ui.reader.pdf.PdfDocumentSession
 import com.example.frogreader.ui.reader.pdf.PdfReaderState
 import com.example.frogreader.ui.reader.pdf.PdfReaderViewModel
@@ -151,7 +155,11 @@ class PdfSinglePageTestActivity : ComponentActivity() {
                 val theme = settings.pdfTheme ?: AppTheme.WHITE
                 FrogReaderTheme(theme = theme, dynamicColor = false) {
                     val opened = state as? PdfReaderState.Ready
-                    if (opened != null && book != null) PdfReadingSurface(
+                    val band = rememberCameraBand(intent.getBooleanExtra(EXTRA_HIDE_CAMERA, false))
+                    if (band.top > 0) SystemBarsEffect(theme, chromeState, blackTop = true)
+                    if (opened != null && book != null) ReaderUpdateLayout(
+                        null, readerColors(theme), ReaderChromeStyle.REGULAR, cameraBand = band,
+                    ) { PdfReadingSurface(
                         document = opened.document, book = book!!, model = model,
                         colors = readerColors(theme), chrome = chromeState,
                         toggleChrome = { chromeState = !chromeState },
@@ -163,7 +171,8 @@ class PdfSinglePageTestActivity : ComponentActivity() {
                         snackbar = snackbar, copy = {}, onBack = ::finish,
                         contentMotion = Modifier.fillMaxSize(), drawerOpen = drawerState,
                         onDrawerOpenChange = { drawerState = it }, brightness = null, changeBrightness = {},
-                    )
+                        cameraBand = band,
+                    ) }
                 }
             }
         }
@@ -261,6 +270,7 @@ class PdfSinglePageTestActivity : ComponentActivity() {
         const val EXTRA_INITIAL_ZOOM = "pdf_fixture_initial_zoom"
         const val EXTRA_TOOLBAR_APPEARANCE = "pdf_fixture_toolbar_appearance"
         const val EXTRA_PAUSE_FAST_SCROLL_DESTINATION = "pdf_fixture_pause_fast_scroll"
+        const val EXTRA_HIDE_CAMERA = "pdf_fixture_hide_camera"
         const val EXTRA_NESTED_OUTLINE = "pdf_fixture_nested_outline"
         val nestedOutline = PdfOutline(listOf(
             PdfOutlineEntry("Opening part", 0),

@@ -637,6 +637,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             film("21_card_away", PageFrames, 33)
         },
         "book-opening" to { bookOpening(app) },
+        "camera-band" to { cameraBand(app) },
         "book-closing" to { bookClosing(app) },
         "book-places" to { bookPlaces(app) },
         "motion-library" to { motionLibrary() },

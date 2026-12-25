@@ -32,6 +32,7 @@ class AppSettingsTest {
             assertEquals(false, it.showCollapsedReaderHandle)
             assertEquals(false, it.expandReaderPanelsOnSwipe)
             assertEquals(false, it.brightnessSwipeEnabled)
+            assertEquals(false, it.hideCamera)
             assertEquals(false, it.readerQuotesNewestFirst)
         }
     }
@@ -140,6 +141,7 @@ class AppSettingsTest {
         val settings = AppSettings(
             autoHideReturnButton = false,
             brightnessSwipeEnabled = true,
+            hideCamera = true,
             readerChromeStyle = ReaderChromeStyle.REGULAR,
             defaultTranslator = "translator.app/translator.app.ProcessText",
             profileName = "Анастасия Мараховская",

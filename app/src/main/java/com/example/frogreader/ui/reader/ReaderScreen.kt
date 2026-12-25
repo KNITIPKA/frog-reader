@@ -180,7 +180,9 @@ internal fun ReaderScreen(
     val readerTheme = appSettings.effectiveTheme(systemDark)
     val readerAppSettings = remember(appSettings, readerTheme) { appSettings.copy(theme = readerTheme) }
     val held by LocalBookArrival.current.let { way -> remember(way) { derivedStateOf { way.held() } } }
-    SystemBarsEffect(readerTheme, chromeVisible || completionVisible || held)
+    val cameraBand = rememberCameraBand(appSettings.hideCamera)
+    // Under a book still in the hand the library is on the screen, with its own status bar.
+    SystemBarsEffect(readerTheme, chromeVisible || completionVisible || held, blackTop = cameraBand.top > 0 && !held)
     val arrival = LocalBookArrival.current
     val opening = rememberReaderOpeningMotion(
         bookId, pageAtHand = remember(viewModel) {
@@ -225,7 +227,7 @@ internal fun ReaderScreen(
     val openAttachment = remember(bookId) {
         { request: MarkdownBundleAttachment -> attachment = request }
     }
-    ReaderUpdateLayout(notice, colors, readerAppSettings.readerChromeStyle) {
+    ReaderUpdateLayout(notice, colors, readerAppSettings.readerChromeStyle, cameraBand = cameraBand) {
         // The paper is there before the text.
         if (!composed) Box(Modifier.fillMaxSize().background(colors.background))
         when (val current = state) {

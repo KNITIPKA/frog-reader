@@ -323,6 +323,8 @@
     <string name="theme_preview_material_note">System colours</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
     <string name="settings_keep_screen_on_subtitle">The screen won\'t dim while you read</string>
+    <string name="settings_hide_camera">Hide the camera</string>
+    <string name="settings_hide_camera_subtitle">A black bar over the camera cutout while you read</string>
     <string name="settings_reader_load_hud">Reader loading overlay</string>
     <string name="settings_reader_load_hud_subtitle">Show live loading stages and timings over the book</string>
     <string name="settings_volume_keys">Volume-key page turning</string>

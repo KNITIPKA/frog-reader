@@ -103,6 +103,7 @@ internal fun ReaderUpdateLayout(
     colors: ReaderColors,
     style: ReaderChromeStyle,
     floatingGutter: Dp = 16.dp,
+    cameraBand: CameraBand = CameraBand(),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val floating = style == ReaderChromeStyle.FLOATING
@@ -152,8 +153,8 @@ internal fun ReaderUpdateLayout(
     val flyOutExtraPx = with(density) { 40.dp.toPx() }
     val fadeRangePx = with(density) { 96.dp.toPx() }
 
-    Box(Modifier.fillMaxSize().background(colors.background)) {
-        content()
+    Box(Modifier.fillMaxSize().drawCameraBand(cameraBand).background(colors.background)) {
+        Box(Modifier.fillMaxSize().besideCameraBand(cameraBand), content = content)
 
         AnimatedVisibility(
             visible = notice != null,

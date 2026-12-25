@@ -236,6 +236,8 @@ data class AppSettings(
     val startupDestination: StartupDestination = StartupDestination.LIBRARY,
     val haptics: Boolean = true,
     val keepScreenOn: Boolean = true,
+    /** A black band over the camera cutout while a book is open. */
+    val hideCamera: Boolean = false,
     val volumeKeyPaging: Boolean = true,
     val readerChromeStyle: ReaderChromeStyle = ReaderChromeStyle.FLOATING,
     val pdfToolbarAppearance: PdfToolbarAppearance = PdfToolbarAppearance.SOLID,
@@ -512,6 +514,7 @@ class SettingsRepository(
         val startupDestination = stringPreferencesKey("startup_destination")
         val haptics = booleanPreferencesKey("haptics")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+        val hideCamera = booleanPreferencesKey("hide_camera")
         val volumeKeyPaging = booleanPreferencesKey("volume_key_paging")
         val readerChromeStyle = stringPreferencesKey("reader_chrome_style")
         val pdfToolbarAppearance = stringPreferencesKey("pdf_toolbar_appearance")
@@ -727,6 +730,7 @@ class SettingsRepository(
         prefs[Keys.startupDestination] = updated.startupDestination.name
         prefs[Keys.haptics] = updated.haptics
         prefs[Keys.keepScreenOn] = updated.keepScreenOn
+        prefs[Keys.hideCamera] = updated.hideCamera
         prefs[Keys.volumeKeyPaging] = updated.volumeKeyPaging
         prefs[Keys.readerChromeStyle] = updated.readerChromeStyle.name
         prefs[Keys.pdfToolbarAppearance] = updated.pdfToolbarAppearance.name
@@ -833,6 +837,7 @@ class SettingsRepository(
             ),
             haptics = this[Keys.haptics] ?: defaults.haptics,
             keepScreenOn = this[Keys.keepScreenOn] ?: defaults.keepScreenOn,
+            hideCamera = this[Keys.hideCamera] ?: defaults.hideCamera,
             volumeKeyPaging = this[Keys.volumeKeyPaging] ?: defaults.volumeKeyPaging,
             readerChromeStyle = enumOrDefault(this[Keys.readerChromeStyle], defaults.readerChromeStyle),
             pdfToolbarAppearance = enumOrDefault(this[Keys.pdfToolbarAppearance], defaults.pdfToolbarAppearance),

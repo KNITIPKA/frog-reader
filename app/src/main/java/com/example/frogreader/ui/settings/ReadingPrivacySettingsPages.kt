@@ -186,6 +186,16 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
+                icon = frogIcon(R.drawable.ic_fr_panel_top),
+                title = stringResource(R.string.settings_hide_camera),
+                subtitle = stringResource(R.string.settings_hide_camera_subtitle),
+                checked = settings.hideCamera,
+                onCheckedChange = { checked ->
+                    onUpdate { it.copy(hideCamera = checked) }
+                },
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
                 icon = frogIcon(R.drawable.ic_fr_timer),
                 title = stringResource(R.string.settings_reader_load_hud),
                 subtitle = stringResource(R.string.settings_reader_load_hud_subtitle),

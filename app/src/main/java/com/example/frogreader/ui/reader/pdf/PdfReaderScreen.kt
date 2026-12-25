@@ -124,11 +124,15 @@ internal fun PdfReaderScreen(
     LaunchedEffect(activity) {
         (activity?.applicationContext as? FrogReaderApp)?.pdfSandboxWarmup?.markPdfLibraryPresent()
     }
+    val cameraBand = rememberCameraBand(appSettings.hideCamera)
+    // The page of the book, opened over the PDF, is not a reading page. The PDF under it stays where it is.
+    val bandShown = if (panel == 3 && cameraBand.top > 0) CameraBand() else cameraBand
     SystemBarsEffect(
         theme = if (panel == 3) appTheme else theme,
         chromeVisible = chrome || drawerOpen || panel != 0 || searchVisible || finished ||
             notes.draft.value != null || notes.viewedId.value != null || state !is PdfReaderState.Ready,
         restoreTheme = appTheme,
+        blackTop = bandShown.top > 0,
     )
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -190,7 +194,7 @@ internal fun PdfReaderScreen(
         val scheme = MaterialTheme.colorScheme
         val colors = readerColors(theme, scheme)
         val notice = updateNotice.takeIf { state is PdfReaderState.Ready && book != null }
-        ReaderUpdateLayout(notice, colors, ReaderChromeStyle.REGULAR) {
+        ReaderUpdateLayout(notice, colors, ReaderChromeStyle.REGULAR, cameraBand = bandShown) {
             when (val current = state) {
                 PdfReaderState.Loading -> Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.Center) {
                     if (rememberDelayedReaderLoading(true, ReaderHeavyLoadMillis)) LoadingIndicator()
@@ -215,6 +219,7 @@ internal fun PdfReaderScreen(
                             // ReaderUpdateLayout is an overlay and never shrinks the reader viewport.
                             hasUpdateNotice = false,
                             darkTheme = theme.isDark(),
+                            cameraBand = cameraBand,
                         )
                         if (panel == 3) FrogReaderTheme(appTheme, appSettings.dynamicColor) {
                             com.example.frogreader.ui.library.BookInfoScreen(bookId = bookId, onBack = { panel = 0 })
@@ -274,6 +279,7 @@ internal fun PdfReadingSurface(
     notes: PdfNotesState = rememberPdfNotesState(book.id, model.writeSessionId),
     hasUpdateNotice: Boolean = false,
     darkTheme: Boolean = colors.background.luminance() < 0.5f,
+    cameraBand: CameraBand = CameraBand(),
 ) {
     val readerSettings by model.settings.collectAsStateWithLifecycle()
     val background = colors.background
@@ -828,7 +834,7 @@ internal fun PdfReadingSurface(
             screenOffset - Offset(origin[0].toFloat(), origin[1].toFloat())) ?: return null
         return pdfNoteAt(book.quotes, if (singlePage) singlePageIndex else point.pageNum, point.x, point.y)
     }
-    Box(Modifier.fillMaxSize().background(background)) {
+    Box(Modifier.fillMaxSize().background(background).belowCameraBand(cameraBand)) {
         val viewerModifier = Modifier.fillMaxSize().then(contentMotion)
             .pdfChromeSource(backdrop, background)
             .semantics { customActions = buildList {
@@ -1084,7 +1090,7 @@ internal fun PdfReadingSurface(
                     },
                     onPanelOpenChange = onDrawerOpenChange,
                     panelFraction = panelFraction,
-                    viewportBelowNoticePx = size.height.takeIf { hasUpdateNotice && it > 0 },
+                    viewportBelowNoticePx = size.height.takeIf { (hasUpdateNotice || cameraBand.top > 0) && it > 0 },
                     topBarHeightPx = headerHeight,
                     closeRequest = closeDrawerRequest,
                     searchVisible = searchVisible,
