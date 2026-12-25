@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -147,22 +148,29 @@ class BookInfoAndMetadataTest {
         val repository = repository()
         val book = addBook(repository)
         val app = mockApp(repository)
+        // Nothing runs until the first state has been read, however fast the disk is.
+        val main = StandardTestDispatcher()
+        Dispatchers.setMain(main)
+        try {
+            val viewModel = BookInfoViewModel(app, book.id)
+            val initialState = viewModel.state.value
 
-        val viewModel = BookInfoViewModel(app, book.id)
-        val initialState = viewModel.state.value
+            assertFalse(initialState.loading)
+            assertTrue("fileAvailable must be true immediately on initialization", initialState.fileAvailable)
+            assertTrue(initialState.fileLoading)
 
-        assertFalse(initialState.loading)
-        assertTrue("fileAvailable must be true immediately on initialization", initialState.fileAvailable)
-        assertTrue(initialState.fileLoading)
-
-        var elapsed = 0
-        while (viewModel.state.value.fileLoading && elapsed < 10000) {
-            assertTrue("fileAvailable must not temporarily flip to false while fileLoading is in progress", viewModel.state.value.fileAvailable)
-            Thread.sleep(20)
-            elapsed += 20
+            var elapsed = 0
+            while (viewModel.state.value.fileLoading && elapsed < 10000) {
+                main.scheduler.runCurrent()
+                assertTrue("fileAvailable must not temporarily flip to false while fileLoading is in progress", viewModel.state.value.fileAvailable)
+                Thread.sleep(20)
+                elapsed += 20
+            }
+            assertFalse(viewModel.state.value.fileLoading)
+            assertTrue(viewModel.state.value.fileAvailable)
+        } finally {
+            Dispatchers.setMain(testDispatcher)
         }
-        assertFalse(viewModel.state.value.fileLoading)
-        assertTrue(viewModel.state.value.fileAvailable)
     }
 
     @Test
