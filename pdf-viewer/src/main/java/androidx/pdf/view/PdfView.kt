@@ -2940,6 +2940,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         private var totalX = 0f
         private var totalY = 0f
 
+        private val sidewaysPanLocked: Boolean
+            get() = context.findHostConfig()?.isSidewaysPanLocked() == true
+
         private val totalScrollLength
             // No need for accuracy of correct hypotenuse calculation
             get() = abs(totalX) + abs(totalY)
@@ -3009,7 +3012,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 }
             }
 
-            scrollBy(dx, dy)
+            scrollBy(sidewaysPan(dx, sidewaysPanLocked, e2.pointerCount), dy)
             return true
         }
 
@@ -3020,13 +3023,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             velocityY: Float,
         ): Boolean {
             if (isExternalPageDragActive) return false
-            // Assume a fling in a roughly vertical direction was meant to be exactly vertical.
             val myVelocityX =
-                if (velocityY / velocityX > SCROLL_CORRECTION_RATIO) {
-                    0
-                } else {
-                    velocityX
-                }
+                sidewaysFling(velocityX, velocityY, sidewaysPanLocked, SCROLL_CORRECTION_RATIO)
 
             isFling = true
             scroller.fling(

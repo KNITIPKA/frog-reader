@@ -242,6 +242,8 @@ data class AppSettings(
     val readerChromeStyle: ReaderChromeStyle = ReaderChromeStyle.FLOATING,
     val pdfToolbarAppearance: PdfToolbarAppearance = PdfToolbarAppearance.SOLID,
     val showPdfTopBar: Boolean = true,
+    /** One finger moves a zoomed PDF page only up and down. */
+    val pdfSidewaysLock: Boolean = false,
     val showCollapsedReaderHandle: Boolean = false,
     val expandReaderPanelsOnSwipe: Boolean = false,
     /** Order of the Quotes tab inside a book; book order until the reader asks for the newest. */
@@ -515,6 +517,7 @@ class SettingsRepository(
         val haptics = booleanPreferencesKey("haptics")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val hideCamera = booleanPreferencesKey("hide_camera")
+        val pdfSidewaysLock = booleanPreferencesKey("pdf_sideways_lock")
         val volumeKeyPaging = booleanPreferencesKey("volume_key_paging")
         val readerChromeStyle = stringPreferencesKey("reader_chrome_style")
         val pdfToolbarAppearance = stringPreferencesKey("pdf_toolbar_appearance")
@@ -735,6 +738,7 @@ class SettingsRepository(
         prefs[Keys.readerChromeStyle] = updated.readerChromeStyle.name
         prefs[Keys.pdfToolbarAppearance] = updated.pdfToolbarAppearance.name
         prefs[Keys.showPdfTopBar] = updated.showPdfTopBar
+        prefs[Keys.pdfSidewaysLock] = updated.pdfSidewaysLock
         prefs[Keys.showCollapsedReaderHandle] = updated.showCollapsedReaderHandle
         prefs[Keys.expandReaderPanelsOnSwipe] = updated.expandReaderPanelsOnSwipe
         prefs[Keys.readerQuotesNewestFirst] = updated.readerQuotesNewestFirst
@@ -842,6 +846,7 @@ class SettingsRepository(
             readerChromeStyle = enumOrDefault(this[Keys.readerChromeStyle], defaults.readerChromeStyle),
             pdfToolbarAppearance = enumOrDefault(this[Keys.pdfToolbarAppearance], defaults.pdfToolbarAppearance),
             showPdfTopBar = this[Keys.showPdfTopBar] ?: defaults.showPdfTopBar,
+            pdfSidewaysLock = this[Keys.pdfSidewaysLock] ?: defaults.pdfSidewaysLock,
             showCollapsedReaderHandle = this[Keys.showCollapsedReaderHandle] ?: defaults.showCollapsedReaderHandle,
             expandReaderPanelsOnSwipe = this[Keys.expandReaderPanelsOnSwipe] ?: defaults.expandReaderPanelsOnSwipe,
             readerQuotesNewestFirst = this[Keys.readerQuotesNewestFirst] ?: defaults.readerQuotesNewestFirst,

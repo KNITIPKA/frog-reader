@@ -136,6 +136,7 @@ internal fun PdfPageViewer(
     size: IntSize,
     modifier: Modifier,
     pageColorStyle: PdfPageColorStyle = PdfPageColorStyle.Default,
+    sidewaysLock: Boolean = false,
     onUrlLinkClicked: (Uri) -> Boolean,
 ) {
     val root = LocalView.current
@@ -201,6 +202,7 @@ internal fun PdfPageViewer(
         document = viewport.document,
         initialViewport = viewport.initialTarget,
         pageColorStyle = pageColorStyle,
+        sidewaysLock = sidewaysLock,
     ) { attachDocument ->
         PdfViewer(
             pdfDocument = viewport.document.takeIf { attachDocument }, state = viewport.viewer,

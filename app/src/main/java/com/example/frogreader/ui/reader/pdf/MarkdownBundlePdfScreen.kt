@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.pdf.view.PdfInitialViewport
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
+import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.parser.MarkdownBundleFileKind
@@ -72,7 +73,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -108,11 +108,11 @@ private fun MarkdownBundlePdfContent(
 ) {
     val activityContext = LocalContext.current
     val context = activityContext.applicationContext
-    val autoInvertPdf by remember(context) {
-        (context as? FrogReaderApp)?.settingsRepository?.appSettings?.map { it.autoInvertPdf } ?: flowOf(false)
-    }.collectAsStateWithLifecycle(initialValue = false)
-    val pageColorStyle = remember(colors, autoInvertPdf) {
-        pdfPageColorStyle(colors, invert = autoInvertPdf && colors.background.luminance() < 0.5f)
+    val appSettings by remember(context) {
+        (context as? FrogReaderApp)?.settingsRepository?.appSettings ?: flowOf(AppSettings())
+    }.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val pageColorStyle = remember(colors, appSettings.autoInvertPdf) {
+        pdfPageColorStyle(colors, invert = appSettings.autoInvertPdf && colors.background.luminance() < 0.5f)
     }
     val (path, fragment) = remember(target) { markdownBundleLinkSource(target, "") }
     var viewport by remember(book.id, target) { mutableStateOf<PdfPageViewport?>(null) }
@@ -236,7 +236,7 @@ private fun MarkdownBundlePdfContent(
             if (active != null) {
                 // A continuous native viewport owns pinch/double-tap zoom, tile rendering,
                 // scrolling, PDF-local links and the document's fast-scroll thumb.
-                PdfPageViewer(active, colors, size, Modifier.fillMaxSize(), pageColorStyle) { true }
+                PdfPageViewer(active, colors, size, Modifier.fillMaxSize(), pageColorStyle, appSettings.pdfSidewaysLock) { true }
             }
             when {
                 failed || renderSlow -> Text(

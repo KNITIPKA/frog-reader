@@ -192,6 +192,7 @@ internal fun formatAppDiagnosticInfo(data: AboutDiagnosticData): String = buildS
     line("Volume key paging", yesNo(appearance.volumeKeyPaging))
     line("Keep screen on", yesNo(appearance.keepScreenOn))
     line("Hide the camera", yesNo(appearance.hideCamera))
+    line("PDF sideways lock", yesNo(appearance.pdfSidewaysLock))
     appendLine()
     appendLine("[Last reader layout in this app session]")
     if (snapshot == null) {

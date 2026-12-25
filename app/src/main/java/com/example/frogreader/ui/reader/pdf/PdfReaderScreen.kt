@@ -942,7 +942,7 @@ internal fun PdfReadingSurface(
                                 native.setHighlights(pageHighlights(index..index, true))
                             }
                         }
-                        PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize(), pageColorStyle) { openLink(it, sheet.document) }
+                        PdfPageViewer(sheet, colors, size, Modifier.fillMaxSize(), pageColorStyle, app.pdfSidewaysLock) { openLink(it, sheet.document) }
                     }
                 }
             }
@@ -950,7 +950,7 @@ internal fun PdfReadingSurface(
         @Composable
         fun ContinuousLayer(layerModifier: Modifier) {
             key(document, continuousGeneration) {
-                PdfPageViewer(continuousViewport, colors, size, layerModifier, pageColorStyle) {
+                PdfPageViewer(continuousViewport, colors, size, layerModifier, pageColorStyle, app.pdfSidewaysLock) {
                     openLink(it, document)
                 }
             }

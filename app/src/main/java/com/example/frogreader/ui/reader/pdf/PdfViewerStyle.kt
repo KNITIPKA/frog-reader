@@ -94,6 +94,7 @@ internal fun PdfViewerStyle(
     document: androidx.pdf.PdfDocument? = null,
     initialViewport: PdfInitialViewport? = null,
     pageColorStyle: PdfPageColorStyle = PdfPageColorStyle.Default,
+    sidewaysLock: Boolean = false,
     content: @Composable (attachDocument: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -107,6 +108,7 @@ internal fun PdfViewerStyle(
     val currentBottomInset by rememberUpdatedState(bottomInset)
     val currentInitialViewport by rememberUpdatedState(initialViewport)
     val currentPageColorStyle by rememberUpdatedState(pageColorStyle)
+    val currentSidewaysLock by rememberUpdatedState(sidewaysLock)
     val styled = remember(context) {
         PdfViewerContext(
             base = context,
@@ -115,6 +117,7 @@ internal fun PdfViewerStyle(
             bottomInset = { currentBottomInset },
             initialViewportProvider = { currentInitialViewport },
             pageColorStyleProvider = { currentPageColorStyle },
+            sidewaysLock = { currentSidewaysLock },
         )
     }
     var lastAppliedColors by remember { mutableStateOf(colors) }
@@ -136,11 +139,13 @@ private class PdfViewerContext(
     bottomInset: () -> Int,
     private val initialViewportProvider: () -> PdfInitialViewport?,
     private val pageColorStyleProvider: () -> PdfPageColorStyle,
+    private val sidewaysLock: () -> Boolean,
 ) : ContextThemeWrapper(base, R.style.ThemeOverlay_FrogReader_PdfViewer), PdfViewHostConfig {
     private val readerResources = PdfViewerResources(base.resources, colors, topInset, bottomInset)
     override fun getResources(): Resources = readerResources
     override fun initialViewport(): PdfInitialViewport? = initialViewportProvider()
     override fun pageColorStyle(): PdfPageColorStyle = pageColorStyleProvider()
+    override fun isSidewaysPanLocked(): Boolean = sidewaysLock()
 }
 
 /**

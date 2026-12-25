@@ -75,7 +75,9 @@ sheet whose native bitmaps have finished rendering; if rapid turns catch up with
 current page stays visible until the destination is ready. The full-screen opening indicator is reserved for opening/recovery rather
 than shown on every page turn. Zoomed pages retain native pan, pinch and selection;
 turning by swipe resumes when the page fits horizontally. Volume keys and accessibility actions
-also move one source page at a time. Switching modes retains the source page and viewport.
+also move one source page at a time. **Lock sideways movement** (off by default, in this panel and in
+the app's Reading settings) keeps one finger on a zoomed page strictly vertical, in both modes, for
+drags and flings (`SidewaysPan.kt` in the viewer fork); two fingers still move the page anywhere. Switching modes retains the source page and viewport.
 Each mode gets a fresh pager, and navigation callbacks read the current viewport/cache instead
 of retaining the preceding mode's disposed sheets. Pager subcomposition retains the actual
 viewport instance, including when its attachment follows parent cleanup.

@@ -33,6 +33,7 @@ class AppSettingsTest {
             assertEquals(false, it.expandReaderPanelsOnSwipe)
             assertEquals(false, it.brightnessSwipeEnabled)
             assertEquals(false, it.hideCamera)
+            assertEquals(false, it.pdfSidewaysLock)
             assertEquals(false, it.readerQuotesNewestFirst)
         }
     }
@@ -142,6 +143,7 @@ class AppSettingsTest {
             autoHideReturnButton = false,
             brightnessSwipeEnabled = true,
             hideCamera = true,
+            pdfSidewaysLock = true,
             readerChromeStyle = ReaderChromeStyle.REGULAR,
             defaultTranslator = "translator.app/translator.app.ProcessText",
             profileName = "Анастасия Мараховская",

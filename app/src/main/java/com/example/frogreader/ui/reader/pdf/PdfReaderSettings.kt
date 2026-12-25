@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
@@ -146,6 +147,13 @@ internal fun PdfReaderSettings(
             }
 
             if (appSettings != null) {
+                Spacer(Modifier.height(12.dp))
+                SettingsGroup(colors) {
+                    SettingToggleRow(Icons.Rounded.SwapVert, stringResource(R.string.pdf_sideways_lock),
+                        colors, appSettings.pdfSidewaysLock,
+                        onCheckedChange = { checked -> onUpdateAppSettings { it.copy(pdfSidewaysLock = checked) } },
+                        subtitle = stringResource(R.string.pdf_sideways_lock_subtitle))
+                }
                 Spacer(Modifier.height(24.dp))
                 PdfToolbarSettings(colors, appSettings, onUpdateAppSettings)
                 Spacer(Modifier.height(24.dp))

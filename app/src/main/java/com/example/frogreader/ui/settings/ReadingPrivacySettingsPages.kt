@@ -116,6 +116,16 @@ internal fun ReadingSettingsPage(
             )
             SettingsDivider()
             SettingsSwitchRow(
+                icon = frogIcon(R.drawable.ic_fr_move_vertical),
+                title = stringResource(R.string.pdf_sideways_lock),
+                subtitle = stringResource(R.string.pdf_sideways_lock_subtitle),
+                checked = settings.pdfSidewaysLock,
+                onCheckedChange = { checked ->
+                    onUpdate { it.copy(pdfSidewaysLock = checked) }
+                },
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
                 icon = frogIcon(R.drawable.ic_fr_vibrate),
                 title = stringResource(R.string.settings_haptics),
                 subtitle = stringResource(R.string.settings_haptics_subtitle),

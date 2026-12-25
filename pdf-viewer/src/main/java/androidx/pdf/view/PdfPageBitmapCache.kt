@@ -201,4 +201,6 @@ internal fun computeFallbackPageRect(
 public interface PdfViewHostConfig {
     public fun initialViewport(): PdfInitialViewport? = null
     public fun pageColorStyle(): PdfPageColorStyle = PdfPageColorStyle.Default
+    /** One finger then moves a zoomed page only up and down. Two fingers still move it anywhere. */
+    public fun isSidewaysPanLocked(): Boolean = false
 }

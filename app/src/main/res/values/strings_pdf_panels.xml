@@ -43,6 +43,8 @@
     <string name="pdf_mode_pages">Pages</string>
     <string name="pdf_mode_scroll_hint">Scroll vertically through the document.</string>
     <string name="pdf_mode_pages_hint">Swipe left or right to turn pages.</string>
+    <string name="pdf_sideways_lock">Lock sideways movement</string>
+    <string name="pdf_sideways_lock_subtitle">One finger moves a zoomed PDF page only up and down. Use two fingers to move it sideways.</string>
     <string name="pdf_previous_page">Previous page</string>
     <string name="pdf_next_page">Next page</string>
 </resources>

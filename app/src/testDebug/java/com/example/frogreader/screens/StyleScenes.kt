@@ -1,11 +1,13 @@
 package com.example.frogreader.screens
 
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.LibraryViewMode
+import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.StorageBreakdown
 import com.example.frogreader.data.StorageOptimizationOpportunity
 import com.example.frogreader.data.StorageSnapshot
@@ -15,6 +17,8 @@ import com.example.frogreader.data.update.UpdateState
 import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.lock.LockScreen
 import com.example.frogreader.ui.onboarding.WelcomeScreen
+import com.example.frogreader.ui.reader.pdf.PdfReaderSettings
+import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.settings.StorageSettingsContent
 import com.example.frogreader.ui.settings.StorageUiState
 import com.example.frogreader.ui.settings.UpdateSettingsPage
@@ -36,9 +40,19 @@ internal fun AppDriver.settingsPages(theme: AppTheme) {
         }
     }
     page("Theme", "theme", 3_000f)
-    page("Reading", "reading", 3_000f)
+    page("Reading", "reading", 1_400f)
+    page("Reading", "reading_whole", 3_000f)
     page("App lock", "lock")
     page("Backup", "backup", 3_000f)
+    show {
+        FrogReaderTheme(theme) {
+            val colors = readerColors(theme)
+            Surface(color = colors.chrome, contentColor = colors.onChrome) {
+                PdfReaderSettings(colors, AppSettings(theme = theme, followSystemTheme = false, pdfSidewaysLock = true), settings = ReaderSettings())
+            }
+        }
+    }
+    shot("32_settings_pdf_reader")
     val full = StorageSnapshot(
         StorageBreakdown(booksBytes = 90_000_000, booksCount = 14, coversBytes = 4_000_000, coversCount = 14, readerCacheBytes = 30_000_000, databaseBytes = 2_000_000),
         StorageOptimizationOpportunity(plainFb2Count = 3, plainFb2Bytes = 9_000_000),

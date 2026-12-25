@@ -132,6 +132,7 @@ class PdfSinglePageTestActivity : ComponentActivity() {
                 intent.getStringExtra(EXTRA_TOOLBAR_APPEARANCE)?.let { mode ->
                     settings.updateApp { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.valueOf(mode)) }
                 }
+                if (intent.getBooleanExtra(EXTRA_SIDEWAYS_LOCK, false)) settings.updateApp { it.copy(pdfSidewaysLock = true) }
                 readerModel = ViewModelProvider(fixtureModels, viewModelFactory {
                     initializer {
                         PdfReaderViewModel(
@@ -270,6 +271,7 @@ class PdfSinglePageTestActivity : ComponentActivity() {
         const val EXTRA_INITIAL_ZOOM = "pdf_fixture_initial_zoom"
         const val EXTRA_TOOLBAR_APPEARANCE = "pdf_fixture_toolbar_appearance"
         const val EXTRA_PAUSE_FAST_SCROLL_DESTINATION = "pdf_fixture_pause_fast_scroll"
+        const val EXTRA_SIDEWAYS_LOCK = "pdf_fixture_sideways_lock"
         const val EXTRA_HIDE_CAMERA = "pdf_fixture_hide_camera"
         const val EXTRA_NESTED_OUTLINE = "pdf_fixture_nested_outline"
         val nestedOutline = PdfOutline(listOf(

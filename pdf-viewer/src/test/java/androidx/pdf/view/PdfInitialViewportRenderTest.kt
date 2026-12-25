@@ -244,16 +244,18 @@ class PdfInitialViewportRenderTest {
         shadowOf(activity.mainLooper).idle()
     }
 
-    private class HostConfigContext(
+    internal class HostConfigContext(
         base: Context,
         private val initial: PdfInitialViewport,
+        private val sidewaysLock: Boolean = false,
     ) : ContextThemeWrapper(base, com.google.android.material.R.style.Theme_Material3_Light), PdfViewHostConfig {
         override fun initialViewport(): PdfInitialViewport = initial
+        override fun isSidewaysPanLocked(): Boolean = sidewaysLock
         override fun getDisplay(): Display =
             (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
     }
 
-    private class FakeSinglePagePdfDocument(
+    internal class FakeSinglePagePdfDocument(
         private val pageWidth: Int,
         private val pageHeight: Int,
         private val cachedInitially: Boolean,
