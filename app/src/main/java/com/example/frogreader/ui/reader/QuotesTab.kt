@@ -5,11 +5,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +47,7 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.profile.EmptyQuotesAndBookmarks
-import com.example.frogreader.ui.profile.PassageToolbar
+import com.example.frogreader.ui.profile.PassageOrder
 import com.example.frogreader.ui.profile.QuoteCard
 import com.example.frogreader.ui.profile.SavedPassageSheet
 import com.example.frogreader.ui.profile.itemMotion
@@ -104,12 +103,13 @@ internal fun QuotesTab(
     ) {
         // The tools scroll away with the list: the half-open panel has little room.
         item("tools", contentType = "tools") {
-            Column {
-                PassageToolbar(shown.size, quotes.size, quotes = true, searching = filter != null, newestFirst, Modifier.padding(start = 6.dp)) {
-                    haptics.tick()
-                    onNewestFirst(!newestFirst)
-                }
-                QuoteFilter(quoteFilterColors(quotes), filter, colors) { haptics.tick(); chosen = it }
+            Row(Modifier.padding(start = 6.dp, end = 2.dp, top = 9.dp, bottom = 7.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                val inUse = quoteFilterColors(quotes)
+                if (inUse.isEmpty()) Text(
+                    pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, quotes.size, quotes.size), Modifier.weight(1f).padding(start = 4.dp),
+                    fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onChromeVariant,
+                ) else QuoteFilter(inUse, filter, colors, Modifier.weight(1f)) { haptics.tick(); chosen = it }
+                if (quotes.size > 1) PassageOrder(newestFirst, onNewestFirst, Modifier.padding(start = 8.dp), labelled = inUse.isEmpty(), color = colors.control)
             }
         }
         itemsIndexed(shown, key = { _, quote -> "quote:${quote.id}" }, contentType = { _, _ -> "quote" }) { index, quote ->
@@ -133,11 +133,9 @@ internal fun QuotesTab(
 
 /** All, then a dot for every color in use. The chosen one carries a check mark, as in the selection menu. */
 @Composable
-private fun QuoteFilter(inUse: List<QuoteColor>, current: QuoteColor?, colors: ReaderColors, onChoose: (QuoteColor?) -> Unit) {
-    if (inUse.isEmpty()) return
+private fun QuoteFilter(inUse: List<QuoteColor>, current: QuoteColor?, colors: ReaderColors, modifier: Modifier, onChoose: (QuoteColor?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.horizontalScroll(rememberScrollState()).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         val press = remember { MutableInteractionSource() }
         val all = current == null
         Box(Modifier.heightIn(min = 48.dp).pressScale(press).selectable(all, press, null, role = Role.RadioButton) { onChoose(null) }
@@ -153,7 +151,7 @@ private fun QuoteFilter(inUse: List<QuoteColor>, current: QuoteColor?, colors: R
             val source = remember(color) { MutableInteractionSource() }
             val name = quoteColorLabel(color)
             Box(
-                Modifier.size(44.dp, 48.dp).pressScale(source)
+                Modifier.size(42.dp, 48.dp).pressScale(source)
                     .selectable(color == current, source, ripple(bounded = false, radius = 22.dp), role = Role.RadioButton) { onChoose(color) }
                     .semantics { contentDescription = name },
                 Alignment.Center,

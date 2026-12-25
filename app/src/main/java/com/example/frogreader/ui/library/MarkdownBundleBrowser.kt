@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.data.parser.MarkdownBundleFileEntry
@@ -380,10 +381,9 @@ internal fun MarkdownBundleFolder(
     openAttachment?.let { attachment ->
         if (repository != null) {
             val scheme = MaterialTheme.colorScheme
-            val isLight = scheme.surface.luminance() > 0.5f
-            val activeTheme = appSettingsState?.value?.theme
-                ?: if (isLight) com.example.frogreader.data.AppTheme.WHITE else com.example.frogreader.data.AppTheme.OLED
-            val readerPalette = remember(activeTheme, scheme) { readerColors(activeTheme, scheme) }
+            // The theme that is on the screen, which is not the chosen one while the app follows the system.
+            val shownTheme = (appSettingsState?.value ?: AppSettings()).effectiveTheme(isSystemInDarkTheme())
+            val readerPalette = remember(shownTheme, scheme) { readerColors(shownTheme, scheme) }
             MarkdownBundleAttachmentDialog(
                 attachment = attachment,
                 book = book,

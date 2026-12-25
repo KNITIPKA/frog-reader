@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.library
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -156,15 +157,18 @@ internal fun MarkdownBundleFileSheet(
 }
 
 @Composable
-internal fun fileKindIcon(kind: MarkdownBundleFileKind): ImageVector = when (kind) {
-    MarkdownBundleFileKind.NOTE -> frogIcon(R.drawable.ic_fr_file_text)
-    MarkdownBundleFileKind.IMAGE -> frogIcon(R.drawable.ic_fr_image)
-    MarkdownBundleFileKind.PDF -> frogIcon(R.drawable.ic_fr_file_type)
-    MarkdownBundleFileKind.AUDIO -> frogIcon(R.drawable.ic_fr_file_music)
-    MarkdownBundleFileKind.VIDEO -> frogIcon(R.drawable.ic_fr_file_play)
-    MarkdownBundleFileKind.CANVAS -> frogIcon(R.drawable.ic_fr_layout_dashboard)
-    MarkdownBundleFileKind.BASE -> frogIcon(R.drawable.ic_fr_table)
-    MarkdownBundleFileKind.OTHER -> frogIcon(R.drawable.ic_fr_paperclip)
+internal fun fileKindIcon(kind: MarkdownBundleFileKind): ImageVector = frogIcon(fileKindIconRes(kind))
+
+@DrawableRes
+internal fun fileKindIconRes(kind: MarkdownBundleFileKind): Int = when (kind) {
+    MarkdownBundleFileKind.NOTE -> R.drawable.ic_fr_file_text
+    MarkdownBundleFileKind.IMAGE -> R.drawable.ic_fr_image
+    MarkdownBundleFileKind.PDF -> R.drawable.ic_fr_file_type
+    MarkdownBundleFileKind.AUDIO -> R.drawable.ic_fr_file_music
+    MarkdownBundleFileKind.VIDEO -> R.drawable.ic_fr_file_play
+    MarkdownBundleFileKind.CANVAS -> R.drawable.ic_fr_layout_dashboard
+    MarkdownBundleFileKind.BASE -> R.drawable.ic_fr_table
+    MarkdownBundleFileKind.OTHER -> R.drawable.ic_fr_paperclip
 }
 
 internal fun fileKindLabelRes(kind: MarkdownBundleFileKind): Int = when (kind) {

@@ -981,13 +981,13 @@ internal fun CanvasMarkdownContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .border(1.dp, colors.canvasPalette.cardBorder, shape),
+                            .border(1.dp, colors.canvasPalette.line, shape),
                     ) {
                         if (block.headers.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(colors.canvasPalette.cardHeaderBackground)
+                                    .background(colors.canvasPalette.inset)
                                     .padding(horizontal = 6.dp, vertical = 5.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -1007,7 +1007,7 @@ internal fun CanvasMarkdownContent(
                             }
                         }
                         block.rows.take(if (compact) 8 else 64).forEach { row ->
-                            HorizontalDivider(thickness = 0.5.dp, color = colors.canvasPalette.cardBorder)
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.canvasPalette.line)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1057,7 +1057,7 @@ internal fun CanvasMarkdownContent(
 
                 CanvasMarkdownBlock.HorizontalRule -> {
                     Spacer(Modifier.height(2.dp))
-                    HorizontalDivider(thickness = 1.dp, color = colors.canvasPalette.cardBorder)
+                    HorizontalDivider(thickness = 1.dp, color = colors.canvasPalette.line)
                     Spacer(Modifier.height(2.dp))
                 }
             }

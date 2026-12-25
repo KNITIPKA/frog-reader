@@ -748,6 +748,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "selection" to { selectionMenus(theme) },
         "book-quotes" to { bookQuotes(theme) },
         "genres" to { genreTags(theme) },
+        "canvas" to { canvasBoard(theme) },
         "personas" to {
             show {
                 FrogReaderTheme(theme) {

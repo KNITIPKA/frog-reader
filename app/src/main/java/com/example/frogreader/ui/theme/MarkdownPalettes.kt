@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.example.frogreader.data.AppTheme
 
@@ -128,25 +129,58 @@ fun canonicalMarkdownCalloutType(type: String?): String = when (type?.trim()?.lo
     else -> "note"
 }
 
-/** Semantic Obsidian JSON Canvas palette; all literals live in Theme.kt. */
+/** An Obsidian canvas drawn as one more page of the app: its board is the page, its cards are the app's cards. */
 @Immutable
 data class MarkdownCanvasPalette(
-    val boardBackground: Color,
-    val dotColor: Color,
-    val cardBackground: Color,
-    val cardHeaderBackground: Color,
-    val cardBorder: Color,
-    val groupBackground: Color,
-    val groupBorder: Color,
-    val groupLabelBackground: Color,
-    val groupLabelText: Color,
-    val edgeDefault: Color,
-    val edgeLabelBackground: Color,
-    val edgeLabelBorder: Color,
-    val edgeLabelText: Color,
+    val board: Color,
+    val dot: Color,
+    val card: Color,
+    /** A quiet fill inside a card. See-through, so it stays in the tone of a colored one. */
+    val inset: Color,
+    /** Lines of tables and rules inside a card, see-through as well. */
+    val line: Color,
+    val group: Color,
+    val ink: Color,
+    val quietInk: Color,
+    val edge: Color,
     /** JSON Canvas 1.0 preset accents ("1" red through "6" purple). */
     val presetColors: Map<Int, Color>,
+) {
+    /** A fill that carries the color its author gave a card or a label. */
+    fun tinted(fill: Color, accent: Color?): Color = if (accent == null) fill else lerp(fill, accent, if (board.luminance() > .5f) .17f else .24f)
+
+    /** The same for a group: paler, because colored cards lie on it. */
+    fun groupFill(accent: Color?): Color = if (accent == null) group else lerp(group, accent, if (board.luminance() > .5f) .1f else .13f)
+}
+
+private val LightCanvasPresets = mapOf(
+    1 to Color(0xFFC43446), 2 to Color(0xFFC25C10), 3 to Color(0xFF946E08),
+    4 to Color(0xFF1F7848), 5 to Color(0xFF137585), 6 to Color(0xFF6B42B4),
 )
+private val DarkCanvasPresets = mapOf(
+    1 to Color(0xFFFA7075), 2 to Color(0xFFF29E52), 3 to Color(0xFFE6C960),
+    4 to Color(0xFF6ED897), 5 to Color(0xFF5ECBD8), 6 to Color(0xFFBA98F6),
+)
+
+/** Everything comes from the one [scheme] in use, so fills and inks can never belong to two different themes. */
+internal fun canvasPaletteFor(scheme: ColorScheme): MarkdownCanvasPalette {
+    val board = scheme.surface
+    val light = board.luminance() > .5f
+    // Between the page and a card in the dark, a shade under the page in the light: cards stand out on both.
+    val group = if (light) lerp(board, scheme.onSurface, .05f) else lerp(board, scheme.cardSurface, .5f)
+    return MarkdownCanvasPalette(
+        board = board,
+        dot = lerp(board, scheme.onSurfaceVariant, if (light) .3f else .26f),
+        card = scheme.cardSurface,
+        inset = scheme.onSurface.copy(alpha = .07f),
+        line = scheme.onSurface.copy(alpha = .16f),
+        group = group,
+        ink = scheme.onSurface,
+        quietInk = scheme.onSurfaceVariant,
+        edge = ensureOpaqueThemeContrast(scheme.onSurfaceVariant, 3.2f, scheme.onSurface, listOf(board, group)),
+        presetColors = if (light) LightCanvasPresets else DarkCanvasPresets,
+    )
+}
 
 /** Internal Markdown reading-surface palette bundle keeping all hex literals in Theme.kt. */
 @Immutable
@@ -170,7 +204,6 @@ internal data class MarkdownReaderPalette(
     val unresolvedLinkText: Color,
     val embedCardBackground: Color,
     val embedCardBorder: Color,
-    val canvasPalette: MarkdownCanvasPalette,
 )
 
 private val LightMarkdownReaderPalette = MarkdownReaderPalette(
@@ -280,29 +313,6 @@ private val LightMarkdownReaderPalette = MarkdownReaderPalette(
     unresolvedLinkText = Color(0xFF546070),
     embedCardBackground = LightColorScheme.surface,
     embedCardBorder = Color(0xFF7F8488),
-    canvasPalette = MarkdownCanvasPalette(
-        boardBackground = Color(0xFFF2F5F3),
-        dotColor = Color(0xFFC5CFC9),
-        cardBackground = Color(0xFFFFFFFF),
-        cardHeaderBackground = Color(0xFFF5F8F6),
-        cardBorder = Color(0xFFCCD5D0),
-        groupBackground = Color(0xFFE8EEEC),
-        groupBorder = Color(0xFFB5C2BC),
-        groupLabelBackground = Color(0xFFFFFFFF),
-        groupLabelText = Color(0xFF1D2822),
-        edgeDefault = Color(0xFF54635B),
-        edgeLabelBackground = Color(0xFFFFFFFF),
-        edgeLabelBorder = Color(0xFFCCD5D0),
-        edgeLabelText = Color(0xFF1D2822),
-        presetColors = mapOf(
-            1 to Color(0xFFC43446),
-            2 to Color(0xFFC25C10),
-            3 to Color(0xFF946E08),
-            4 to Color(0xFF1F7848),
-            5 to Color(0xFF137585),
-            6 to Color(0xFF6B42B4),
-        ),
-    ),
 )
 
 private val BeigeMarkdownReaderPalette = MarkdownReaderPalette(
@@ -412,29 +422,6 @@ private val BeigeMarkdownReaderPalette = MarkdownReaderPalette(
     unresolvedLinkText = Color(0xFF605142),
     embedCardBackground = BeigeColorScheme.surfaceContainer,
     embedCardBorder = Color(0xFF7E6C58),
-    canvasPalette = MarkdownCanvasPalette(
-        boardBackground = Color(0xFFECE3D4),
-        dotColor = Color(0xFFC4B39D),
-        cardBackground = Color(0xFFFAF4EB),
-        cardHeaderBackground = Color(0xFFF2E9DC),
-        cardBorder = Color(0xFFC9B8A1),
-        groupBackground = Color(0xFFE3D7C5),
-        groupBorder = Color(0xFFB6A38B),
-        groupLabelBackground = Color(0xFFFAF4EB),
-        groupLabelText = Color(0xFF30291F),
-        edgeDefault = Color(0xFF685745),
-        edgeLabelBackground = Color(0xFFFAF4EB),
-        edgeLabelBorder = Color(0xFFC9B8A1),
-        edgeLabelText = Color(0xFF30291F),
-        presetColors = mapOf(
-            1 to Color(0xFFB23838),
-            2 to Color(0xFFB05614),
-            3 to Color(0xFF8B660B),
-            4 to Color(0xFF286C45),
-            5 to Color(0xFF1B6872),
-            6 to Color(0xFF66419A),
-        ),
-    ),
 )
 
 private val MidnightMarkdownReaderPalette = MarkdownReaderPalette(
@@ -544,29 +531,6 @@ private val MidnightMarkdownReaderPalette = MarkdownReaderPalette(
     unresolvedLinkText = Color(0xFF98A69B),
     embedCardBackground = MidnightColorScheme.surfaceContainerLowest,
     embedCardBorder = Color(0xFF667369),
-    canvasPalette = MarkdownCanvasPalette(
-        boardBackground = Color(0xFF000000),
-        dotColor = Color(0xFF2A342C),
-        cardBackground = Color(0xFF121612),
-        cardHeaderBackground = Color(0xFF1A201B),
-        cardBorder = Color(0xFF333F36),
-        groupBackground = Color(0xFF0B0F0C),
-        groupBorder = Color(0xFF2C382F),
-        groupLabelBackground = Color(0xFF1A211B),
-        groupLabelText = Color(0xFFE8EDE7),
-        edgeDefault = Color(0xFF8FA093),
-        edgeLabelBackground = Color(0xFF171D18),
-        edgeLabelBorder = Color(0xFF37443A),
-        edgeLabelText = Color(0xFFE8EDE7),
-        presetColors = mapOf(
-            1 to Color(0xFFFA7075),
-            2 to Color(0xFFF29E52),
-            3 to Color(0xFFE6C960),
-            4 to Color(0xFF6ED897),
-            5 to Color(0xFF5ECBD8),
-            6 to Color(0xFFBA98F6),
-        ),
-    ),
 )
 
 private fun themeContrastRatio(foreground: Color, background: Color): Float {
@@ -681,41 +645,5 @@ internal fun markdownReaderPaletteFor(
         ),
         embedCardBackground = cardBg,
         embedCardBorder = cardBorder,
-        canvasPalette = run {
-            val boardBg = if (dark) chromeScheme.surfaceContainerLowest else chromeScheme.surfaceContainerLow
-            val canvasCardBg = if (dark) chromeScheme.surfaceContainer else chromeScheme.surfaceContainerLowest
-            val canvasHeaderBg = if (dark) chromeScheme.surfaceContainerHigh else chromeScheme.surfaceContainerLow
-            val canvasGroupBg = if (dark) chromeScheme.surfaceContainerLow else chromeScheme.surfaceContainer
-            val canvasCardBorder = chromeScheme.outlineVariant
-            val canvasGroupBorder = chromeScheme.outline.copy(alpha = 0.55f).compositeOver(boardBg)
-            val canvasLabelText = ensureOpaqueThemeContrast(
-                preferred = chromeScheme.onSurface,
-                minimum = 4.5f,
-                fallback = fixedScheme.onSurface,
-                backgrounds = listOf(canvasCardBg),
-            )
-            val canvasEdge = ensureOpaqueThemeContrast(
-                preferred = chromeScheme.onSurfaceVariant,
-                minimum = 3.2f,
-                fallback = chromeScheme.onSurface,
-                backgrounds = listOf(boardBg, canvasGroupBg),
-            )
-            MarkdownCanvasPalette(
-                boardBackground = boardBg,
-                dotColor = chromeScheme.onSurfaceVariant.copy(alpha = if (dark) 0.28f else 0.30f).compositeOver(boardBg),
-                cardBackground = canvasCardBg,
-                cardHeaderBackground = canvasHeaderBg,
-                cardBorder = canvasCardBorder,
-                groupBackground = canvasGroupBg,
-                groupBorder = canvasGroupBorder,
-                groupLabelBackground = canvasCardBg,
-                groupLabelText = canvasLabelText,
-                edgeDefault = canvasEdge,
-                edgeLabelBackground = canvasCardBg,
-                edgeLabelBorder = canvasCardBorder,
-                edgeLabelText = canvasLabelText,
-                presetColors = base.canvasPalette.presetColors,
-            )
-        },
     )
 }

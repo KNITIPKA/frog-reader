@@ -508,6 +508,8 @@ internal fun LibraryScreen(
                 dockScroll.reset()
                 reportDock(true)
             }
+            // A closed folder, vault or selection gives the bars back in the middle of the list too.
+            dockScroll.visible -> reportDock(true)
         }
     }
     LaunchedEffect(dockVisible, dockScroll) {

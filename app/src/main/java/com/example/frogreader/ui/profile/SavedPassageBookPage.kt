@@ -41,10 +41,8 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
-import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
-import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.TickOnSwipe
 import com.example.frogreader.ui.motion.rememberResort
 import com.example.frogreader.ui.reader.quoteDocumentLocation
@@ -130,7 +128,6 @@ internal fun SavedPassagesPage(
             quotes = quotesShown, searching = query.isNotBlank(),
             newestFirst = if (quotesShown) newestFirst else bookmarksNewestFirst,
         ) {
-            haptics.tick()
             val list = lists[pager.targetPage]
             resort({ list.requestScrollToItem(0) }) { onToggleOrder(quotesShown) }
         }
@@ -234,26 +231,16 @@ private fun PassageTabs(selected: Int, quotes: Int, bookmarks: Int, card: Collap
 }
 
 @Composable
-internal fun PassageToolbar(shown: Int, total: Int, quotes: Boolean, searching: Boolean, newestFirst: Boolean,
-    modifier: Modifier = Modifier.padding(start = 22.dp, end = 14.dp), onToggleOrder: () -> Unit) {
+private fun PassageToolbar(shown: Int, total: Int, quotes: Boolean, searching: Boolean, newestFirst: Boolean, onToggleOrder: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.animateContentSize(FrogMotion.resize)) {
     if (total == 0) return@Box Spacer(Modifier.height(8.dp))
     val all = pluralStringResource(if (quotes) R.plurals.quotes_bookmarks_quotes_count else R.plurals.quotes_bookmarks_bookmarks_count, total, total)
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = 22.dp, end = 16.dp, top = 5.dp, bottom = 5.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Swapping(if (searching) stringResource(R.string.quotes_bookmarks_found, shown, all) else all, Modifier.weight(1f)) {
             Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
         }
-        TextButton(onToggleOrder, Modifier.heightIn(min = 44.dp), enabled = shown > 1, contentPadding = PaddingValues(horizontal = 11.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant, disabledContentColor = colors.onSurfaceVariant)) {
-            Swap(if (newestFirst) R.drawable.ic_fr_clock_arrow_down else R.drawable.ic_fr_book_open) {
-                Icon(frogIcon(it), null, Modifier.size(15.dp), tint = colors.primary)
-            }
-            Spacer(Modifier.width(6.dp))
-            Swapping(stringResource(if (newestFirst) R.string.quotes_bookmarks_newest_first else R.string.quotes_bookmarks_book_order)) {
-                Text(it, fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        PassageOrder(newestFirst, { onToggleOrder() }, enabled = shown > 1)
     }
     }
 }

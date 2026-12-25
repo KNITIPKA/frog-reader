@@ -713,6 +713,7 @@
         <item quantity="other">%d bookmarks</item>
     </plurals>
     <string name="quotes_bookmarks_search_hint">Books, quotes, bookmarks, your notes…</string>
+    <string name="quotes_bookmarks_order">Order</string>
     <string name="quotes_bookmarks_newest_first">Newest first</string>
     <string name="quotes_bookmarks_book_order">In book order</string>
     <string name="quotes_bookmarks_actions">More actions</string>

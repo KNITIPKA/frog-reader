@@ -9,6 +9,10 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -39,6 +43,20 @@ internal fun AppDriver.genreTags(theme: AppTheme) {
         }
     }
     shot("53_genres")
+    show {
+        var open by remember { mutableStateOf(false) }
+        FrogReaderTheme(theme) {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp, vertical = 48.dp)) {
+                GenreTags(Long, open) { open = it }
+            }
+        }
+    }
+    click("+5", settleMillis = 0)
+    film("53_genres_open", 5, 32)
+    settle()
+    click("Show less", settleMillis = 0)
+    film("53_genres_close", 5, 32)
+    restart()
 }
 
 @Composable

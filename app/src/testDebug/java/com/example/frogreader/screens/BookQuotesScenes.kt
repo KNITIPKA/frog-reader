@@ -58,6 +58,7 @@ internal fun AppDriver.bookQuotes(theme: AppTheme) {
     tab("empty", emptyList())
     tab("verse", listOf(Verse, Noted))
     tab("half", All, full = false)
+    tab("one_color", listOf(One, One.copy(id = "two", createdAtMillis = Start)))
     tab("large", All, fontScale = 1.6f)
     tab("rtl", listOf(saved("arabic", "لا فائدة من العودة إلى الأمس، لأنني كنت شخصًا مختلفًا حينها.", 2, QuoteColor.VIOLET, "أعجبتني هذه الجملة"), Verse),
         direction = LayoutDirection.Rtl)
@@ -67,7 +68,9 @@ internal fun AppDriver.bookQuotes(theme: AppTheme) {
     scroll(5_000f)
     shot("52_book_quotes_all_end")
     scroll(-9_000f)
-    click("In book order")
+    click("Order: In book order")
+    shot("52_book_quotes_order")
+    click("Newest first")
     click("Quote in blue")
     shot("52_book_quotes_filtered")
     click("Show more")

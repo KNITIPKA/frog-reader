@@ -1,7 +1,9 @@
 package com.example.frogreader.screens
 
 import com.example.frogreader.FrogReaderApp
+import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.LibraryViewMode
+import com.example.frogreader.data.model.DarkThemeDefault
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_METADATA_KEY
@@ -29,6 +31,23 @@ private val VaultFiles = listOf(
 )
 private val ArchiveFiles = listOf("Modernist narrators.md", "Latin and Greek terms.md", "Week 09 outline.md", "Handout.pdf")
 
+/** Every kind of card, colors, a group, arrows and a name on one of them. */
+private val SampleBoard = """{"nodes":[
+{"id":"g","type":"group","x":-40,"y":-60,"width":620,"height":300,"label":"Reading now","color":"5"},
+{"id":"a","type":"text","text":"# Dune\nPolitics, **ecology** and faith on one planet.","x":0,"y":0,"width":260,"height":160},
+{"id":"b","type":"text","text":"Who owns the water?","x":300,"y":0,"width":240,"height":80,"color":"3"},
+{"id":"c","type":"file","file":"Book Highlights/Dune novels/Dune.md","x":0,"y":330,"width":300,"height":200},
+{"id":"d","type":"link","url":"https://www.example.org/essays/why-we-reread","x":340,"y":330,"width":250,"height":130},
+{"id":"e","type":"file","file":"Attachments/Reading list.pdf","x":340,"y":490,"width":250,"height":130},
+{"id":"f","type":"text","text":"- [x] Solaris\n- [ ] Piranesi\n\n| Book | Page |\n|---|---|\n| Dune | 412 |","x":0,"y":570,"width":300,"height":190,"color":"4"},
+{"id":"h","type":"file","file":"Lost.md","x":340,"y":650,"width":250,"height":110,"color":"1"},
+{"id":"i","type":"text","text":"Ask Anna","x":620,"y":0,"width":170,"height":70,"color":"6"},
+{"id":"j","type":"text","text":"Next in the queue","x":620,"y":110,"width":170,"height":70,"color":"2"}],
+"edges":[{"id":"1","fromNode":"a","fromSide":"bottom","toNode":"c","toSide":"top","label":"notes"},
+{"id":"2","fromNode":"b","fromSide":"bottom","toNode":"d","toSide":"top","color":"3"},
+{"id":"3","fromNode":"b","fromSide":"right","toNode":"i","toSide":"left"},
+{"id":"4","fromNode":"c","fromSide":"bottom","toNode":"f","toSide":"top"}]}"""
+
 /** A synced vault that is being read and a plain archive, both with real files. */
 internal fun AppDriver.addVaults(app: FrogReaderApp) = runBlocking {
     val now = System.currentTimeMillis()
@@ -37,7 +56,7 @@ internal fun AppDriver.addVaults(app: FrogReaderApp) = runBlocking {
         ZipOutputStream(stored.outputStream()).use { zip ->
             for (path in files) {
                 zip.putNextEntry(ZipEntry("$title/$path"))
-                zip.write("# ${path.substringAfterLast('/').substringBeforeLast('.')}\n\nA few words about it.\n".repeat(20).toByteArray())
+                zip.write((if (path.endsWith(".canvas")) SampleBoard else "# ${path.substringAfterLast('/').substringBeforeLast('.')}\n\nA few words about it.\n".repeat(20)).toByteArray())
                 zip.closeEntry()
             }
         }
@@ -103,4 +122,53 @@ internal fun AppDriver.vaults() {
     back()
     settings { it.copy(viewMode = LibraryViewMode.LIST) }
     shot("42_j_list")
+}
+
+/** The board of a vault, its panels, and the app following the system while another theme is stored. */
+internal fun AppDriver.canvasBoard(theme: AppTheme) {
+    addVaults(RuntimeEnvironment.getApplication() as FrogReaderApp)
+    settle()
+    fun open() {
+        click("Reading Notes")
+        click("Map of ideas.canvas")
+        settle(1_500)
+    }
+    open()
+    shot("54_canvas")
+    click("Zoom in")
+    click("Zoom in")
+    shot("54_canvas_close")
+    click("Search canvas cards")
+    awaitTypingPanel()
+    shot("54_canvas_search")
+    click("Dune")
+    settle(1_500)
+    shot("54_canvas_found")
+    fun card(name: String, label: String) {
+        click("Search canvas cards")
+        awaitTypingPanel()
+        // The search field scrolls too and comes first.
+        if (!has(label)) scroll(2_000f, index = 1)
+        click(label)
+        settle(1_500)
+        // The chosen card stands in the middle of the board, which waits a real moment for a second tap.
+        drag(.5f, .5f, .5f, steps = 1)
+        awaitTypingPanel()
+        shot("54_canvas_card_$name")
+        click("Close")
+    }
+    card("text", "Who owns the water?")
+    card("link", "example.org")
+    card("pdf", "Reading list.pdf")
+    card("note", "Book Highlights/Dune novels")
+    card("lost", "Lost")
+    click("Back")
+    // A light theme stays stored while the system asks for a dark one, and the other way round.
+    home()
+    val stored = if (theme == AppTheme.OLED || theme == AppTheme.DUSK) AppTheme.SEPIA else AppTheme.OLED
+    settings { it.copy(theme = stored, followSystemTheme = true, darkThemeDefault = if (theme == AppTheme.OLED) DarkThemeDefault.MIDNIGHT else DarkThemeDefault.DUSK) }
+    RuntimeEnvironment.setQualifiers(if (stored == AppTheme.SEPIA) "+night" else "+notnight")
+    restart()
+    open()
+    shot("54_canvas_follows_system")
 }

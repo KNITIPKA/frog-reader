@@ -1023,16 +1023,37 @@ class ThemePaletteTest {
             canvas.presetColors.forEach { (index, color) ->
                 assertEquals("$name canvas preset $index opaque", 1f, color.alpha)
             }
-            assertEquals("$name boardBackground opaque", 1f, canvas.boardBackground.alpha)
-            assertEquals("$name cardBackground opaque", 1f, canvas.cardBackground.alpha)
-            assertContrast("$name canvas text on card", colors.text, canvas.cardBackground)
-            assertContrast("$name canvas group label", canvas.groupLabelText, canvas.groupLabelBackground)
-            assertContrast("$name canvas edge label", canvas.edgeLabelText, canvas.edgeLabelBackground)
-            assertContrast("$name canvas edge stroke on board", canvas.edgeDefault, canvas.boardBackground, minimum = 3f)
-            assertTrue(
-                "$name canvas cards must separate from board background",
-                kotlin.math.abs(canvas.cardBackground.luminance() - canvas.boardBackground.luminance()) >= 0.005f,
-            )
+            listOf(canvas.board, canvas.card, canvas.group, canvas.dot, canvas.edge).forEach {
+                assertEquals("$name canvas fills and lines opaque", 1f, it.alpha)
+            }
+            assertContrast("$name canvas header", canvas.ink, canvas.board)
+            assertContrast("$name canvas header detail", canvas.quietInk, canvas.board)
+            (listOf(null) + canvas.presetColors.values).forEach { accent ->
+                listOf(canvas.card, canvas.group).forEach { fill ->
+                    val tinted = canvas.tinted(fill, accent)
+                    assertContrast("$name canvas text on $accent", canvas.ink, tinted)
+                    assertContrast("$name canvas table heading on $accent", canvas.ink, canvas.inset.compositeOver(tinted))
+                }
+            }
+            listOf(canvas.board, canvas.group).forEach { assertContrast("$name canvas edge", canvas.edge, it, minimum = 3f) }
+            listOf(canvas.board, canvas.group).forEach {
+                assertTrue("$name canvas cards must separate from what is under them", kotlin.math.abs(canvas.card.luminance() - it.luminance()) >= 0.0015f)
+            }
+            assertTrue("$name canvas cards must separate from the board", kotlin.math.abs(canvas.card.luminance() - canvas.board.luminance()) >= 0.005f)
+        }
+    }
+
+    @Test
+    fun `a canvas never takes its page from one theme and its words from another`() {
+        val shown = AppTheme.entries.associateWith(::colorSchemeFor)
+        // The app follows the system: a light theme is stored, a dark one is on the screen, and the other way round.
+        shown.forEach { (theme, scheme) ->
+            AppTheme.entries.forEach { stored ->
+                val canvas = readerColors(stored, scheme).canvasPalette
+                assertEquals("$stored stored, $theme shown", scheme.surface, canvas.board)
+                assertContrast("$stored stored, $theme shown", canvas.ink, canvas.board)
+                assertContrast("$stored stored, $theme shown, card", canvas.ink, canvas.card)
+            }
         }
     }
 

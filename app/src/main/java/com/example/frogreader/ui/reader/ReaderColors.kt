@@ -12,6 +12,7 @@ import com.example.frogreader.ui.theme.MarkdownCalloutColors
 import com.example.frogreader.ui.theme.MarkdownCanvasPalette
 import com.example.frogreader.ui.theme.MarkdownSyntaxColors
 import com.example.frogreader.ui.theme.canonicalMarkdownCalloutType
+import com.example.frogreader.ui.theme.canvasPaletteFor
 import com.example.frogreader.ui.theme.colorSchemeFor
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.isDark
@@ -82,7 +83,7 @@ data class ReaderColors(
     /** Deferred embed fallback card styling. */
     val embedCardBackground: Color,
     val embedCardBorder: Color,
-    /** Semantic Obsidian JSON Canvas palette (board, cards, groups, edges, 6 color presets). */
+    /** Board, cards, groups, edges and the six preset colors of an Obsidian canvas. */
     val canvasPalette: MarkdownCanvasPalette,
 ) {
     /** Quiet, opaque ink for the counter printed on the reading page. */
@@ -218,6 +219,6 @@ fun readerColors(
         unresolvedLinkText = markdown.unresolvedLinkText,
         embedCardBackground = markdown.embedCardBackground,
         embedCardBorder = markdown.embedCardBorder,
-        canvasPalette = markdown.canvasPalette,
+        canvasPalette = canvasPaletteFor(chromeScheme),
     )
 }
