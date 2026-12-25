@@ -97,7 +97,7 @@ private val pdfPreviewOutline = PdfOutline(
         val colors = readerColors(theme)
         Surface(Modifier.fillMaxSize(), color = colors.chrome, contentColor = colors.onChrome) {
             PdfReaderPanels(pdfPreviewBook, 240, 42, colors, {}, {}, {}, {}, {},
-                onQuoteNote = { _, _ -> }, onQuoteColor = { _, _ -> }, initialTab = tab, outlineState = outline)
+                initialTab = tab, outlineState = outline)
         }
     }
 }

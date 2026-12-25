@@ -25,6 +25,10 @@ internal fun quoteUnder(selection: BookSelection?, quotes: List<Quote>): Quote? 
     return around.lastOrNull { (_, range) -> around.none { (_, other) -> range.strictlyContains(other) } }?.first
 }
 
+/** The quote whose note a tap on the character at [at] opens; words without a note answer nothing. */
+internal fun notedQuoteAt(at: BookAnchor, quotes: List<Quote>): Quote? =
+    quoteUnder(BookSelection.of(at, at.copy(charOffset = at.charOffset + 1)), quotes.filter { !it.note.isNullOrBlank() })
+
 /** True when [selection] is exactly the words of this quote, so a new color belongs to the quote itself. */
 internal fun Quote.isExactly(selection: BookSelection): Boolean = range() == selection
 

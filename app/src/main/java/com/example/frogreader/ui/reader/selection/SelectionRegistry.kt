@@ -136,6 +136,20 @@ class SelectionController {
      */
     internal var lastPoint: Offset? = null
 
+    /** Where the last finger went down, for a tap that the page itself did not use. */
+    private var pressPoint: Offset? = null
+
+    internal fun pressed(point: Offset) {
+        pressPoint = point
+    }
+
+    /** The character under the tap that has just ended, or null beside the text. Asked once per tap. */
+    internal fun tappedCharacter(): BookAnchor? {
+        val point = pressPoint ?: return null
+        pressPoint = null
+        return characterAt(point)
+    }
+
     /** Origin of this drag, before an edge hold has had a chance to turn a page. */
     internal var dragStartPoint: Offset? = null
 
@@ -244,6 +258,21 @@ class SelectionController {
         val offset = (fragment.bidi?.sourceOffset(layoutOffset) ?: layoutOffset)
             .coerceIn(0, fragment.length)
         return BookAnchor(fragment.itemIndex, fragment.charStart + offset)
+    }
+
+    /** The character drawn right under [point]: unlike [anchorAt], never the nearest one. */
+    internal fun characterAt(point: Offset): BookAnchor? {
+        val space = liveSpace() ?: return null
+        val fragment = visibleFragments(space).firstOrNull { (_, rect) -> rect.contains(point) }?.first ?: return null
+        val coords = fragment.coords ?: return null
+        val layout = fragment.layout ?: return null
+        val local = coords.localPositionOf(space, point)
+        // A caret stands between two characters: the finger is on one of them, or on neither.
+        val caret = layout.getOffsetForPosition(local)
+        val index = listOf(caret, caret - 1).firstOrNull { it in layout.layoutInput.text.indices && layout.getBoundingBox(it).contains(local) }
+            ?: return null
+        val offset = fragment.bidi?.sourceOffset(index) ?: index
+        return BookAnchor(fragment.itemIndex, fragment.charStart + offset).takeIf { offset in 0 until fragment.length }
     }
 
     /**

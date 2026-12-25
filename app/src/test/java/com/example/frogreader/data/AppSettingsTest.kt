@@ -32,6 +32,7 @@ class AppSettingsTest {
             assertEquals(false, it.showCollapsedReaderHandle)
             assertEquals(false, it.expandReaderPanelsOnSwipe)
             assertEquals(false, it.brightnessSwipeEnabled)
+            assertEquals(false, it.readerQuotesNewestFirst)
         }
     }
 

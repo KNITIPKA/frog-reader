@@ -75,7 +75,7 @@ class PdfAnnotationIntegrationTest {
                     PdfTextBounds(1, 20f, 30f, 100f, 45f), PdfTextBounds(2, 20f, 30f, 100f, 45f),
                     PdfTextBounds(3, 20f, 30f, 100f, 45f)))
             repository.addQuote(book.id, highlight)
-            repository.addPdfNote(book.id, note)
+            repository.saveNotedQuote(book.id, note)
             val created = repository.ensurePdfAnnotations(book.id)!!
             assertEquals(2, created.quotes.size)
             assertNotNull(created.pdfAnnotationFingerprint)

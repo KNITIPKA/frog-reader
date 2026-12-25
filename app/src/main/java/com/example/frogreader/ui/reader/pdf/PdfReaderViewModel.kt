@@ -323,7 +323,8 @@ internal class PdfReaderViewModel(
     fun removeBookmark(id: String) = enqueue { repository.removeBookmark(bookId, id) }
     fun removeQuote(id: String) = enqueue { repository.removeQuote(bookId, id) }
     fun removeQuotes(ids: Set<String>) = enqueue { repository.removeQuotes(bookId, ids) }
-    fun setQuoteNote(id: String, note: String) = enqueue { repository.setQuoteNote(bookId, id, note) }
+    /** Note and color in one write, so that neither can be saved without the other. */
+    fun saveNote(quote: Quote) = enqueue { repository.saveNotedQuote(bookId, quote) }
     fun setQuoteColor(id: String, color: QuoteColor) = enqueue { repository.setQuoteColor(bookId, id, color) }
     fun addQuote(text: String, bounds: List<PdfTextBounds>, color: QuoteColor) {
         addSavedPassage(text, bounds, color, null)
@@ -347,7 +348,7 @@ internal class PdfReaderViewModel(
             documentLocation = DocumentLocation.Pdf(first.pageIndex, (first.left + first.right) / 2f, (first.top + first.bottom) / 2f,
                 currentLocation?.zoom ?: 1f), pdfSelection = valid,
         )
-        enqueue { if (note == null) repository.addQuote(bookId, quote) else repository.addPdfNote(bookId, quote) }
+        enqueue { if (note == null) repository.addQuote(bookId, quote) else repository.saveNotedQuote(bookId, quote) }
         return quote.id
     }
 

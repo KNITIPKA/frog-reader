@@ -7,20 +7,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,13 +45,14 @@ import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.profile.QuoteCard
+import com.example.frogreader.ui.profile.SavedPassageSheet
+import com.example.frogreader.ui.profile.rowShape
 import com.example.frogreader.ui.profile.sortedQuotes
-import com.example.frogreader.ui.reader.QuoteSwatches
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
 import com.example.frogreader.ui.reader.readableReaderForeground
-import com.example.frogreader.ui.theme.floatingSurface
 
 /** One-based input is converted only to a genuine PDF page, never a chapter. */
 internal fun pdfPageIndexFromInput(input: String, pageCount: Int): Int? =
@@ -120,8 +117,8 @@ internal fun PdfReaderPanels(
     onRemoveBookmark: (String) -> Unit,
     onRemoveQuote: (String) -> Unit,
     onCopy: (String) -> Unit,
-    onQuoteNote: ((String, String) -> Unit)? = null,
-    onQuoteColor: ((String, QuoteColor) -> Unit)? = null,
+    onQuoteNote: (Quote) -> Unit = {},
+    onQuoteColor: (String, QuoteColor) -> Unit = { _, _ -> },
     initialTab: Int = 0,
     onPageNavigate: (Int) -> Unit = { onNavigate(DocumentLocation.Pdf(it)) },
     outlineState: PdfOutlineState = PdfOutlineState.Idle,
@@ -211,14 +208,18 @@ internal fun PdfSavedPanel(
     onRemoveBookmark: (String) -> Unit,
     onRemoveQuote: (String) -> Unit,
     onCopy: (String) -> Unit,
-    onQuoteNote: ((String, String) -> Unit)? = null,
-    onQuoteColor: ((String, QuoteColor) -> Unit)? = null,
+    onQuoteNote: (Quote) -> Unit = {},
+    onQuoteColor: (String, QuoteColor) -> Unit = { _, _ -> },
     initialTab: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable(book.id) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val highlightsList = rememberLazyListState()
     val notesList = rememberLazyListState()
+    var menuFor by rememberSaveable(book.id) { mutableStateOf<String?>(null) }
+    fun Quote.pdfPlace() = (quoteDocumentLocation(book, this) as? DocumentLocation.Pdf)?.takeIf { it.pageIndex in 0 until pageCount }
+    @Composable fun Quote.placeName() = pdfPlace()?.let { stringResource(R.string.saved_passage_pdf_page, it.pageIndex + 1) }
+        ?: stringResource(R.string.saved_passage_location_unavailable)
     val passages = remember(book.quotes, selectedTab) {
         sortedQuotes(book.quotes.filter { !it.note.isNullOrBlank() == (selectedTab == 1) }, false)
     }
@@ -228,15 +229,18 @@ internal fun PdfSavedPanel(
             0, 1 -> LazyColumn(
                 state = if (selectedTab == 1) notesList else highlightsList,
                 contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 if (passages.isEmpty()) item("empty") {
                     PdfEmptyHint(if (selectedTab == 1) R.string.pdf_saved_notes_empty else R.string.pdf_saved_highlights_empty, colors)
                 }
-                items(passages, key = { "quote:${it.id}" }) { quote ->
-                    val location = (quoteDocumentLocation(book, quote) as? DocumentLocation.Pdf)
-                        ?.takeIf { it.pageIndex in 0 until pageCount }
-                    PdfSavedQuote(quote, location, colors, onNavigate, onCopy, onRemoveQuote, onQuoteNote, onQuoteColor)
+                itemsIndexed(passages, key = { _, quote -> "quote:${quote.id}" }) { index, quote ->
+                    val location = quote.pdfPlace()
+                    QuoteCard(quote, quote.placeName(), rowShape(index == 0, index == passages.lastIndex, 24.dp), busy = false,
+                        onNote = { onQuoteNote(quote) }, onMore = { menuFor = quote.id },
+                        color = colors.control.compositeOver(colors.chrome),
+                        problem = if (location == null) stringResource(R.string.quotes_bookmarks_unlinked_quote) else null,
+                        onOpen = location?.let { { onNavigate(it) } })
                 }
             }
             else -> LazyColumn(
@@ -284,6 +288,11 @@ internal fun PdfSavedPanel(
                 }
             }
         }
+    }
+    book.quotes.firstOrNull { it.id == menuFor }?.let { quote ->
+        SavedPassageSheet(book, quote, null, busy = false, onOpen = null, onEditThoughts = { onQuoteNote(quote) },
+            onRecolor = { onQuoteColor(quote.id, it) }, onRemove = { onRemoveQuote(quote.id) }, onDismiss = { menuFor = null },
+            placeName = quote.placeName(), onCopy = { onCopy(quote.text) })
     }
 }
 
@@ -431,89 +440,6 @@ private fun PdfOutlineRow(
             fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal)
         if (page != null) Text(stringResource(R.string.saved_passage_pdf_page, page + 1),
             color = captionColor, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-private fun PdfSavedQuote(
-    quote: Quote, location: DocumentLocation.Pdf?, colors: ReaderColors,
-    onNavigate: (DocumentLocation.Pdf) -> Unit, onCopy: (String) -> Unit, onRemove: (String) -> Unit,
-    onQuoteNote: ((String, String) -> Unit)?, onQuoteColor: ((String, QuoteColor) -> Unit)?,
-) {
-    var menu by remember { mutableStateOf(false) }
-    var colorMenu by remember { mutableStateOf(false) }
-    var editingNote by rememberSaveable(quote.id) { mutableStateOf(false) }
-    var note by rememberSaveable(quote.id) { mutableStateOf(quote.note.orEmpty()) }
-    var pendingNote by rememberSaveable(quote.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(quote.note, pendingNote) {
-        if (pendingNote != null && quote.note.orEmpty() == pendingNote) {
-            editingNote = false
-            pendingNote = null
-        }
-    }
-    Surface(color = colors.controlButton, shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    PdfLocationLabel(location, colors,
-                        if (quote.note.isNullOrBlank()) colors.onChrome else colors.onChromeVariant)
-                }
-                Box(Modifier.size(12.dp).background(colors.quoteInk(quote.color), CircleShape))
-                Box {
-                    IconButton(onClick = { colorMenu = false; menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.quotes_bookmarks_actions), tint = colors.onChromeVariant)
-                    }
-                    DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = MaterialTheme.colorScheme.floatingSurface) {
-                        if (colorMenu && onQuoteColor != null) {
-                            QuoteSwatches(colors, quote.color, { color -> onQuoteColor(quote.id, color); menu = false },
-                                Modifier.width(264.dp).padding(horizontal = 4.dp))
-                        } else {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.selection_copy)) },
-                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                                onClick = { menu = false; onCopy(quote.text) })
-                            if (onQuoteNote != null) DropdownMenuItem(
-                                text = { Text(stringResource(if (quote.note.isNullOrBlank()) R.string.pdf_saved_add_note else R.string.pdf_saved_edit_note)) },
-                                leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
-                                onClick = { note = quote.note.orEmpty(); pendingNote = null; editingNote = true; menu = false })
-                            if (onQuoteColor != null) DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pdf_panel_quote_color)) },
-                                leadingIcon = { Icon(Icons.Rounded.Palette, null) }, onClick = { colorMenu = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.reader_remove)) },
-                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
-                                onClick = { menu = false; onRemove(quote.id) })
-                        }
-                    }
-                }
-            }
-            Text(quote.text, textAlign = TextAlign.Start, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = location != null) { location?.let(onNavigate) }
-                    .padding(bottom = 4.dp))
-            if (editingNote && onQuoteNote != null) {
-                OutlinedTextField(note, { note = it.take(20_000); pendingNote = null },
-                    label = { Text(stringResource(R.string.pdf_saved_note_label)) },
-                    modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, shape = RoundedCornerShape(14.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { editingNote = false; pendingNote = null }) { Text(stringResource(R.string.backup_cancel)) }
-                    TextButton(onClick = {
-                        val clean = note.trim()
-                        if (clean == quote.note.orEmpty()) editingNote = false else {
-                            pendingNote = clean
-                            onQuoteNote(quote.id, clean)
-                        }
-                    }) { Text(stringResource(R.string.edit_save)) }
-                }
-            } else if (!quote.note.isNullOrBlank()) {
-                HorizontalDivider(color = colors.track, modifier = Modifier.padding(vertical = 4.dp))
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Rounded.EditNote, stringResource(R.string.pdf_saved_note_label),
-                        tint = colors.onChromeVariant, modifier = Modifier.size(22.dp))
-                    Text(quote.note, textAlign = TextAlign.Start, color = colors.onChrome, style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f))
-                }
-            }
-        }
     }
 }
 

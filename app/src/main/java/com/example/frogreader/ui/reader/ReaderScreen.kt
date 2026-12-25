@@ -107,7 +107,9 @@ import com.example.frogreader.ui.reader.selection.SelectionHandles
 import com.example.frogreader.ui.reader.selection.SelectionText
 import com.example.frogreader.ui.reader.selection.bookSelectionGestures
 import com.example.frogreader.ui.reader.selection.isExactly
+import com.example.frogreader.ui.reader.selection.QuoteHighlight
 import com.example.frogreader.ui.reader.selection.quoteHighlights
+import com.example.frogreader.ui.reader.selection.notedQuoteAt
 import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.range
 import com.example.frogreader.ui.theme.appColorSchemeFor
@@ -656,6 +658,19 @@ private fun ReaderContent(
     LaunchedEffect(returnTimeout) { viewModel.setReturnTimeoutMillis(returnTimeout) }
     val navigationBackAvailable = navigationReturnLocation != null
     val snackbar = remember { SnackbarHostState() }
+    var noteDraft by rememberSaveable(ready.book.id, stateSaver = QuoteNoteDraft.Saver) { mutableStateOf<QuoteNoteDraft?>(null) }
+    var viewedNoteId by rememberSaveable(ready.book.id) { mutableStateOf<String?>(null) }
+    val savedQuotes by rememberUpdatedState(liveBook?.quotes.orEmpty())
+    // Asked only for a tap in the middle that no link or footnote took, so page turns stay as they are.
+    // With the bars on screen a tap puts them away first.
+    val barsShown by rememberUpdatedState(chromeVisible)
+    fun openTappedNote(): Boolean {
+        if (barsShown) return false
+        val quote = selection.tappedCharacter()?.let { notedQuoteAt(it, savedQuotes) } ?: return false
+        viewedNoteId = quote.id
+        return true
+    }
+    BookNoteSheets(noteDraft, { noteDraft = it }, savedQuotes.firstOrNull { it.id == viewedNoteId }, { viewedNoteId = null }, viewModel::saveNote)
     val externalTextRequestGate = remember { Mutex() }
     val translateSelection = rememberExternalTextAction(
         action = ExternalTextAction.TRANSLATE,
@@ -992,8 +1007,10 @@ private fun ReaderContent(
     }
     // Saved quotes, resolved to book coordinates — painted by the same path
     // machinery as the live selection, so each one marks exactly its own text.
-    val quoteRanges = remember(liveBook) {
-        quoteHighlights(liveBook?.quotes.orEmpty())
+    // New words wear the color of the note that is being written about them.
+    val noted = noteDraft?.takeIf { it.quoteId == null && savedQuotes.none { quote -> quote.id == it.saveId } }
+    val quoteRanges = remember(liveBook, noted?.range, noted?.color) {
+        quoteHighlights(liveBook?.quotes.orEmpty()) + listOfNotNull(noted?.range?.let { QuoteHighlight(it, noted.color) })
     }
     // RenderPart keeps one stable handler for the current immutable item stream,
     // but every action must call the latest composition. In particular the
@@ -1188,8 +1205,10 @@ private fun ReaderContent(
                     seekPosition = seekPosition,
                     onSeekPositionConsumed = ::consumePositionSeek,
                     onToggleChrome = {
-                        onToggleChrome()
-                        searchHighlight = null
+                        if (!openTappedNote()) {
+                            onToggleChrome()
+                            searchHighlight = null
+                        }
                     },
                     searchHighlight = searchHighlight,
                     pinchHandlers = pinchHandlers,
@@ -1227,8 +1246,10 @@ private fun ReaderContent(
                     onSeekPositionConsumed = ::consumePositionSeek,
                     onChapterSeekInterrupted = ::interruptChapterSeek,
                     onToggleChrome = {
-                        onToggleChrome()
-                        searchHighlight = null
+                        if (!openTappedNote()) {
+                            onToggleChrome()
+                            searchHighlight = null
+                        }
                     },
                     searchHighlight = searchHighlight,
                     pinchHandlers = pinchHandlers,
@@ -1287,6 +1308,16 @@ private fun ReaderContent(
                         saved.color != color -> viewModel.setQuoteColor(saved.id, color)
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
+                selection.clear()
+            },
+            onNote = { saved ->
+                val selected = selectedText()
+                val range = selection.selection
+                // A note on saved words joins their quote and keeps its color, instead of a second quote on top.
+                if (saved != null) noteDraft = QuoteNoteDraft.of(saved)
+                else if (selected.isNotEmpty() && range != null && ready.epubOpening == null) {
+                    noteDraft = QuoteNoteDraft(selected, range = range, chapterIndex = ready.chapterAt(range.start.itemIndex))
                 }
                 selection.clear()
             },
@@ -1563,22 +1594,35 @@ private fun ReaderContent(
                 navigateWithHistory(ReaderReturnLocation.Main(flatIndex))
             },
             onRemoveBookmark = { viewModel.removeBookmark(it) },
-            onCopyQuote = { text ->
-                clipboardScope.launch {
-                    clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(ready.book.title, text)))
-                }
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            },
-            onQuoteClick = quoteClick@{ quote ->
-                if (ready.epubOpening != null) return@quoteClick
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                // Anchored quotes know exactly where they are; the char-precise
-                // seek lands on the right page even mid-paragraph.
-                navigateWithHistory(
-                    ReaderReturnLocation.Main(quote.startItem, charOffset = quote.startChar),
-                )
-            },
-            onRemoveQuote = { viewModel.removeQuote(it) },
+            quoteActions = QuoteActions(
+                onOpen = openQuote@{ quote ->
+                    if (ready.epubOpening != null) return@openQuote
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    // Anchored quotes know exactly where they are; the char-precise
+                    // seek lands on the right page even mid-paragraph.
+                    navigateWithHistory(
+                        ReaderReturnLocation.Main(quote.startItem, charOffset = quote.startChar),
+                    )
+                },
+                onCopy = { quote ->
+                    clipboardScope.launch {
+                        clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(ready.book.title, quote.text)))
+                    }
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                },
+                onNote = { noteDraft = QuoteNoteDraft.of(it) },
+                onRecolor = { quote, color -> viewModel.setQuoteColor(quote.id, color) },
+                onRemove = { quote ->
+                    viewModel.removeQuote(quote.id)
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    clipboardScope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val undo = snackbar.showMessage(resources.getString(R.string.quotes_bookmarks_quote_deleted), MessageTone.REMOVED,
+                            resources.getString(R.string.quotes_bookmarks_undo))
+                        if (undo) viewModel.restoreQuote(quote)
+                    }
+                },
+            ),
             onToggleBookmark = toggleBookmark@{
                 if (ready.epubOpening != null) return@toggleBookmark
                 val currentDisplayed = displayedIndex.intValue

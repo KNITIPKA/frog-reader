@@ -17,9 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -42,6 +40,10 @@ import com.example.frogreader.ui.components.QuestionSheet
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.dock.ScreenDock
 import com.example.frogreader.ui.dock.dockAdd
+import com.example.frogreader.ui.motion.FollowKeyboard
+import com.example.frogreader.ui.motion.KeyboardLeavesWith
+import com.example.frogreader.ui.motion.KeyboardSheetEntrance
+import com.example.frogreader.ui.motion.standOnKeyboard
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.slideAway
@@ -175,7 +177,7 @@ internal fun ReadingQueueContent(
             else { dismissalRequested = true; true }
         })
     }
-    val sheetEntrance = remember(sheetState) { ReadingQueueSheetEntrance() }
+    val sheetEntrance = remember(sheetState) { KeyboardSheetEntrance(opensWithKeyboard) }
     LaunchedEffect(editor, menuId) {
         if (editor != null) {
             sheetEditor = editor
@@ -183,7 +185,11 @@ internal fun ReadingQueueContent(
         }
         else if (sheetEditor != null) {
             val done = { sheetEditor = null; dismissalRequested = false }
-            if (menuEntry == null) slideAway(sheetState, done) else done()
+            when {
+                menuEntry != null -> done()
+                opensWithKeyboard -> { sheetEntrance.sink(); done() }
+                else -> slideAway(sheetState, done)
+            }
         }
     }
     val sheetPresentation = readingEntrySheetPresentation(editor != null, mountedEditor != null, dismissalRequested,
@@ -343,16 +349,13 @@ internal fun ReadingQueueContent(
             // the keyboard insets rather than growing from padding inside its content.
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .imePadding()
-                .then(if (opensWithKeyboard) Modifier.drawWithContent {
-                    // The keyboard carries the panel up. Without one it comes up by itself.
-                    if (sheetEntrance.visible) translate(top = size.height * sheetEntrance.below) { this@drawWithContent.drawContent() }
-                } else Modifier),
+                .standOnKeyboard(sheetState, sheetEntrance),
             contentWindowInsets = {
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             },
         ) {
-            if (opensWithKeyboard) BindReadingQueueSheetEntrance(sheetEntrance,
+            KeyboardLeavesWith(sheetState, sheetEntrance)
+            if (opensWithKeyboard) FollowKeyboard(sheetEntrance,
                 closing = sheetPresentation.closing)
             BackHandler(backToBook) {
                 if (choosingPosition) choosingPosition = false

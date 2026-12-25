@@ -50,6 +50,12 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         }
     }
 
+    /** A panel opened for typing gives a keyboard a moment of real time, and there is none on this machine. */
+    fun awaitTypingPanel() {
+        Thread.sleep(300)
+        settle()
+    }
+
     /** Rebuilds the activity so changed settings apply to a clean first layout. */
     fun restart() {
         controller.pause().stop().destroy()

@@ -242,6 +242,8 @@ data class AppSettings(
     val showPdfTopBar: Boolean = true,
     val showCollapsedReaderHandle: Boolean = false,
     val expandReaderPanelsOnSwipe: Boolean = false,
+    /** Order of the Quotes tab inside a book; book order until the reader asks for the newest. */
+    val readerQuotesNewestFirst: Boolean = false,
     val brightnessSwipeEnabled: Boolean = false,
     val autoHideReturnButton: Boolean = true,
     val showReaderLoadHud: Boolean = false,
@@ -516,6 +518,7 @@ class SettingsRepository(
         val showPdfTopBar = booleanPreferencesKey("show_pdf_top_bar")
         val showCollapsedReaderHandle = booleanPreferencesKey("show_collapsed_reader_handle")
         val expandReaderPanelsOnSwipe = booleanPreferencesKey("expand_reader_panels_on_swipe")
+        val readerQuotesNewestFirst = booleanPreferencesKey("reader_quotes_newest_first")
         val brightnessSwipeEnabled = booleanPreferencesKey("brightness_swipe_enabled")
         val autoHideReturnButton = booleanPreferencesKey("auto_hide_return_button")
         val showReaderLoadHud = booleanPreferencesKey("show_reader_load_hud")
@@ -730,6 +733,7 @@ class SettingsRepository(
         prefs[Keys.showPdfTopBar] = updated.showPdfTopBar
         prefs[Keys.showCollapsedReaderHandle] = updated.showCollapsedReaderHandle
         prefs[Keys.expandReaderPanelsOnSwipe] = updated.expandReaderPanelsOnSwipe
+        prefs[Keys.readerQuotesNewestFirst] = updated.readerQuotesNewestFirst
         prefs[Keys.brightnessSwipeEnabled] = updated.brightnessSwipeEnabled
         prefs[Keys.autoHideReturnButton] = updated.autoHideReturnButton
         prefs[Keys.showReaderLoadHud] = updated.showReaderLoadHud
@@ -835,6 +839,7 @@ class SettingsRepository(
             showPdfTopBar = this[Keys.showPdfTopBar] ?: defaults.showPdfTopBar,
             showCollapsedReaderHandle = this[Keys.showCollapsedReaderHandle] ?: defaults.showCollapsedReaderHandle,
             expandReaderPanelsOnSwipe = this[Keys.expandReaderPanelsOnSwipe] ?: defaults.expandReaderPanelsOnSwipe,
+            readerQuotesNewestFirst = this[Keys.readerQuotesNewestFirst] ?: defaults.readerQuotesNewestFirst,
             brightnessSwipeEnabled = this[Keys.brightnessSwipeEnabled] ?: defaults.brightnessSwipeEnabled,
             autoHideReturnButton = this[Keys.autoHideReturnButton] ?: defaults.autoHideReturnButton,
             showReaderLoadHud = this[Keys.showReaderLoadHud] ?: defaults.showReaderLoadHud,

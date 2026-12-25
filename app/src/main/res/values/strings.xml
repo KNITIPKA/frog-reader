@@ -221,7 +221,7 @@
     <string name="reader_search_go_to_page">Go to page %1$d</string>
     <string name="reader_search_of_pages">of %1$d in this book</string>
     <string name="reader_search_clear">Clear</string>
-    <string name="reader_quotes_empty">No quotes yet. Long-press text while reading, then choose “Quote”.</string>
+    <string name="reader_quotes_empty">Press and hold text while reading, then tap a color. You can add your own note to any quote.</string>
     <string name="reader_remove">Remove</string>
     <string name="reader_bookmark_orphaned">Not found in this file</string>
     <string name="reader_note_title">Note</string>
@@ -712,18 +712,14 @@
         <item quantity="one">%d bookmark</item>
         <item quantity="other">%d bookmarks</item>
     </plurals>
-    <string name="quotes_bookmarks_search_hint">Books, quotes, bookmarks, your thoughts…</string>
+    <string name="quotes_bookmarks_search_hint">Books, quotes, bookmarks, your notes…</string>
     <string name="quotes_bookmarks_newest_first">Newest first</string>
     <string name="quotes_bookmarks_book_order">In book order</string>
     <string name="quotes_bookmarks_actions">More actions</string>
-    <string name="quotes_bookmarks_add_thoughts">Add thoughts</string>
-    <string name="quotes_bookmarks_my_thoughts">My thoughts</string>
-    <string name="quotes_bookmarks_edit_thoughts">Edit your thoughts</string>
-    <string name="quotes_bookmarks_thought_hint">What does this quote mean to you?</string>
+    <string name="quotes_bookmarks_thought_hint">What do you think about it?</string>
     <string name="quotes_bookmarks_thought_error">Could not save. Your draft is still here — try again.</string>
     <string name="quotes_bookmarks_copy">Copy quote</string>
     <string name="quotes_bookmarks_found">%1$d of %2$s</string>
-    <string name="quotes_bookmarks_save_thoughts">Save thoughts</string>
     <string name="quotes_bookmarks_remove_quote">Remove quote</string>
     <string name="quotes_bookmarks_remove_bookmark">Remove bookmark</string>
     <string name="quotes_bookmarks_remove_quote_title">Remove quote?</string>
@@ -746,7 +742,7 @@
     <string name="quotes_bookmarks_undo">Undo</string>
     <string name="quotes_bookmarks_write_error">Could not save the change. Please try again.</string>
     <string name="quotes_bookmarks_share_error">No app is available to share this quote.</string>
-    <string name="quotes_bookmarks_discard_title">Discard your thoughts?</string>
+    <string name="quotes_bookmarks_discard_title">Discard your note?</string>
     <string name="quotes_bookmarks_discard_message">Your latest edits have not been saved.</string>
     <string name="quotes_bookmarks_discard">Discard</string>
     <string name="quotes_bookmarks_keep_editing">Keep editing</string>

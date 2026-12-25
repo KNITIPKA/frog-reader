@@ -205,9 +205,11 @@ viewport centre. `scrollToPage` instead resets zoom to fit width and is unsuitab
 position restoration. A centre point may lie outside a page when the viewport spans a page gap.
 
 Text selections expose selected text and a list of `PdfRect` bounds, potentially over several
-pages. PDF's selection menu has Search, Define, Translate, Highlight, Add note and Copy.
-Highlight stores a passage; Add note opens a text editor with a detached selection snapshot.
-Saved separates Highlights, Notes and Bookmarks. Tapping any marked line with a note opens
+pages. PDF's selection menu has Search, Define, Translate, Note and Copy, and
+five colors under them that store a passage at once. The note editor is the one books use. It works
+on a detached selection snapshot and offers colors only for new words, yellow first; a saved
+passage keeps its color and only its note is written.
+Saved separates Highlights, Notes and Bookmarks, and shows passages on the same `QuoteCard` as books. Tapping any marked line with a note opens
 its note sheet; gaps between lines retain the ordinary reading gesture.
 
 Quote colours, notes and page rectangles remain in existing user data and backups. They also

@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.dock
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,6 +46,8 @@ internal data class DockItem(
     /** Follows a finger or another animation instead of jumping with [selected]. */
     val selection: (() -> Float)? = null,
     val turn: (() -> Float)? = null,
+    /** The fill of a disabled [DockTone.SAVE], where the usual one is the color of the panel under it. */
+    val idle: Color? = null,
     val onClick: () -> Unit,
 )
 

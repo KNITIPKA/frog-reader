@@ -37,9 +37,7 @@ import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.farEdge
-import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.nearEdge
-import com.example.frogreader.ui.theme.onHighlightSurface
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -70,7 +68,6 @@ internal fun MissingFileNotice() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookAboutCard(
     description: String,
@@ -115,63 +112,7 @@ internal fun BookAboutCard(
                 }
             }
         }
-        if (genres.isNotEmpty()) Revealing(genresExpanded) { all ->
-            val visibleGenres = if (all || genres.size <= 5) genres else genres.take(4)
-            val hiddenCount = genres.size - visibleGenres.size
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                visibleGenres.forEach { genre ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.cardSurface,
-                        contentColor = colors.onSurfaceVariant,
-                        tonalElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = formatGenreDisplay(genre),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (hiddenCount > 0) {
-                    Surface(
-                        onClick = { genresExpanded = true },
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.highlightSurface,
-                        contentColor = colors.onHighlightSurface,
-                        tonalElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = "+$hiddenCount",
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                } else if (all && genres.size > 5) {
-                    Surface(
-                        onClick = { genresExpanded = false },
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.cardSurface,
-                        contentColor = colors.primary,
-                        tonalElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_details_show_less),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        }
+        if (genres.isNotEmpty()) GenreTags(genres, genresExpanded) { genresExpanded = it }
     }
 }
 

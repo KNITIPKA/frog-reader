@@ -38,6 +38,7 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.showMessage
 import com.example.frogreader.ui.components.MessageTone
 import com.example.frogreader.ui.components.FrogSnackbarHost
@@ -99,7 +100,7 @@ fun QuotesAndBookmarksScreen(
         onBack = onBack, onOpenQuoteOrBookmark = onOpenQuoteOrBookmark, onBookInfo = onBookInfo,
         onEdit = model::edit, onThoughtChange = model::changeThought,
         onSaveThought = model::saveThought, onDiscardThought = model::discardThought,
-        onDeleteQuote = model::deleteQuote, onDeleteBookmark = model::deleteBookmark,
+        onRecolor = model::recolorQuote, onDeleteQuote = model::deleteQuote, onDeleteBookmark = model::deleteBookmark,
         uiBindings = QuotesAndBookmarksUiBindings(
             collection = collectionState.books,
             collectionReady = collectionState.ready,
@@ -149,6 +150,7 @@ internal fun QuotesAndBookmarksContent(
     onThoughtChange: (String) -> Unit = {},
     onSaveThought: () -> Unit = {},
     onDiscardThought: () -> Unit = {},
+    onRecolor: (Book, Quote, QuoteColor) -> Unit = { _, _, _ -> },
     onDeleteQuote: (Book, Quote) -> Unit = { _, _ -> },
     onDeleteBookmark: (Book, Bookmark) -> Unit = { _, _ -> },
     uiBindings: QuotesAndBookmarksUiBindings? = null,
@@ -259,6 +261,7 @@ internal fun QuotesAndBookmarksContent(
                         onClearSearch = { changeBookQuery("") },
                         onOpen = { quote, bookmark -> onOpenQuoteOrBookmark(book.id, quote?.id, bookmark?.id) },
                         onEditThoughts = { onEdit(book, it) },
+                        onRecolor = { quote, color -> onRecolor(book, quote, color) },
                         onRemove = { quote, bookmark ->
                             quote?.let { onDeleteQuote(book, it) }
                             bookmark?.let { onDeleteBookmark(book, it) }
@@ -270,9 +273,7 @@ internal fun QuotesAndBookmarksContent(
         }
         FrogSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
-    ThoughtSheet(editor, passage = { draft ->
-        books.firstOrNull { it.id == draft.bookId }?.quotes?.firstOrNull { it.id == draft.quoteId }?.text
-    }, onThoughtChange, onSaveThought, onDiscardThought, onAskToDiscard = { leaveAction = {} })
+    ThoughtSheet(editor, onThoughtChange, onSaveThought, onDiscardThought, onAskToDiscard = { leaveAction = {} })
     leaveAction?.let { action ->
         QuestionSheet(
             title = stringResource(R.string.quotes_bookmarks_discard_title),

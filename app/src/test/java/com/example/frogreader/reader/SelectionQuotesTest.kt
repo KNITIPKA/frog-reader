@@ -6,6 +6,7 @@ import com.example.frogreader.ui.reader.selection.BookAnchor
 import com.example.frogreader.ui.reader.selection.BookSelection
 import com.example.frogreader.ui.reader.selection.selectedQuoteIds
 import com.example.frogreader.ui.reader.selection.isExactly
+import com.example.frogreader.ui.reader.selection.notedQuoteAt
 import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.quoteHighlightSpans
@@ -29,6 +30,18 @@ class SelectionQuotesTest {
         endItem = range.end.itemIndex,
         endChar = range.end.charOffset,
     )
+
+    @Test
+    fun `a tap opens the note of the quote under it and nothing on words without one`() {
+        val outer = quote("outer", range(2, 10, 2, 60)).copy(note = "Mine")
+        val inner = quote("inner", range(2, 20, 2, 30))
+        assertEquals("outer", notedQuoteAt(BookAnchor(2, 10), listOf(outer, inner))?.id)
+        assertEquals("outer", notedQuoteAt(BookAnchor(2, 59), listOf(outer, inner))?.id)
+        assertEquals("outer", notedQuoteAt(BookAnchor(2, 25), listOf(outer, inner))?.id)
+        assertEquals("inner", notedQuoteAt(BookAnchor(2, 25), listOf(outer, inner.copy(note = "Closer")))?.id)
+        assertEquals(null, notedQuoteAt(BookAnchor(2, 60), listOf(outer, inner)))
+        assertEquals(null, notedQuoteAt(BookAnchor(2, 25), listOf(inner)))
+    }
 
     @Test
     fun `selecting the same quote or one word inside it offers deletion`() {

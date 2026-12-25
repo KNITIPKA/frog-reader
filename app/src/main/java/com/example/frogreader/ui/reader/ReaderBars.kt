@@ -97,7 +97,6 @@ import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
-import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.parser.EpubSourceDestination
 import com.example.frogreader.ui.theme.appColorSchemeFor
@@ -350,9 +349,7 @@ internal fun ReaderBottomBar(
     onChapterClick: (ReaderNavigationTarget) -> Unit,
     onBookmarkClick: (Int) -> Unit,
     onRemoveBookmark: (String) -> Unit,
-    onCopyQuote: (String) -> Unit,
-    onQuoteClick: (Quote) -> Unit,
-    onRemoveQuote: (String) -> Unit,
+    quoteActions: QuoteActions,
     onToggleBookmark: () -> Unit,
 ) {
     val chromeStyle = appSettings.readerChromeStyle
@@ -949,12 +946,19 @@ internal fun ReaderBottomBar(
                                                     onBookmarkClick(flatIndex)
                                                 },
                                                 onRemoveBookmark = onRemoveBookmark,
-                                                onCopyQuote = onCopyQuote,
-                                                onQuoteClick = { quote ->
-                                                    settlePanel(0f)
-                                                    onQuoteClick(quote)
-                                                },
-                                                onRemoveQuote = onRemoveQuote,
+                                                colors = colors,
+                                                quoteActions = QuoteActions(
+                                                    onOpen = { quote ->
+                                                        settlePanel(0f)
+                                                        quoteActions.onOpen(quote)
+                                                    },
+                                                    onCopy = quoteActions.onCopy,
+                                                    onNote = quoteActions.onNote,
+                                                    onRecolor = quoteActions.onRecolor,
+                                                    onRemove = quoteActions.onRemove,
+                                                ),
+                                                quotesNewestFirst = appSettings.readerQuotesNewestFirst,
+                                                onQuotesNewestFirst = { newest -> onUpdateApp { it.copy(readerQuotesNewestFirst = newest) } },
                                                 bookmarked = bookmarked,
                                                 onToggleBookmark = onToggleBookmark,
                                             )

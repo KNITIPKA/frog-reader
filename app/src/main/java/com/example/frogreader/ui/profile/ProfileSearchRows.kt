@@ -138,7 +138,7 @@ internal fun QuoteResultRow(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.quotes_bookmarks_my_thoughts),
+                            text = stringResource(R.string.quote_note_mine),
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.subtitleInk,
                         )

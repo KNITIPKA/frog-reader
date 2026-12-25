@@ -38,9 +38,9 @@ import com.example.frogreader.data.model.PdfTextBounds
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.reader.pdf.PdfDocumentSession
-import com.example.frogreader.ui.reader.pdf.PdfNoteDraft
-import com.example.frogreader.ui.reader.pdf.PdfNoteEditor
-import com.example.frogreader.ui.reader.pdf.PdfNoteViewer
+import com.example.frogreader.ui.reader.QuoteNoteDraft
+import com.example.frogreader.ui.reader.QuoteNoteEditor
+import com.example.frogreader.ui.reader.QuoteNoteViewer
 import com.example.frogreader.ui.reader.pdf.pdfChromeTapObserver
 import com.example.frogreader.ui.reader.pdf.pdfNoteAt
 import com.example.frogreader.ui.reader.pdf.PdfSelectionToolbar
@@ -101,7 +101,7 @@ class PdfSelectionTestActivity : ComponentActivity() {
                 val selected = state.currentSelection.toActionTextSelection()
                 val colors = readerColors(AppTheme.WHITE)
                 var viewport by remember { mutableStateOf(IntSize.Zero) }
-                var draft by remember { mutableStateOf<PdfNoteDraft?>(null) }
+                var draft by remember { mutableStateOf<QuoteNoteDraft?>(null) }
                 var showingNote by remember { mutableStateOf(false) }
                 val sourcePage = intent.getIntExtra(EXTRA_SOURCE_PAGE_INDEX, -1).takeIf { it >= 0 }
                 SideEffect {
@@ -138,10 +138,10 @@ class PdfSelectionTestActivity : ComponentActivity() {
                             highlightedText = text
                             highlightedBounds = bounds
                             highlightedColor = color
-                        }, onAddNote = { text, bounds ->
-                            addedNoteText = text
-                            addedNoteBounds = bounds
-                            draft = PdfNoteDraft(text, bounds)
+                        }, onNote = {
+                            addedNoteText = it.text
+                            addedNoteBounds = it.bounds
+                            draft = it
                         },
                         translate = {}, define = {}, externalSearch = {},
                         copy = { text ->
@@ -154,18 +154,16 @@ class PdfSelectionTestActivity : ComponentActivity() {
                         sourcePageIndex = sourcePage,
                     )
                 }
-                draft?.let { editing ->
-                    PdfNoteEditor(editing, colors, saving = false, onSave = { note ->
-                        savedNote = Quote("fixture-note", editing.text, -1, 0L, note = note,
-                            color = QuoteColor.AMBER, documentLocation = DocumentLocation.Pdf(sourcePage ?: 0),
-                            pdfSelection = editing.bounds)
-                        draft = null
-                    }, onDismiss = { draft = null })
-                }
+                QuoteNoteEditor(draft, saving = false, onDraftChange = { draft = it }, onSave = { saved ->
+                    savedNote = Quote("fixture-note", saved.text, -1, 0L, note = saved.note,
+                        color = saved.color, documentLocation = DocumentLocation.Pdf(sourcePage ?: 0),
+                        pdfSelection = saved.bounds)
+                    draft = null
+                }, onDismiss = { draft = null })
                 if (showingNote) savedNote?.let { quote ->
-                    PdfNoteViewer(quote, colors, onEdit = {
+                    QuoteNoteViewer(quote, onEdit = {
                         showingNote = false
-                        draft = PdfNoteDraft(quote.text, quote.pdfSelection, quote.id, quote.note.orEmpty())
+                        draft = QuoteNoteDraft.of(quote)
                     }, onDismiss = { showingNote = false })
                 }
             }

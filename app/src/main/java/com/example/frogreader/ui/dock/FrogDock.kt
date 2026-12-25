@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.dock
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -152,5 +153,5 @@ internal fun FrogDock(
 @Composable
 internal fun DockButton(
     label: String, icon: ImageVector, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false,
-) = DockBar(listOf(DockItem("action", icon, label, DockTone.SAVE, enabled = enabled && !busy, busy = busy, onClick = onClick)), modifier)
+    modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, idle: Color? = null,
+) = DockBar(listOf(DockItem("action", icon, label, DockTone.SAVE, enabled = enabled && !busy, busy = busy, idle = idle, onClick = onClick)), modifier)

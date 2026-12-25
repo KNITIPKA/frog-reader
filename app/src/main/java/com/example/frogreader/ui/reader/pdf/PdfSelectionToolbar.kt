@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfTextBounds
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.reader.QuoteNoteDraft
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.SelectionMenu
 import com.example.frogreader.ui.reader.SelectionMenuShape
@@ -56,7 +58,7 @@ internal fun PdfSelectionToolbar(
     selection: TextSelection?, visible: Boolean, viewer: PdfViewerState, viewport: IntSize,
     colors: ReaderColors, quotes: List<Quote>, onRemoveQuotes: (Set<String>) -> Unit,
     onQuote: (String, List<PdfTextBounds>, QuoteColor) -> Unit, onRecolor: (String, QuoteColor) -> Unit,
-    onAddNote: (String, List<PdfTextBounds>) -> Unit, copy: (String) -> Unit,
+    onNote: (QuoteNoteDraft) -> Unit, copy: (String) -> Unit,
     translate: (String) -> Unit, define: (String) -> Unit, externalSearch: (String) -> Unit,
     sourcePageIndex: Int? = null,
 ) {
@@ -124,8 +126,10 @@ internal fun PdfSelectionToolbar(
                         onDefine = { if (enabled) define(displayed.text) },
                         onTranslate = { if (enabled) translate(displayed.text) },
                         onCopy = { if (enabled) { copy(displayed.text); viewer.clearCurrentSelection() } },
-                        onAddNote = { if (enabled) {
-                            onAddNote(displayed.text, displayed.bounds)
+                        // A note on saved words joins them and keeps their color, instead of a second highlight on top.
+                        noteLabel = stringResource(if (saved?.note.isNullOrBlank()) R.string.quote_note_add else R.string.quote_note_edit),
+                        onNote = { if (enabled) {
+                            onNote(saved?.let(QuoteNoteDraft::of) ?: QuoteNoteDraft(displayed.text, displayed.bounds))
                             viewer.clearCurrentSelection()
                         } },
                         deleteLabel = overlapping.size.takeIf { it > 0 }

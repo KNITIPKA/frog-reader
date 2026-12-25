@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -31,13 +30,16 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
+import com.example.frogreader.ui.motion.FollowKeyboard
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.motion.KeyboardLeavesWith
+import com.example.frogreader.ui.motion.KeyboardSheetEntrance
+import com.example.frogreader.ui.motion.standOnKeyboard
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.motion.slideAway
@@ -62,6 +68,7 @@ import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.onHighlightSurface
 import com.example.frogreader.ui.theme.sheetControl
+import kotlinx.coroutines.launch
 
 /**
  * The bottom panel behind long presses and "more" buttons.
@@ -70,6 +77,7 @@ import com.example.frogreader.ui.theme.sheetControl
  * so a tap never makes the panel blink out. [onBack] is a step inside the panel.
  * [mayClose] can hold the panel open, for example to ask about unsaved text.
  * Setting [open] to false slides the panel away and then calls [onDismiss].
+ * With [typing] a field takes the keyboard at once: the panel and the keyboard come up as one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,32 +86,61 @@ internal fun FrogSheet(
     onBack: (() -> Unit)? = null,
     open: Boolean = true,
     mayClose: () -> Boolean = { true },
+    typing: Boolean = false,
     content: @Composable ColumnScope.(close: (() -> Unit) -> Unit) -> Unit,
 ) {
     val canClose by rememberUpdatedState(mayClose)
     val dismiss by rememberUpdatedState(onDismiss)
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || canClose() })
+    val entrance = remember { KeyboardSheetEntrance(typing) }
+    var shaded by remember { mutableStateOf(!typing) }
+    LaunchedEffect(Unit) { shaded = true }
     val scope = rememberCoroutineScope()
     val leaving = remember { booleanArrayOf(false) }
+    // A second tap while the panel is on its way out must not repeat the choice.
+    fun sink(then: () -> Unit) {
+        if (leaving[0]) return
+        leaving[0] = true
+        shaded = false
+        scope.launch {
+            entrance.sink()
+            leaving[0] = false
+            then()
+        }
+    }
+    // For typing the panel stands in its place from the start and [KeyboardSheetEntrance] draws its way:
+    // a spring of the panel itself would chase the height that the moving keyboard keeps changing.
+    val state = rememberBottomSheetState(if (typing) SheetValue.Expanded else SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = {
+            when {
+                it != SheetValue.Hidden -> true
+                leaving[0] || !canClose() -> false
+                typing && entrance.settled -> { sink(dismiss); false }
+                else -> true
+            }
+        })
     val colors = MaterialTheme.colorScheme
+    val shade by animateFloatAsState(if (shaded) .55f else 0f, FrogMotion.fade(), label = "sheet shade")
     LaunchedEffect(open) {
-        if (!open) scope.slideAway(state, dismiss)
+        if (!open) if (typing) sink(dismiss) else scope.slideAway(state, dismiss)
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
+        modifier = remember(state, entrance) { Modifier.standOnKeyboard(state, entrance) },
+        sheetGesturesEnabled = entrance.finished,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colors.floatingSurface,
-        scrimColor = colors.scrim.copy(alpha = .55f),
+        scrimColor = colors.scrim.copy(alpha = shade),
         dragHandle = null,
         // Padded below instead, so the grain reaches the bottom of the screen.
         contentWindowInsets = { WindowInsets(0) },
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null && !typing),
     ) {
-        BackHandler(onBack != null) { onBack?.invoke() }
+        KeyboardLeavesWith(state, entrance)
+        if (typing) FollowKeyboard(entrance, closing = !open)
+        BackHandler(onBack != null || typing) { if (onBack != null) onBack() else if (canClose()) sink(dismiss) }
         Column(
-            Modifier.fillMaxWidth().imePadding().heightIn(max = sheetMaxContentHeight()).texturedBackground(colors.floatingSurface)
+            Modifier.fillMaxWidth().heightIn(max = sheetMaxContentHeight()).texturedBackground(colors.floatingSurface)
                 .windowInsetsPadding(BottomSheetDefaults.windowInsets).verticalScroll(rememberScrollState())
                 .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
         ) {
@@ -112,8 +149,7 @@ internal fun FrogSheet(
                     .background(colors.onSurfaceVariant.copy(alpha = .35f), CircleShape),
             )
             content { action ->
-                // A second tap while the panel is on its way out must not repeat the choice.
-                if (!leaving[0]) {
+                if (typing) sink(action) else if (!leaving[0]) {
                     leaving[0] = true
                     scope.slideAway(state) { leaving[0] = false; action() }
                 }

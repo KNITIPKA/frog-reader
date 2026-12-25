@@ -39,6 +39,7 @@ internal fun ReviewSheet(
                 else -> true
             }
         },
+        typing = true,
     ) { close ->
         SheetQuestion(title, null) { if (saving) Unit else if (dirty) onAskToDiscard() else close(onDismiss) }
         FrogField(text, onChange, label = null, stringResource(R.string.reading_log_review_prompt), enabled = !saving,

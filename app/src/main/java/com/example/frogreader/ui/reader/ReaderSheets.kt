@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DensityLarge
@@ -149,7 +148,6 @@ import com.example.frogreader.data.removeCustomFontFiles
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.PublisherStyle
-import com.example.frogreader.data.model.Quote
 import com.example.frogreader.ui.theme.LiterataFamily
 import com.example.frogreader.ui.theme.customFontFamily
 import com.example.frogreader.ui.theme.bundledFontFamilyForCss
@@ -173,7 +171,7 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderPanelsContent(
+internal fun ReaderPanelsContent(
     colorScheme: ColorScheme,
     ready: ReaderState.Ready,
     book: Book?,
@@ -184,9 +182,10 @@ fun ReaderPanelsContent(
     onChapterClick: (ReaderNavigationTarget) -> Unit,
     onBookmarkClick: (Int) -> Unit,
     onRemoveBookmark: (String) -> Unit,
-    onCopyQuote: (String) -> Unit,
-    onQuoteClick: (Quote) -> Unit,
-    onRemoveQuote: (String) -> Unit,
+    colors: ReaderColors,
+    quoteActions: QuoteActions,
+    quotesNewestFirst: Boolean,
+    onQuotesNewestFirst: (Boolean) -> Unit,
     /** Whether the page being read is bookmarked, and its toggle. */
     bookmarked: Boolean = false,
     onToggleBookmark: () -> Unit = {},
@@ -297,7 +296,7 @@ fun ReaderPanelsContent(
                             ready, book, bookmarked, onToggleBookmark,
                             onBookmarkClick, onRemoveBookmark,
                         )
-                        else -> QuotesTab(ready, book, onCopyQuote, onQuoteClick, onRemoveQuote)
+                        else -> QuotesTab(ready, book, colors, quotesNewestFirst, onQuotesNewestFirst, quoteActions)
                     }
                 } else {
                     when (tab) {
@@ -306,7 +305,7 @@ fun ReaderPanelsContent(
                             ready, book, bookmarked, onToggleBookmark,
                             onBookmarkClick, onRemoveBookmark,
                         )
-                        else -> QuotesTab(ready, book, onCopyQuote, onQuoteClick, onRemoveQuote)
+                        else -> QuotesTab(ready, book, colors, quotesNewestFirst, onQuotesNewestFirst, quoteActions)
                     }
                 }
             }
@@ -614,71 +613,6 @@ private fun BookmarkList(
                     )
                 }
                 IconButton(onClick = { onRemoveBookmark(bookmark.id) }) {
-                    Icon(
-                        Icons.Rounded.Delete,
-                        contentDescription = stringResource(R.string.reader_remove),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuotesTab(
-    ready: ReaderState.Ready,
-    book: Book?,
-    onCopyQuote: (String) -> Unit,
-    onQuoteClick: (Quote) -> Unit,
-    onRemoveQuote: (String) -> Unit,
-) {
-    val quotes = book?.quotes.orEmpty()
-    if (quotes.isEmpty()) {
-        EmptyTabHint(stringResource(R.string.reader_quotes_empty))
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
-        items(quotes, key = { it.id }) { quote ->
-            // A quote saved before anchors existed, or one whose book file was
-            // replaced under it, has nowhere to jump to — it still copies.
-            val anchored = quote.startItem >= 0
-            Row(
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (anchored) {
-                            Modifier.clickable { onQuoteClick(quote) }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(start = 8.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = ready.chapterTitles.getOrNull(quote.chapterIndex)
-                            ?: stringResource(R.string.reader_chapter_n, quote.chapterIndex + 1),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "“${quote.text}”",
-                        textAlign = TextAlign.Start,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                    )
-                }
-                IconButton(onClick = { onCopyQuote(quote.text) }) {
-                    Icon(
-                        Icons.Rounded.ContentCopy,
-                        contentDescription = stringResource(R.string.selection_copy),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { onRemoveQuote(quote.id) }) {
                     Icon(
                         Icons.Rounded.Delete,
                         contentDescription = stringResource(R.string.reader_remove),

@@ -2030,8 +2030,43 @@ class ReaderViewModel(
         viewModelScope.launch { repository.setQuoteColor(bookId, quoteId, color) }
     }
 
+    /**
+     * True once the note and its color are stored. The writing outlives the screen that asked, and saving the same
+     * draft again changes the quote it has already made instead of adding another.
+     */
+    internal suspend fun saveNote(draft: QuoteNoteDraft): Boolean = viewModelScope.async {
+        try {
+            val quote = if (draft.quoteId != null) {
+                checkNotNull(repository.bookById(bookId)?.quotes?.firstOrNull { it.id == draft.quoteId })
+            } else {
+                val range = checkNotNull(draft.range)
+                Quote(
+                    id = draft.saveId,
+                    text = draft.text.trim(),
+                    chapterIndex = draft.chapterIndex,
+                    createdAtMillis = System.currentTimeMillis(),
+                    startItem = range.start.itemIndex,
+                    startChar = range.start.charOffset,
+                    endItem = range.end.itemIndex,
+                    endChar = range.end.charOffset,
+                )
+            }
+            repository.saveNotedQuote(bookId, quote.copy(note = draft.note.trim(), color = draft.color))
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("FrogReader", "Could not save a note", e)
+            false
+        }
+    }.await()
+
     fun removeQuote(quoteId: String) {
         viewModelScope.launch { repository.removeQuote(bookId, quoteId) }
+    }
+
+    fun restoreQuote(quote: Quote) {
+        viewModelScope.launch { repository.restoreQuote(bookId, quote) }
     }
 
     fun removeQuotes(quoteIds: Set<String>) {

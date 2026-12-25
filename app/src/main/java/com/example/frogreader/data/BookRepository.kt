@@ -3773,10 +3773,12 @@ open class BookRepository(
         updateQuotes(bookId) { quotes -> if (quotes.any { it.id == quote.id }) quotes else quotes + quote }
     }
 
-    internal suspend fun addPdfNote(bookId: String, quote: Quote) {
+    /** Saves a new quote with its note, or the note and color of a saved one, in one write. */
+    internal suspend fun saveNotedQuote(bookId: String, quote: Quote) {
+        val note = quote.note?.takeIf { it.isNotBlank() }
         updateQuotes(bookId) { quotes ->
-            if (quotes.none { it.id == quote.id }) quotes + quote
-            else quotes.map { if (it.id == quote.id) it.copy(note = quote.note, color = quote.color) else it }
+            if (quotes.none { it.id == quote.id }) quotes + quote.copy(note = note)
+            else quotes.map { if (it.id == quote.id) it.copy(note = note, color = quote.color) else it }
         }
     }
 

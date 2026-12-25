@@ -34,7 +34,7 @@ import com.example.frogreader.ui.theme.FrogReaderTheme
             Surface(shape = SelectionMenuShape, color = selectionMenuPalette(colors).container) {
                 SelectionMenu(
                     colors, current = QuoteColor.AMBER.takeIf { overlap }, onColor = {},
-                    onSearch = {}, onDefine = {}, onTranslate = {}, onCopy = {}, onAddNote = {},
+                    onSearch = {}, onDefine = {}, onTranslate = {}, onCopy = {}, noteLabel = "Add note",
                     deleteLabel = "Delete highlight".takeIf { overlap },
                 )
             }

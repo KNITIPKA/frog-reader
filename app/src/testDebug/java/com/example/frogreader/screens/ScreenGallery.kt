@@ -360,8 +360,9 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             drag(.5f, .4f, .9f)
             click("More actions")
             shot("08_quotes_more")
-            click("Edit your thoughts")
-            shot("08_quotes_thoughts")
+            click("Edit note")
+            awaitTypingPanel()
+            shot("08_quotes_note")
             click("Close")
             click("More actions")
             click("Remove quote")
@@ -745,6 +746,8 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "settings-pages" to { settingsPages(theme) },
         "corners" to { corners(theme) },
         "selection" to { selectionMenus(theme) },
+        "book-quotes" to { bookQuotes(theme) },
+        "genres" to { genreTags(theme) },
         "personas" to {
             show {
                 FrogReaderTheme(theme) {

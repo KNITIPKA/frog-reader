@@ -3,7 +3,7 @@
 FrogReader delegates selected text to installed Android activities. Reading settings contain
 independent **Default translator**, **Default dictionary**, and **Default search app** choices.
 The reader's selection menu exposes **Translate**, **Define**, and **Search** alongside its
-existing quote, delete, and copy controls. The reader's separate bookmark controls are unchanged.
+existing quote, note, delete, and copy controls. The reader's separate bookmark controls are unchanged.
 
 ## Architecture
 

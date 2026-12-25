@@ -2,6 +2,7 @@ package com.example.frogreader.data
 
 import android.content.Context
 import com.example.frogreader.data.model.*
+import com.example.frogreader.data.pdf.annotations.pdfAnnotationColor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
@@ -50,7 +51,7 @@ class PdfAnnotationRepositoryTest {
             target.writeText("Incomplete output")
             throw IOException("Disk full")
         }, pdfAnnotationScope = pausedWorkerScope())
-        repository.addPdfNote(book.id, quote())
+        repository.saveNotedQuote(book.id, quote())
         assertEquals(quote().note, repository.bookById(book.id)!!.quotes.single().note)
         assertEquals(book.fileName, repository.bookById(book.id)!!.fileName)
         try { repository.ensurePdfAnnotations(book.id); fail("Explicit flush must report writer failure") } catch (_: IOException) { }
@@ -64,7 +65,7 @@ class PdfAnnotationRepositoryTest {
         val context = context()
         val writer: suspend (File, File, String, List<Quote>, String?) -> Unit = { source, target, _, _, _ -> source.copyTo(target); Unit }
         val repository = BookRepository(context, writer, pdfAnnotationScope = pausedWorkerScope())
-        repository.addPdfNote(book.id, quote())
+        repository.saveNotedQuote(book.id, quote())
         StoreFixture.blockWrites(temporary.root)
         try {
             try { repository.ensurePdfAnnotations(book.id); fail("Commit failure must be reported") } catch (_: IOException) { }
@@ -85,9 +86,32 @@ class PdfAnnotationRepositoryTest {
         assertNotEquals(book.fileName, repaired.fileName)
         assertNotNull(repaired.pdfAnnotationFingerprint)
         assertTrue(reopened.bookFileFor(repaired)!!.isFile)
-        reopened.addPdfNote(book.id, quote().copy(note = "Updated restored draft"))
+        reopened.saveNotedQuote(book.id, quote().copy(note = "Updated restored draft"))
         assertEquals("Updated restored draft", reopened.bookById(book.id)!!.quotes.single().note)
         assertEquals(1, reopened.bookById(book.id)!!.quotes.size)
+    }
+
+    @Test fun `a note on a saved highlight keeps one passage and stores its color with it`() = runTest {
+        val book = seed()
+        val repository = BookRepository(context(), writePdfAnnotations = null)
+        val highlight = quote().copy(note = null, color = QuoteColor.VIOLET)
+        repository.addQuote(book.id, highlight)
+        repository.saveNotedQuote(book.id, highlight.copy(note = "Look this up"))
+        repository.bookById(book.id)!!.quotes.single().let {
+            assertEquals("Look this up", it.note)
+            assertEquals(QuoteColor.VIOLET, it.color)
+        }
+        repository.saveNotedQuote(book.id, highlight.copy(note = "Look this up again", color = QuoteColor.BLUE))
+        repository.bookById(book.id)!!.quotes.single().let {
+            assertEquals("Look this up again", it.note)
+            assertEquals(QuoteColor.BLUE, it.color)
+        }
+    }
+
+    @Test fun `quote colors stay the same hue inside the PDF file`() {
+        val (red, green, blue) = pdfAnnotationColor(QuoteColor.DEFAULT).let { listOf(it shr 16 and 255, it shr 8 and 255, it and 255) }
+        assertTrue(green > red && green > blue)
+        assertEquals(QuoteColor.entries.size, QuoteColor.entries.map(::pdfAnnotationColor).toSet().size)
     }
 
     @Test fun `note saves return durably while a blocked older PDF snapshot cannot overwrite newer note or progress`() = runTest {
@@ -102,7 +126,7 @@ class PdfAnnotationRepositoryTest {
             source.copyTo(target)
             Unit
         }, pdfAnnotationScope = pausedWorkerScope())
-        repository.addPdfNote(book.id, quote())
+        repository.saveNotedQuote(book.id, quote())
         val flushing = async { repository.ensurePdfAnnotations(book.id) }
         entered.await()
         val progress = ReadingProgress(fraction = 0.5f, documentLocation = DocumentLocation.Pdf(4, 100f, 200f, 2f))
@@ -141,7 +165,7 @@ class PdfAnnotationRepositoryTest {
                 written.complete(Unit)
                 Unit
             }, pdfAnnotationScope = workerScope, pdfAnnotationDebounceMillis = 600)
-            repository.addPdfNote(book.id, quote())
+            repository.saveNotedQuote(book.id, quote())
             workerScheduler.runCurrent()
             repository.setQuoteNote(book.id, quote().id, "Second draft")
             repository.setQuoteNote(book.id, quote().id, "Final draft")
@@ -166,7 +190,7 @@ class PdfAnnotationRepositoryTest {
             source.copyTo(target)
             target.appendText("\n% ${quotes.single().note}")
         }, pdfAnnotationScope = pausedWorkerScope())
-        repository.addPdfNote(book.id, quote())
+        repository.saveNotedQuote(book.id, quote())
         repository.setQuoteNote(book.id, quote().id, "Newest exported note")
         val shared = BookSharing.prepare(repository, temporary.root, book.id)
         assertEquals("Newest exported note", snapshots.last().single().note)
@@ -184,7 +208,7 @@ class PdfAnnotationRepositoryTest {
             Unit
         }, pdfAnnotationScope = pausedWorkerScope())
 
-        repository.addPdfNote(book.id, quote())
+        repository.saveNotedQuote(book.id, quote())
         val updated = repository.ensurePdfAnnotations(book.id)!!
 
         assertNotEquals(book.fileName, updated.fileName)

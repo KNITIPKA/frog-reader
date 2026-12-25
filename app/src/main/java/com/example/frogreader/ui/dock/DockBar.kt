@@ -65,7 +65,7 @@ internal class DockColors(private val scheme: ColorScheme) {
         DockTone.TAB, DockTone.ADD -> lerp(scheme.dockSurface, scheme.highlightSurface, item.selection())
         DockTone.QUIET -> scheme.dockSurface
         DockTone.ACTION -> if (item.enabled) scheme.highlightSurface else scheme.surfaceContainerHigh
-        DockTone.SAVE -> if (item.enabled) scheme.primary else scheme.surfaceContainerHigh
+        DockTone.SAVE -> if (item.enabled) scheme.primary else item.idle ?: scheme.surfaceContainerHigh
         DockTone.DANGER -> if (item.enabled) scheme.errorContainer else scheme.surfaceContainerHigh
     }
 

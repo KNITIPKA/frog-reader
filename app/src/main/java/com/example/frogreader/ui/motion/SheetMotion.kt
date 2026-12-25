@@ -3,10 +3,8 @@ package com.example.frogreader.ui.motion
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.withFrameNanos
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Slides a bottom panel away and runs [then] as soon as nothing of it can be seen. `SheetState.hide()`
@@ -34,18 +32,3 @@ private fun SheetState.offsetOrNull(): Float? = runCatching { requireOffset() }.
 
 /** Pixels per millisecond. Once slower, the panel's spring is within some forty pixels of its end, and the next page needs a few frames to start. */
 private const val OutOfSight = 2f
-
-/** Returns when something that slides into the window has all but stopped there. [place] is NaN while it cannot be seen. */
-internal suspend fun awaitArrival(place: () -> Float) {
-    var last = Float.NaN
-    var lastFrame = withFrameNanos { it }
-    withTimeoutOrNull(1000) {
-        while (true) {
-            val frame = withFrameNanos { it }
-            val now = place()
-            if (abs(now - last) / ((frame - lastFrame) / 1_000_000f).coerceAtLeast(1f) < .4f) break
-            last = now
-            lastFrame = frame
-        }
-    }
-}

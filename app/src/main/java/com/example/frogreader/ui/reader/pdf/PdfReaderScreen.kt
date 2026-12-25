@@ -395,7 +395,7 @@ internal fun PdfReadingSurface(
     var pendingNoteText by notes.pendingText
     val noteOpen = noteDraft != null || viewedNoteId != null
     LaunchedEffect(book.quotes, pendingNoteId, pendingNoteText) {
-        if (pendingNoteId != null && book.quotes.any { it.id == pendingNoteId && it.note == pendingNoteText }) {
+        if (pendingNoteId != null && book.quotes.any { it.id == pendingNoteId && it.note.orEmpty() == pendingNoteText }) {
             noteDraft = null
             pendingNoteId = null
             pendingNoteText = null
@@ -659,28 +659,28 @@ internal fun PdfReadingSurface(
     LaunchedEffect(active, restored) {
         while (active && restored) { delay(15_000); model.flushTime() }
     }
+    fun highlightArgb(color: QuoteColor) = if (color == QuoteColor.AMBER) PDF_YELLOW_HIGHLIGHT_ARGB else colors.quoteHighlight(color).toArgb()
     fun pageHighlights(visiblePages: IntRange, localPage: Boolean): List<Highlight> {
         fun PdfTextBounds.viewerRect() = toPdfRect().let {
             if (localPage) PdfRect(0, it.left, it.top, it.right, it.bottom) else it
         }
         val saved = book.quotes.flatMap { quote ->
-            val color = if (quote.color == QuoteColor.AMBER) PDF_YELLOW_HIGHLIGHT_ARGB
-                else colors.quoteHighlight(quote.color).toArgb()
+            val color = highlightArgb(quote.color)
             val bounds = quote.pdfSelection.filter { it.pageIndex in visiblePages }
             PdfCapabilities.normalizeBounds(bounds, document.pageCount).map {
                 Highlight(it.viewerRect(), color)
             }
         }
         val draft = noteDraft?.takeIf { it.quoteId == null && book.quotes.none { quote -> quote.id == it.saveId } }
-            ?.bounds.orEmpty().filter { it.pageIndex in visiblePages }.map {
-                Highlight(it.viewerRect(), PDF_YELLOW_HIGHLIGHT_ARGB)
-            }
+            ?.let { note -> note.bounds.filter { it.pageIndex in visiblePages }.map {
+                Highlight(it.viewerRect(), highlightArgb(note.color))
+            } }.orEmpty()
         val found = visibleSearchMatches.flatMapIndexed { index, match -> match.bounds.filter { it.pageIndex in visiblePages }.map {
             Highlight(it.viewerRect(), (if (index == matchIndex) colors.selection else colors.quoteHighlight).toArgb())
         } }
         return saved + draft + found
     }
-    LaunchedEffect(book.quotes, noteDraft?.bounds, visibleSearchMatches, matchIndex, colors, ready, loadedViewer, renderDocument, viewer.firstVisiblePage, viewer.visiblePagesCount) {
+    LaunchedEffect(book.quotes, noteDraft?.bounds, noteDraft?.color, visibleSearchMatches, matchIndex, colors, ready, loadedViewer, renderDocument, viewer.firstVisiblePage, viewer.visiblePagesCount) {
         val native = loadedViewer ?: return@LaunchedEffect
         if (singlePage || !ready || !native.isAttachedToWindow || native.pdfDocument !== renderDocument) return@LaunchedEffect
         // Continuous mode limits overlays to the nearby source pages.
@@ -923,7 +923,7 @@ internal fun PdfReadingSurface(
                             pageViewports.retain(index, sheet)
                             onDispose { pageViewports.release(index, sheet) }
                         }
-                        LaunchedEffect(sheet, sheet.initialized, sheet.nativeView, book.quotes, noteDraft?.bounds, visibleSearchMatches, matchIndex, colors) {
+                        LaunchedEffect(sheet, sheet.initialized, sheet.nativeView, book.quotes, noteDraft?.bounds, noteDraft?.color, visibleSearchMatches, matchIndex, colors) {
                             val native = sheet.nativeView
                             if (sheet.initialized && native?.isAttachedToWindow == true && native.pdfDocument === sheet.document) {
                                 native.setHighlights(pageHighlights(index..index, true))
@@ -1134,7 +1134,7 @@ internal fun PdfReadingSurface(
                             onRemoveBookmark = model::removeBookmark,
                             onRemoveQuote = model::removeQuote,
                             onCopy = copy,
-                            onQuoteNote = model::setQuoteNote,
+                            onQuoteNote = { noteDraft = QuoteNoteDraft.of(it) },
                             onQuoteColor = model::setQuoteColor,
                         )
                         PdfBarPanel.SETTINGS -> PdfReaderSettings(
@@ -1158,29 +1158,27 @@ internal fun PdfReadingSurface(
                 visible = !pointerDown && viewer.gestureState == PdfViewerState.GESTURE_STATE_IDLE && !searchVisible && panel == 0 && !noteOpen,
                 viewer = viewer, viewport = size, colors = colors, quotes = book.quotes,
                 onRemoveQuotes = model::removeQuotes, onQuote = model::addQuote, onRecolor = model::setQuoteColor,
-                onAddNote = { text, bounds -> noteDraft = PdfNoteDraft(text, bounds) },
+                onNote = { noteDraft = it },
                 copy = copy, translate = translate, define = define, externalSearch = externalSearch,
                 sourcePageIndex = singlePageIndex.takeIf { singlePage },
             )
         }
     }
-    noteDraft?.let { draft ->
-        PdfNoteEditor(draft, colors, saving = pendingNoteId != null, onSave = { note ->
-            pendingNoteText = note
-            if (draft.quoteId != null) {
-                if (book.quotes.any { it.id == draft.quoteId && it.note == note }) noteDraft = null
-                else {
-                    pendingNoteId = draft.quoteId
-                    model.setQuoteNote(draft.quoteId, note)
-                }
-            } else pendingNoteId = model.addNote(draft.text, draft.bounds, QuoteColor.AMBER, note, id = draft.saveId)
-        }, onDismiss = { noteDraft = null; pendingNoteId = null; pendingNoteText = null },
-            onDraftChange = { noteDraft = draft.copy(note = it) })
-    }
+    QuoteNoteEditor(noteDraft, saving = pendingNoteId != null, onDraftChange = { noteDraft = it }, onSave = { saved ->
+        val note = saved.note
+        pendingNoteText = note
+        val existing = saved.quoteId?.let { id -> book.quotes.firstOrNull { it.id == id } }
+        if (existing != null) {
+            if (existing.note.orEmpty() == note) noteDraft = null else {
+                pendingNoteId = existing.id
+                model.saveNote(existing.copy(note = note))
+            }
+        } else pendingNoteId = model.addNote(saved.text, saved.bounds, saved.color, note, id = saved.saveId)
+    }, onDismiss = { noteDraft = null; pendingNoteId = null; pendingNoteText = null })
     book.quotes.firstOrNull { it.id == viewedNoteId && !it.note.isNullOrBlank() }?.let { quote ->
-        PdfNoteViewer(quote, colors, onEdit = {
+        QuoteNoteViewer(quote, onEdit = {
             viewedNoteId = null
-            noteDraft = PdfNoteDraft(quote.text, quote.pdfSelection, quote.id, quote.note.orEmpty())
+            noteDraft = QuoteNoteDraft.of(quote)
         }, onDismiss = { viewedNoteId = null })
     }
 }

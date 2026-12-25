@@ -177,7 +177,12 @@ internal fun FrogMainScaffold(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .graphicsLayer { translationY = (size.height + 8.dp.toPx()) * offstage() }
+                .graphicsLayer {
+                    val gone = offstage()
+                    translationY = (size.height + 8.dp.toPx()) * gone
+                    // A keyboard lifts the dock, also an absent one: it must not rise over a page without a dock.
+                    alpha = if (gone >= .999f) 0f else 1f
+                }
                 .then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
             contentAlignment = Alignment.BottomCenter,
         ) {

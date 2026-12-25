@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
@@ -79,6 +80,8 @@ fun SelectionToolbar(
     quotes: List<Quote>,
     onRemoveQuotes: (Set<String>) -> Unit,
     onQuote: (QuoteColor) -> Unit,
+    /** Gives the saved quote the selected words belong to, when there is one. */
+    onNote: (Quote?) -> Unit,
     onTranslate: () -> Unit,
     onCopy: () -> Unit,
     onDefine: () -> Unit,
@@ -91,9 +94,7 @@ fun SelectionToolbar(
     val selectedQuotes = remember(controller.selection, quotes) {
         selectedQuoteIds(controller.selection, quotes)
     }
-    val current = remember(controller.selection, quotes) {
-        quoteUnder(controller.selection, quotes)?.color
-    }
+    val saved = remember(controller.selection, quotes) { quoteUnder(controller.selection, quotes) }
     val onScreen = rememberSelectionOnScreen(controller)
     val frame = rememberFrameTicker()
     val density = LocalDensity.current
@@ -236,12 +237,14 @@ fun SelectionToolbar(
         ) {
             SelectionMenu(
                 colors = colors,
-                current = current,
+                current = saved?.color,
                 onColor = onQuote,
                 onSearch = onExternalSearch,
                 onDefine = onDefine,
                 onTranslate = onTranslate,
                 onCopy = onCopy,
+                noteLabel = stringResource(if (saved?.note.isNullOrBlank()) R.string.quote_note_add else R.string.quote_note_edit),
+                onNote = { onNote(saved) },
                 deleteLabel = selectedQuotes.size.takeIf { it > 0 }
                     ?.let { pluralStringResource(R.plurals.selection_delete_quotes, it, it) },
                 onDelete = { onRemoveQuotes(selectedQuotes) },

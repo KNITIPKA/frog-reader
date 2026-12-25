@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.library
 
+import androidx.compose.ui.unit.Dp
 import com.example.frogreader.ui.components.ButtonTone
 import com.example.frogreader.ui.components.FrogButton
 import com.example.frogreader.ui.components.FrogField
@@ -730,7 +731,8 @@ private fun AboutEditorCard(
             GlidingChips(
                 cleanGenres,
                 gap = 7.dp,
-                last = {
+                // Without the 48 dp a clickable surface reserves, which would push it out of line; touch still reaches that far.
+                last = { CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                     Surface(
                         onClick = { addingGenre = true },
                         enabled = enabled,
@@ -752,7 +754,7 @@ private fun AboutEditorCard(
                             )
                         }
                     }
-                },
+                } },
             ) { tag ->
                 Surface(
                     shape = RoundedCornerShape(10.dp),

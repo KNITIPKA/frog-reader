@@ -1,5 +1,8 @@
 package com.example.frogreader.ui.reader
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,15 +58,16 @@ internal val SelectionMenuShape = RoundedCornerShape(24.dp)
 internal val SelectionMenuWidth = 312.dp
 
 private val EdgePadding = 6.dp
+private val LabelPadding = 2.dp
 
 /** Shows only under a finger: the menu is one plain surface, without tiles or lines. */
 private val ButtonShape = RoundedCornerShape(18.dp)
 
-private class MenuAction(@param:DrawableRes val icon: Int, val label: String, val onClick: () -> Unit)
+private class MenuAction(@param:DrawableRes val icon: Int, val label: String, val onClick: () -> Unit, val description: String = label)
 
 /**
  * What can be done with selected text, the same in books and PDF. A color saves the quote at once, so there is
- * no separate button for it. [current] is the color the text already has.
+ * no separate button for it. [current] is the color the text already has. Without [noteLabel] there is no Note.
  */
 @Composable
 internal fun SelectionMenu(
@@ -74,21 +79,25 @@ internal fun SelectionMenu(
     onTranslate: () -> Unit,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier,
-    onAddNote: (() -> Unit)? = null,
+    noteLabel: String? = null,
+    onNote: () -> Unit = {},
     deleteLabel: String? = null,
     onDelete: () -> Unit = {},
 ) {
     val palette = remember(colors) { selectionMenuPalette(colors) }
-    val actions = listOf(
+    val actions = listOfNotNull(
         MenuAction(R.drawable.ic_fr_search, stringResource(R.string.selection_search), onSearch),
         MenuAction(R.drawable.ic_fr_book_open, stringResource(R.string.selection_define), onDefine),
         MenuAction(R.drawable.ic_fr_languages, stringResource(R.string.selection_translate), onTranslate),
+        noteLabel?.let { MenuAction(R.drawable.ic_fr_notebook_pen, stringResource(R.string.selection_note), onNote, it) },
         MenuAction(R.drawable.ic_fr_copy, stringResource(R.string.selection_copy), onCopy),
     )
     BoxWithConstraints(modifier.widthIn(max = SelectionMenuWidth)) {
-        // Large text gets two rows of two, so that no word is cut.
-        val cell = (maxWidth - EdgePadding * 2) / 4
-        val columns = if (cell < 60.dp * LocalDensity.current.fontScale) 2 else 4
+        // Words that do not fit in one row get two, so that none is cut.
+        val style = menuLabelStyle()
+        val measurer = rememberTextMeasurer()
+        val widest = with(LocalDensity.current) { actions.maxOf { measurer.measure(it.label, style).size.width }.toDp() } + LabelPadding * 2
+        val columns = if (widest <= (maxWidth - EdgePadding * 2) / actions.size) actions.size else (actions.size + 1) / 2
         Column(
             // A short landscape screen scrolls the menu instead of cutting it.
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(EdgePadding),
@@ -96,34 +105,53 @@ internal fun SelectionMenu(
             actions.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { row.forEach { ActionButton(it, palette) } }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                QuoteSwatches(colors, current, onColor, Modifier.weight(5f))
-                if (onAddNote != null) NoteButton(palette, onAddNote, Modifier.weight(1f))
-            }
-            if (deleteLabel != null) DeleteButton(deleteLabel, onDelete)
+            QuoteSwatches(colors, current, onColor, Modifier)
+            deleteLabel?.let { DeleteRow(it, onDelete) }
         }
     }
 }
 
+private val SwatchSize = 30.dp
+
 /** One dot for every quote color. The one in use carries a check mark. */
 @Composable
-internal fun QuoteSwatches(colors: ReaderColors, current: QuoteColor?, onColor: (QuoteColor) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier) {
-        QuoteColor.entries.forEach { color ->
-            val source = remember { MutableInteractionSource() }
-            val name = stringResource(R.string.quote_in_color, stringResource(color.labelRes))
-            val selected = color == current
-            Box(
-                Modifier.weight(1f).height(54.dp).pressScale(source)
-                    .selectable(selected, source, ripple(bounded = false, radius = 24.dp), role = Role.RadioButton) { onColor(color) }
-                    .semantics { contentDescription = name },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(30.dp).background(colors.quoteInk(color), CircleShape), contentAlignment = Alignment.Center) {
-                    // The panel color reads on every quote color: ThemePaletteTest checks the pair.
-                    if (selected) Icon(painterResource(R.drawable.ic_fr_check), null, Modifier.size(18.dp), tint = colors.chrome)
-                }
-            }
+internal fun QuoteSwatches(colors: ReaderColors, current: QuoteColor?, onColor: (QuoteColor) -> Unit, modifier: Modifier = Modifier) =
+    QuoteSwatches(colors::quoteInk, colors.chrome, current, onColor, modifier)
+
+@Composable
+internal fun QuoteSwatches(ink: (QuoteColor) -> Color, check: Color, current: QuoteColor?, onColor: (QuoteColor) -> Unit,
+    modifier: Modifier = Modifier) = Row(modifier) {
+    QuoteColor.entries.forEach { color ->
+        QuoteSwatch(ink(color), check, color, color == current, SwatchSize, { onColor(color) }, Modifier.weight(1f).height(54.dp))
+    }
+}
+
+private val GroupSwatch = 28.dp
+private val GroupGap = 12.dp
+internal val SwatchGroupWidth = GroupSwatch * QuoteColor.entries.size + GroupGap * (QuoteColor.entries.size - 1)
+
+/** The dots as one close group. Their targets meet halfway and reach past the group, whose own edges are those of the outer dots. */
+@Composable
+internal fun QuoteSwatchGroup(ink: (QuoteColor) -> Color, check: Color, current: QuoteColor?, onColor: (QuoteColor) -> Unit,
+    modifier: Modifier = Modifier) = Row(modifier.width(SwatchGroupWidth).wrapContentWidth(unbounded = true)) {
+    QuoteColor.entries.forEach { color ->
+        QuoteSwatch(ink(color), check, color, color == current, GroupSwatch, { onColor(color) }, Modifier.size(GroupSwatch + GroupGap, 48.dp))
+    }
+}
+
+@Composable
+private fun QuoteSwatch(ink: Color, check: Color, color: QuoteColor, selected: Boolean, size: Dp, onClick: () -> Unit, modifier: Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val name = quoteColorLabel(color)
+    Box(
+        modifier.pressScale(source)
+            .selectable(selected, source, ripple(bounded = false, radius = 24.dp), role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(size).background(ink, CircleShape), contentAlignment = Alignment.Center) {
+            // The panel color reads on every quote color: ThemePaletteTest checks the pair.
+            if (selected) Icon(painterResource(R.drawable.ic_fr_check), null, Modifier.size(18.dp), tint = check)
         }
     }
 }
@@ -134,44 +162,40 @@ private fun RowScope.ActionButton(action: MenuAction, palette: SelectionMenuPale
     Column(
         Modifier.weight(1f).fillMaxHeight().pressScale(source).clip(ButtonShape)
             .clickable(source, ripple(), role = Role.Button, onClick = action.onClick)
-            .heightIn(min = 68.dp).padding(horizontal = 2.dp, vertical = 10.dp),
+            .semantics { if (action.description != action.label) contentDescription = action.description }
+            .heightIn(min = 68.dp).padding(horizontal = LabelPadding, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Icon(painterResource(action.icon), null, Modifier.size(22.dp), tint = palette.icon)
-        Text(action.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+        Text(action.label, style = menuLabelStyle(),
             color = palette.label, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun NoteButton(palette: SelectionMenuPalette, onClick: () -> Unit, modifier: Modifier) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier.height(54.dp).pressScale(source)
-            .clickable(source, ripple(bounded = false, radius = 24.dp), role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(R.drawable.ic_fr_notebook_pen), stringResource(R.string.pdf_selection_add_note),
-            Modifier.size(22.dp), tint = palette.icon)
-    }
-}
+private fun menuLabelStyle() = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun DeleteButton(label: String, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
+private fun DeleteRow(label: String, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.error
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().pressScale(source).clip(ButtonShape)
             .clickable(source, ripple(), role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = 48.dp).padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(R.drawable.ic_fr_trash_2), null, Modifier.size(20.dp), tint = ink)
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ink)
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold, color = ink)
     }
 }
+
+/** "Quote in blue", for a screen reader. */
+@Composable
+internal fun quoteColorLabel(color: QuoteColor): String = stringResource(R.string.quote_in_color, stringResource(color.labelRes))
 
 private val QuoteColor.labelRes: Int
     get() = when (this) {

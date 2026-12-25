@@ -1,20 +1,21 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.example.frogreader.ui.reader.pdf
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.model.PdfTextBounds
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.ui.reader.QuoteNoteDraft
+import com.example.frogreader.ui.reader.QuoteNoteEditorContent
+import com.example.frogreader.ui.reader.QuoteNoteViewerContent
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
 
@@ -29,10 +30,9 @@ private const val note = "Possible cause of workplace conflict."
 
 @Composable private fun NoteEditorPreview(theme: AppTheme) {
     FrogReaderTheme(theme) {
-        val colors = readerColors(theme)
         NoteSheetPreviewSurface(theme) {
-            PdfNoteEditorContent(PdfNoteDraft(passage, listOf(PdfTextBounds(75, 20f, 30f, 80f, 40f)), note = note),
-                colors, saving = false, note = note, onNoteChange = {}, onSave = {}, onDismiss = {})
+            QuoteNoteEditorContent(QuoteNoteDraft(passage, listOf(PdfTextBounds(75, 20f, 30f, 80f, 40f)), note = note),
+                saving = false, onDraftChange = {}, onSave = {}, onClose = {})
         }
     }
 }
@@ -46,17 +46,16 @@ private const val note = "Possible cause of workplace conflict."
 @Composable private fun NoteViewerPreview(theme: AppTheme) {
     FrogReaderTheme(theme) {
         NoteSheetPreviewSurface(theme) {
-            PdfNoteViewerContent(Quote("preview-note", passage, -1, 0L, note = note), readerColors(theme), {})
+            QuoteNoteViewerContent(Quote("preview-note", passage, -1, 0L, note = note), {}, {})
         }
     }
 }
 
-@Composable private fun NoteSheetPreviewSurface(theme: AppTheme, content: @Composable () -> Unit) {
+@Composable private fun NoteSheetPreviewSurface(theme: AppTheme, content: @Composable ColumnScope.() -> Unit) {
     val colors = readerColors(theme)
     Surface(Modifier.fillMaxWidth(), color = colors.chrome, contentColor = colors.onChrome,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BottomSheetDefaults.DragHandle()
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
             content()
         }
     }

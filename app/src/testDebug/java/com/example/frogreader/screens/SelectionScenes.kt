@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +53,7 @@ internal fun AppDriver.selectionMenus(theme: AppTheme) {
                     Text("Meantime was Neptune moved with grief to see", Modifier.background(colors.selection), colors.text)
                     Menu(colors, QuoteColor.BLUE, delete = "Delete quote")
                     Menu(colors, note = true)
+                    Menu(colors, QuoteColor.BLUE, delete = "Delete highlight", note = true)
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                         Menu(colors, QuoteColor.AMBER, delete = "Delete highlight", note = true)
                     }
@@ -60,6 +62,29 @@ internal fun AppDriver.selectionMenus(theme: AppTheme) {
         }
     }
     shot("51_selection_menu")
+    show {
+        FrogReaderTheme(theme) {
+            MaterialExpressiveTheme(typography = MaterialTypography) {
+                val colors = readerColors(theme, MaterialTheme.colorScheme)
+                Column(
+                    Modifier.fillMaxSize().background(colors.background).padding(top = 48.dp),
+                    Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally,
+                ) {
+                    Menu(colors, note = true)
+                    Menu(colors, QuoteColor.VIOLET, delete = "Delete highlights (3)", note = true)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Menu(colors, QuoteColor.BLUE, delete = "Delete highlight", note = true)
+                    }
+                    // The narrowest phones leave the menu less room.
+                    Box(Modifier.width(288.dp)) { Menu(colors, note = true) }
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                        Menu(colors, QuoteColor.AMBER, delete = "Delete highlight", note = true)
+                    }
+                }
+            }
+        }
+    }
+    shot("51_selection_pdf")
     // The page is always laid out left to right; the menu over it follows the phone's language.
     LayoutDirection.entries.forEach { direction ->
         show { FrogReaderTheme(theme) { MaterialExpressiveTheme(typography = MaterialTypography) { MenuOverPage(theme, direction) } } }
@@ -98,7 +123,7 @@ private fun MenuOverPage(theme: AppTheme, direction: LayoutDirection) {
                 Text(PageText, Modifier.padding(start = 24.dp, top = 260.dp, end = 24.dp).readerHighlights(fragment, highlights),
                     colors.text, onTextLayout = { fragment?.layout = it })
             }
-            SelectionToolbar(controller, colors, emptyList(), {}, {}, {}, {}, {}, {})
+            SelectionToolbar(controller, colors, emptyList(), {}, {}, {}, {}, {}, {}, {})
         }
     }
 }
@@ -108,6 +133,6 @@ private val PageText = "Meantime was Neptune moved with grief to see the Greeks 
 @Composable
 private fun Menu(colors: ReaderColors, current: QuoteColor? = null, delete: String? = null, note: Boolean = false) {
     Surface(color = selectionMenuPalette(colors).container, contentColor = colors.onChrome, shape = SelectionMenuShape, shadowElevation = 8.dp) {
-        SelectionMenu(colors, current, {}, {}, {}, {}, {}, onAddNote = if (note) ({}) else null, deleteLabel = delete)
+        SelectionMenu(colors, current, {}, {}, {}, {}, {}, noteLabel = (if (current == QuoteColor.VIOLET) "Edit note" else "Add note").takeIf { note }, deleteLabel = delete)
     }
 }

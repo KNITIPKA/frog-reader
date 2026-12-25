@@ -29,6 +29,7 @@ import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.Quote
 import com.example.frogreader.ui.theme.FrogReaderTheme
 
 @Preview(name = "Reader settings · compact · Light", widthDp = 393, heightDp = 760)
@@ -107,7 +108,7 @@ private fun ReaderContentsLargeTextPreview() = ReaderSettingsDrawerPreview(AppTh
 
 /** Memory-only controls: the panel and disabled numeric bounds can be tried interactively. */
 @Composable
-private fun ReaderSettingsDrawerPreview(
+internal fun ReaderSettingsDrawerPreview(
     theme: AppTheme,
     full: Boolean = false,
     margin: Int = 20,
@@ -116,6 +117,7 @@ private fun ReaderSettingsDrawerPreview(
     showCollapsedHandle: Boolean = false,
     chromeStyle: ReaderChromeStyle = ReaderChromeStyle.FLOATING,
     scrollOffset: Int = 0,
+    quotes: List<Quote> = emptyList(),
 ) {
     var settings by remember {
         mutableStateOf(
@@ -132,6 +134,8 @@ private fun ReaderSettingsDrawerPreview(
     var peekHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val ready = remember { readerContentsPreviewBook() }
+    var book by remember { mutableStateOf(ready.book.copy(quotes = quotes)) }
+    fun change(quote: Quote, to: Quote?) { book = book.copy(quotes = book.quotes.mapNotNull { if (it.id == quote.id) to else it }) }
     FrogReaderTheme(appSettings.theme) {
         val colors = readerColors(appSettings.theme)
         Box(
@@ -166,15 +170,16 @@ private fun ReaderSettingsDrawerPreview(
                             ReaderPanelsContent(
                                 colorScheme = MaterialTheme.colorScheme,
                                 ready = ready,
-                                book = ready.book,
+                                book = book,
                                 currentChapter = 3,
                                 chapterStartPages = List(12) { it * 18 },
                                 onChapterClick = {},
                                 onBookmarkClick = {},
                                 onRemoveBookmark = {},
-                                onCopyQuote = {},
-                                onQuoteClick = {},
-                                onRemoveQuote = {},
+                                colors = colors,
+                                quoteActions = QuoteActions({}, {}, {}, { quote, color -> change(quote, quote.copy(color = color)) }, { change(it, null) }),
+                                quotesNewestFirst = appSettings.readerQuotesNewestFirst,
+                                onQuotesNewestFirst = { appSettings = appSettings.copy(readerQuotesNewestFirst = it) },
                             )
                         }
                     } else if (open) {

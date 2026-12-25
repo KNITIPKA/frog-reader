@@ -28,8 +28,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -40,7 +38,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.ui.library.fieldOutline
-import com.example.frogreader.ui.motion.awaitArrival
 import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.profile.Fading
 import com.example.frogreader.ui.profile.Unfolding
@@ -57,7 +54,7 @@ internal fun EditorLabel(text: String, modifier: Modifier = Modifier) {
  * The app's text field: label above, quiet [fill], and an outline that answers to focus.
  *
  * [description] names a field without a label for screen readers. With [arrive] the field is why its panel
- * was opened: it takes the keyboard as soon as the panel has come up.
+ * was opened: it takes the keyboard at once, and a [FrogSheet] opened for typing comes up with it.
  */
 @Composable
 internal fun FrogField(
@@ -83,12 +80,7 @@ internal fun FrogField(
     var lastText by remember(value) { mutableStateOf(value) }
 
     val focus = remember { FocusRequester() }
-    // The keyboard waits for the panel to arrive, otherwise both fight over its height.
-    val arrival = remember { floatArrayOf(Float.NaN) }
-    if (arrive) LaunchedEffect(Unit) {
-        awaitArrival { arrival[0] }
-        runCatching { focus.requestFocus() }
-    }
+    if (arrive) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(modifier.fillMaxWidth()) {
         if (label != null) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             EditorLabel(label, Modifier.weight(1f))
@@ -106,7 +98,6 @@ internal fun FrogField(
             enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
             textStyle = style, cursorBrush = SolidColor(colors.primary), keyboardOptions = options, keyboardActions = actions,
             modifier = Modifier.fillMaxWidth().semantics { description?.let { contentDescription = it } }
-                .then(if (arrive) Modifier.onGloballyPositioned { arrival[0] = it.boundsInWindow().run { if (height > 0f) top else Float.NaN } } else Modifier)
                 .focusRequester(focus).onFocusChanged { focused = it.isFocused },
             decorationBox = { text ->
                 Box(Modifier.heightIn(min = minHeight).background(fill, RoundedCornerShape(14.dp))

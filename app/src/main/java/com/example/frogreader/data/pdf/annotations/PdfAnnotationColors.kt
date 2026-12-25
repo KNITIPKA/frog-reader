@@ -6,7 +6,7 @@ import com.example.frogreader.data.model.QuoteColor
 internal const val PDF_YELLOW_HIGHLIGHT_ARGB = 0x5AFFFF00
 
 internal fun pdfAnnotationColor(color: QuoteColor): Int = when (color) {
-    QuoteColor.DEFAULT -> 0x59FFD633
+    QuoteColor.DEFAULT -> 0x5946C878
     QuoteColor.AMBER -> PDF_YELLOW_HIGHLIGHT_ARGB
     QuoteColor.BLUE -> 0x5959A8FF
     QuoteColor.ROSE -> 0x59FF73A3

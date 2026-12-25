@@ -12,6 +12,7 @@ import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.data.model.QuoteColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -141,6 +142,8 @@ internal class QuotesAndBookmarksViewModel(
             }
         }
     }
+
+    fun recolorQuote(book: Book, quote: Quote, color: QuoteColor) = mutate { repository.setQuoteColor(book.id, quote.id, color) }
 
     fun deleteQuote(book: Book, quote: Quote) = mutate {
         repository.removeQuote(book.id, quote.id)

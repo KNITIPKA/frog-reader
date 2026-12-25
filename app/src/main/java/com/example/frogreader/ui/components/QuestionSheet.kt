@@ -101,7 +101,7 @@ internal fun NameSheet(
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }
     val colors = MaterialTheme.colorScheme
-    FrogSheet(onDismiss) { close ->
+    FrogSheet(onDismiss, typing = true) { close ->
         val accept = { if (name.isNotBlank()) close { onConfirm(name.trim()); onDismiss() } }
         SheetQuestion(title, null) { close(onDismiss) }
         FrogField(name, { name = it.take(limit) }, label = null, placeholder, fill = colors.sheetControl, description = title, arrive = true,

@@ -57,7 +57,7 @@ class PdfNoteUiTest {
 
     @Test(timeout = 90_000)
     fun addNoteRemapsPageClearsSelectionOpensKeyboardAndReopensOnPassageTap() = withSelection(sourcePage = 7) { host, point ->
-        clickResource(R.string.pdf_selection_add_note)
+        clickResource(R.string.quote_note_add)
         var capturedBounds = emptyList<PdfTextBounds>()
         await("detached source-page selection in the note editor") {
             var complete = false
@@ -74,9 +74,9 @@ class PdfNoteUiTest {
             visible
         }
         assertNull("The selection menu disappears while editing a note", findText(resourceText(R.string.selection_copy)))
-        assertFalse("An empty note cannot be saved", clickableAncestor(requireNotNull(findText(resourceText(R.string.pdf_note_save)))).isEnabled)
+        assertFalse("An empty note cannot be saved", clickableAncestor(requireNotNull(findText(resourceText(R.string.quote_note_save)))).isEnabled)
         setEditableText(NOTE)
-        clickResource(R.string.pdf_note_save)
+        clickResource(R.string.quote_note_save)
         await("saved note retains exact selection bounds") {
             var saved = false
             host.onActivity {
@@ -94,12 +94,12 @@ class PdfNoteUiTest {
         host.onActivity { passagePoint = it.pointOnScreen(point) }
         tap(requireNotNull(passagePoint))
         await("note sheet opened by tapping the actual PDF passage") {
-            findText(NOTE) != null && findText(resourceText(R.string.pdf_note_edit)) != null
+            findText(NOTE) != null && findText(resourceText(R.string.quote_note_edit)) != null
         }
-        clickResource(R.string.pdf_note_edit)
+        clickResource(R.string.quote_note_edit)
         await("editing the reopened note retains its text") { findNode { it.isEditable }?.text?.toString() == NOTE }
         setEditableText("$NOTE Edited.")
-        clickResource(R.string.pdf_note_save)
+        clickResource(R.string.quote_note_save)
         await("edited note replaces the existing note") {
             var saved = false
             host.onActivity { saved = it.savedNoteForTest()?.note == "$NOTE Edited." }
@@ -142,7 +142,7 @@ class PdfNoteUiTest {
             await("the selection menu") {
                 var selected = false
                 host.onActivity { selected = it.toolbarSelectionText?.contains(WORD) == true }
-                selected && findText(resourceText(R.string.pdf_selection_add_note)) != null
+                selected && findText(resourceText(R.string.quote_note_add)) != null
             }
             block(host, matchPoint)
         } finally {

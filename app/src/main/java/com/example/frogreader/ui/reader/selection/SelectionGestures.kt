@@ -42,6 +42,7 @@ suspend fun PointerInputScope.bookSelectionGestures(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val hadSelection = controller.selection != null
+        controller.pressed(down.position)
 
         // ── Grabbing a handle: no long press needed, it is already ours ──
         val grabbed = if (hadSelection) {

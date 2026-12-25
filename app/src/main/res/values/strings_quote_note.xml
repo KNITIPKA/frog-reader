@@ -1,0 +1,9 @@
+<resources>
+    <string name="selection_note">Note</string>
+    <string name="quote_note_add">Add note</string>
+    <string name="quote_note_edit">Edit note</string>
+    <string name="quote_note_mine">My note</string>
+    <string name="quote_note_save">Save</string>
+    <string name="quote_change_color">Change color</string>
+    <string name="quote_filter_all">All</string>
+</resources>

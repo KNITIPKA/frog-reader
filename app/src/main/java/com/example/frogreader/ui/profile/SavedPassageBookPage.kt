@@ -40,12 +40,14 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.Quote
+import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.TickOnSwipe
 import com.example.frogreader.ui.motion.rememberResort
+import com.example.frogreader.ui.reader.quoteDocumentLocation
 import com.example.frogreader.ui.theme.dockSurface
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.onHighlightSurface
@@ -92,6 +94,7 @@ internal fun SavedPassagesPage(
     onClearSearch: () -> Unit,
     onOpen: (Quote?, Bookmark?) -> Unit,
     onEditThoughts: (Quote) -> Unit,
+    onRecolor: (Quote, QuoteColor) -> Unit,
     onRemove: (Quote?, Bookmark?) -> Unit,
     onBookInfo: () -> Unit,
 ) {
@@ -142,8 +145,11 @@ internal fun SavedPassagesPage(
                             R.string.quotes_bookmarks_empty_quotes_hint, onClearSearch)
                     }
                     itemsIndexed(annotations.quotes, key = { _, quote -> "quote:${quote.id}" }, contentType = { _, _ -> "quote" }) { index, quote ->
-                        QuoteCard(book, quote, rowShape(index == 0, index == annotations.quotes.lastIndex, 24.dp), locked,
-                            onEdit = { if (!busy) onEditThoughts(quote) }, onMore = { openQuote = quote.id }, modifier = itemMotion(moving))
+                        val location = remember(book, quote) { quoteDocumentLocation(book, quote) }
+                        QuoteCard(quote, savedPassageLocationLabel(book, location, quote.chapterIndex),
+                            rowShape(index == 0, index == annotations.quotes.lastIndex, 24.dp), locked,
+                            onNote = { if (!busy) onEditThoughts(quote) }, onMore = { openQuote = quote.id }, modifier = itemMotion(moving),
+                            problem = if (location == null) stringResource(R.string.quotes_bookmarks_unlinked_quote) else null)
                     }
                 } else {
                     if (annotations.bookmarks.isEmpty()) item("empty", contentType = "empty") {
@@ -165,6 +171,7 @@ internal fun SavedPassagesPage(
     if (quote != null || bookmark != null) SavedPassageSheet(book, quote, bookmark, busy,
         onOpen = { onOpen(quote, bookmark) },
         onEditThoughts = { quote?.let(onEditThoughts) },
+        onRecolor = { color -> quote?.let { onRecolor(it, color) } },
         onRemove = { onRemove(quote, bookmark) },
         onDismiss = { openQuote = null; openBookmark = null })
 }
@@ -227,12 +234,13 @@ private fun PassageTabs(selected: Int, quotes: Int, bookmarks: Int, card: Collap
 }
 
 @Composable
-private fun PassageToolbar(shown: Int, total: Int, quotes: Boolean, searching: Boolean, newestFirst: Boolean, onToggleOrder: () -> Unit) {
+internal fun PassageToolbar(shown: Int, total: Int, quotes: Boolean, searching: Boolean, newestFirst: Boolean,
+    modifier: Modifier = Modifier.padding(start = 22.dp, end = 14.dp), onToggleOrder: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.animateContentSize(FrogMotion.resize)) {
     if (total == 0) return@Box Spacer(Modifier.height(8.dp))
     val all = pluralStringResource(if (quotes) R.plurals.quotes_bookmarks_quotes_count else R.plurals.quotes_bookmarks_bookmarks_count, total, total)
-    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Swapping(if (searching) stringResource(R.string.quotes_bookmarks_found, shown, all) else all, Modifier.weight(1f)) {
             Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
         }
