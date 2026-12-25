@@ -744,6 +744,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         // The pages that no other scenario opens, to compare their buttons, icons and cards.
         "settings-pages" to { settingsPages(theme) },
         "corners" to { corners(theme) },
+        "selection" to { selectionMenus(theme) },
         "personas" to {
             show {
                 FrogReaderTheme(theme) {

@@ -2026,6 +2026,10 @@ class ReaderViewModel(
         }
     }
 
+    fun setQuoteColor(quoteId: String, color: QuoteColor) {
+        viewModelScope.launch { repository.setQuoteColor(bookId, quoteId, color) }
+    }
+
     fun removeQuote(quoteId: String) {
         viewModelScope.launch { repository.removeQuote(bookId, quoteId) }
     }

@@ -5,7 +5,6 @@ package com.example.frogreader.debug
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PointF
-import android.graphics.Rect
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -51,7 +50,6 @@ import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** Debug-only PDF gesture fixture. It never opens the library or writes reader data. */
 class PdfSelectionTestActivity : ComponentActivity() {
@@ -77,7 +75,6 @@ class PdfSelectionTestActivity : ComponentActivity() {
         private set
     @Volatile var highlightedColor: QuoteColor? = null
         private set
-    @Volatile private var actionTileLayouts: Map<Int, Rect> = emptyMap()
     private var savedNote by mutableStateOf<Quote?>(null)
     private var originalClipboard: ClipData? = null
     private var changedClipboard = false
@@ -110,7 +107,6 @@ class PdfSelectionTestActivity : ComponentActivity() {
                 SideEffect {
                     viewer = state
                     toolbarSelectionText = selected?.text?.toString()
-                    if (selected == null) actionTileLayouts = emptyMap()
                 }
                 DisposableEffect(state) {
                     onDispose { if (viewer === state) viewer = null }
@@ -138,7 +134,7 @@ class PdfSelectionTestActivity : ComponentActivity() {
                     PdfSelectionToolbar(
                         selection = selected, visible = state.gestureState == PdfViewerState.GESTURE_STATE_IDLE && draft == null && !showingNote,
                         viewer = state, viewport = viewport, colors = colors, quotes = emptyList(),
-                        onRemoveQuotes = {}, onQuote = { text, bounds, color ->
+                        onRemoveQuotes = {}, onRecolor = { _, _ -> }, onQuote = { text, bounds, color ->
                             highlightedText = text
                             highlightedBounds = bounds
                             highlightedColor = color
@@ -156,12 +152,6 @@ class PdfSelectionTestActivity : ComponentActivity() {
                             copiedText = text
                         },
                         sourcePageIndex = sourcePage,
-                        onActionLayout = { index, position, size ->
-                            val left = position.x.roundToInt()
-                            val top = position.y.roundToInt()
-                            actionTileLayouts = actionTileLayouts + (index to
-                                Rect(left, top, left + size.width, top + size.height))
-                        },
                     )
                 }
                 draft?.let { editing ->
@@ -183,9 +173,6 @@ class PdfSelectionTestActivity : ComponentActivity() {
     }
 
     fun savedNoteForTest(): Quote? = savedNote
-
-    /** Actual Compose measurements, before the toolbar's ancestor animation transform. */
-    fun actionTilesForTest(): List<Rect> = (0..5).mapNotNull { index -> actionTileLayouts[index]?.let(::Rect) }
 
     fun imeVisibleForTest(): Boolean = ViewCompat.getRootWindowInsets(window.decorView)
         ?.isVisible(WindowInsetsCompat.Type.ime()) == true

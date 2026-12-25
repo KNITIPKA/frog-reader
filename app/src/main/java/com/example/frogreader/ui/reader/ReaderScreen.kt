@@ -106,7 +106,9 @@ import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHandles
 import com.example.frogreader.ui.reader.selection.SelectionText
 import com.example.frogreader.ui.reader.selection.bookSelectionGestures
+import com.example.frogreader.ui.reader.selection.isExactly
 import com.example.frogreader.ui.reader.selection.quoteHighlights
+import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.range
 import com.example.frogreader.ui.theme.appColorSchemeFor
 import com.example.frogreader.ui.theme.floatingSurface
@@ -1271,15 +1273,19 @@ private fun ReaderContent(
                 val selected = selectedText()
                 val range = selection.selection
                 if (selected.isNotEmpty() && range != null && ready.epubOpening == null) {
-                    // The chapter of the SELECTION, not of the page being
-                    // shown: an auto-turning drag can end several chapters
-                    // away from where the quote began.
-                    viewModel.addQuote(
-                        text = selected,
-                        chapterIndex = ready.chapterAt(range.start.itemIndex),
-                        range = range,
-                        color = color,
-                    )
+                    val saved = quoteUnder(range, liveBook?.quotes.orEmpty())
+                    when {
+                        saved == null || saved.color != color && !saved.isExactly(range) -> viewModel.addQuote(
+                            text = selected,
+                            // The chapter of the SELECTION, not of the page being
+                            // shown: an auto-turning drag can end several chapters
+                            // away from where the quote began.
+                            chapterIndex = ready.chapterAt(range.start.itemIndex),
+                            range = range,
+                            color = color,
+                        )
+                        saved.color != color -> viewModel.setQuoteColor(saved.id, color)
+                    }
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 }
                 selection.clear()

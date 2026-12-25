@@ -4,22 +4,25 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
-import com.example.frogreader.data.model.FolderColor
+import androidx.compose.ui.graphics.luminance
 import com.example.frogreader.data.AppTheme
+import com.example.frogreader.data.model.FolderColor
+import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.library.vaultCoverColor
-import com.example.frogreader.ui.reader.readerColors
-import com.example.frogreader.ui.reader.selectionToolbarPalette
 import com.example.frogreader.ui.reader.contentsRowBackground
 import com.example.frogreader.ui.reader.pdf.PdfToolbarColors
-import com.example.frogreader.data.model.PdfToolbarAppearance
+import com.example.frogreader.ui.reader.readerColors
+import com.example.frogreader.ui.reader.selectionMenuPalette
+import kotlin.math.pow
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import androidx.compose.ui.graphics.luminance
 import org.junit.Test
 
 class ThemePaletteTest {
@@ -70,6 +73,24 @@ class ThemePaletteTest {
         val colors = readerColors(AppTheme.OLED, systemDarkBlueScheme.copy(primary = Color.White))
         assertContrast("bright dynamic quote", colors.text, colors.quoteHighlight.compositeOver(colors.background))
         assertContrast("bright dynamic selection", colors.text, colors.selection)
+    }
+
+    @Test
+    fun `quote colors differ from each other as dots and on the page`() {
+        fun distance(a: Color, b: Color): Float {
+            val (x, y) = listOf(a, b).map { it.convert(ColorSpaces.Oklab) }
+            return sqrt((x.red - y.red).pow(2) + (x.green - y.green).pow(2) + (x.blue - y.blue).pow(2))
+        }
+        AppTheme.entries.forEach { theme ->
+            val colors = readerColors(theme)
+            QuoteColor.entries.forEachIndexed { index, one ->
+                QuoteColor.entries.drop(index + 1).forEach { other ->
+                    assertTrue("$theme dots $one $other", distance(colors.quoteInk(one), colors.quoteInk(other)) > 0.13f)
+                    val (a, b) = listOf(one, other).map { colors.quoteHighlight(it).compositeOver(colors.background) }
+                    assertTrue("$theme fills $one $other", distance(a, b) > 0.06f)
+                }
+            }
+        }
     }
 
     @Test
@@ -560,17 +581,17 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun `selection toolbar tiles keep icons and labels readable across all themes and Material You`() {
+    fun `selection menu keeps icons, labels and colors readable across all themes and Material You`() {
         val palettes = AppTheme.entries.map { it.name to readerColors(it) } + listOf(
             "dynamic light" to readerColors(AppTheme.WHITE, systemBlueScheme),
             "dynamic dark" to readerColors(AppTheme.OLED, systemDarkBlueScheme),
         )
         palettes.forEach { (name, colors) ->
-            val toolbar = selectionToolbarPalette(colors)
+            val toolbar = selectionMenuPalette(colors)
             assertEquals("$name container must be opaque", 1f, toolbar.container.alpha)
-            assertEquals("$name tile must be opaque", 1f, toolbar.tile.alpha)
-            assertContrast("$name toolbar label on tile", toolbar.label, toolbar.tile)
-            assertContrast("$name toolbar icon on tile", toolbar.icon, toolbar.tile, minimum = 3f)
+            assertContrast("$name toolbar label", toolbar.label, toolbar.container)
+            assertContrast("$name toolbar icon", toolbar.icon, toolbar.container, minimum = 3f)
+            QuoteColor.entries.forEach { assertContrast("$name $it dot", colors.quoteInk(it), toolbar.container, minimum = 3f) }
         }
     }
 

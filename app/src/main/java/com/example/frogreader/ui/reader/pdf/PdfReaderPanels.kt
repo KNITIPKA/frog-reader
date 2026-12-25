@@ -50,7 +50,7 @@ import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.FrogSegmentedControl
 import com.example.frogreader.ui.profile.sortedQuotes
-import com.example.frogreader.ui.reader.QuoteColorChoices
+import com.example.frogreader.ui.reader.QuoteSwatches
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
@@ -466,7 +466,8 @@ private fun PdfSavedQuote(
                     }
                     DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = MaterialTheme.colorScheme.floatingSurface) {
                         if (colorMenu && onQuoteColor != null) {
-                            QuoteColorChoices(colors, QuoteColor.entries) { color -> onQuoteColor(quote.id, color); menu = false }
+                            QuoteSwatches(colors, quote.color, { color -> onQuoteColor(quote.id, color); menu = false },
+                                Modifier.width(264.dp).padding(horizontal = 4.dp))
                         } else {
                             DropdownMenuItem(text = { Text(stringResource(R.string.selection_copy)) },
                                 leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },

@@ -46,15 +46,18 @@ val ColorScheme.cardSurface: Color
 val ColorScheme.cardInsetSurface: Color
     get() = blended[this]?.cardInset ?: if (surface.luminance() > 0.5f) surfaceContainer else surfaceContainerHigh
 
-/** Saved highlight colors share named inks across the page, picker and quote cards. */
+/**
+ * Saved highlight colors share named inks across the page, picker and quote cards. They are far more vivid than
+ * the rest of the palette on purpose: paler ones look alike as dots and more so as a fill behind text. None follows the theme: the accent already marks the selection.
+ */
 fun ColorScheme.quoteInk(color: QuoteColor): Color {
     val dark = surface.luminance() < 0.5f
     return when (color) {
-        QuoteColor.DEFAULT -> primary
-        QuoteColor.BLUE -> if (dark) Color(0xFF8EBBE8) else Color(0xFF28689D)
-        QuoteColor.ROSE -> if (dark) Color(0xFFEAA0B6) else Color(0xFFA34564)
-        QuoteColor.AMBER -> if (dark) Color(0xFFE6BD72) else Color(0xFF976B13)
-        QuoteColor.VIOLET -> if (dark) Color(0xFFC3ADE8) else Color(0xFF7754A2)
+        QuoteColor.DEFAULT -> if (dark) Color(0xFF7BD69B) else Color(0xFF2E8B57)
+        QuoteColor.BLUE -> if (dark) Color(0xFF38B6FF) else Color(0xFF0A6EDB)
+        QuoteColor.ROSE -> if (dark) Color(0xFFFF7A8A) else Color(0xFFD81B60)
+        QuoteColor.AMBER -> if (dark) Color(0xFFFFC93C) else Color(0xFFA96500)
+        QuoteColor.VIOLET -> if (dark) Color(0xFFCB7DFF) else Color(0xFF8E2DE2)
     }
 }
 

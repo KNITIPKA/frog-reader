@@ -12,14 +12,21 @@ fun quoteHighlights(quotes: List<Quote>): List<QuoteHighlight> =
         quote.range()?.let { QuoteHighlight(it, quote.color) }
     }
 
-internal fun availableQuoteColors(selection: BookSelection?, quotes: List<Quote>): List<QuoteColor> {
-    if (selection == null || selection.isEmpty) return QuoteColor.entries
-    val used = quotes.mapNotNullTo(HashSet()) { quote ->
-        val range = quote.range() ?: return@mapNotNullTo null
-        quote.color.takeIf { selection.overlaps(range) }
+/**
+ * The quote whose color the whole selected text already has: the innermost one around it, and the newer of
+ * two on the same words, as in [quoteHighlightSpans].
+ */
+internal fun quoteUnder(selection: BookSelection?, quotes: List<Quote>): Quote? {
+    if (selection == null || selection.isEmpty) return null
+    val around = quotes.sortedBy { it.createdAtMillis }.mapNotNull { quote ->
+        val range = quote.range() ?: return@mapNotNull null
+        if (range == selection || range.strictlyContains(selection)) quote to range else null
     }
-    return QuoteColor.entries.filterNot { it in used }
+    return around.lastOrNull { (_, range) -> around.none { (_, other) -> range.strictlyContains(other) } }?.first
 }
+
+/** True when [selection] is exactly the words of this quote, so a new color belongs to the quote itself. */
+internal fun Quote.isExactly(selection: BookSelection): Boolean = range() == selection
 
 internal data class QuoteHighlightSpan(val span: CharSpan, val color: QuoteColor)
 

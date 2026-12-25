@@ -6,12 +6,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PointF
-import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -39,35 +37,14 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 28)
 class PdfNoteUiTest {
     @Test(timeout = 75_000)
-    fun sixActionsUseEqualTilesAndHighlightCapturesAmberSelection() = withSelection { host, _ ->
-        val actionIds = listOf(R.string.selection_search, R.string.selection_define, R.string.selection_translate,
-            R.string.pdf_selection_highlight, R.string.pdf_selection_add_note, R.string.selection_copy)
-        val tiles = awaitStableActionTiles(host, actionIds)
-        Log.i("PdfNoteUiTest", "Compose measured selection action tiles: ${actionIds.map(::resourceText).zip(tiles)}")
-        tiles.forEach { tile ->
-            assertEquals("All six actions have equal widths", tiles.first().width().toFloat(), tile.width().toFloat(), 1f)
-            assertEquals("All six actions have equal heights", tiles.first().height().toFloat(), tile.height().toFloat(), 1f)
+    fun aColorOfTheMenuSavesTheSelection() = withSelection { host, _ ->
+        listOf(R.string.selection_search, R.string.selection_define, R.string.selection_translate, R.string.selection_copy)
+            .forEach { assertNotNull(resourceText(it), findText(resourceText(it))) }
+        val amber = InstrumentationRegistry.getInstrumentation().targetContext
+            .run { getString(R.string.quote_in_color, getString(R.string.quote_color_amber)) }
+        await("click $amber") {
+            findText(amber)?.let(::clickableAncestor)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }
-        fun sameRow(row: List<Rect>): Boolean = row.all { kotlin.math.abs(it.top - row.first().top) <= 1 }
-        val columns = when {
-            sameRow(tiles.take(3)) -> 3
-            sameRow(tiles.take(2)) -> 2 // The accessible narrow/large-text layout.
-            else -> throw AssertionError("Selection actions must form a 3x2 or 2x3 grid: $tiles")
-        }
-        val rows = tiles.chunked(columns)
-        rows.forEach { row ->
-            assertTrue("Actions in each row share a top edge: $row", sameRow(row))
-            row.zipWithNext().forEach { (left, right) ->
-                assertTrue("Each row preserves action order with a gap between tiles", left.right < right.left)
-            }
-            row.forEachIndexed { column, tile ->
-                assertEquals("Each column shares a left edge", rows.first()[column].left.toFloat(), tile.left.toFloat(), 1f)
-            }
-        }
-        rows.zipWithNext().forEach { (upper, lower) ->
-            assertTrue("Action rows remain distinct", upper.maxOf { it.bottom } < lower.minOf { it.top })
-        }
-        clickResource(R.string.pdf_selection_highlight)
         await("Highlight callback with detached bounds and cleared native selection") {
             var complete = false
             host.onActivity {
@@ -162,7 +139,7 @@ class PdfNoteUiTest {
             var point: PointF? = null
             host.onActivity { point = it.pointOnScreen(matchPoint) }
             longPress(requireNotNull(point))
-            await("the six selection actions") {
+            await("the selection menu") {
                 var selected = false
                 host.onActivity { selected = it.toolbarSelectionText?.contains(WORD) == true }
                 selected && findText(resourceText(R.string.pdf_selection_add_note)) != null
@@ -172,34 +149,6 @@ class PdfNoteUiTest {
             try { scenario?.close() }
             finally { source.delete() }
         }
-    }
-
-    private fun awaitStableActionTiles(host: ActivityScenario<PdfSelectionTestActivity>, actionIds: List<Int>): List<Rect> {
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        val started = SystemClock.uptimeMillis()
-        var previous = emptyList<Rect>()
-        var latest = emptyList<Rect>()
-        var stableSamples = 0
-        await("six enabled selection actions have stable Compose layout measurements") {
-            var snapshot = emptyList<Rect>()
-            host.onActivity { snapshot = it.actionTilesForTest() }
-            val enabled = actionIds.all { resource ->
-                findText(resourceText(resource))?.let(::clickableAncestor)?.isEnabled == true
-            }
-            if (snapshot.size != actionIds.size || snapshot.any { it.isEmpty } || !enabled) {
-                stableSamples = 0
-                false
-            } else {
-                latest = snapshot
-                stableSamples = if (snapshot == previous) stableSamples + 1 else 1
-                previous = snapshot
-                // Accessibility still supplies the action nodes used for real clicks. Exact
-                // grid assertions use Compose's measured sizes in the tray's coordinates,
-                // avoiding stale accessibility screen bounds after graphics-layer animation.
-                SystemClock.uptimeMillis() - started >= 220 && stableSamples >= 3
-            }
-        }
-        return latest
     }
 
     private fun setEditableText(value: String) {

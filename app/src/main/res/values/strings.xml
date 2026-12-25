@@ -239,7 +239,6 @@
     <string name="reader_book_styles">Publisher\'s formatting</string>
     <string name="reader_book_styles_subtitle">Fonts, alignment and spacing as designed in the book</string>
     <string name="selection_copy">Copy</string>
-    <string name="selection_quote">Quote</string>
     <plurals name="selection_delete_quotes">
         <item quantity="one">Delete quote</item>
         <item quantity="other">Delete quotes (%d)</item>

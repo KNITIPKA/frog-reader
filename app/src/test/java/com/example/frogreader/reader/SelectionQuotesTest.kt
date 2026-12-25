@@ -5,7 +5,8 @@ import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.reader.selection.BookAnchor
 import com.example.frogreader.ui.reader.selection.BookSelection
 import com.example.frogreader.ui.reader.selection.selectedQuoteIds
-import com.example.frogreader.ui.reader.selection.availableQuoteColors
+import com.example.frogreader.ui.reader.selection.isExactly
+import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.quoteHighlightSpans
 import com.example.frogreader.ui.reader.selection.QuoteHighlightSpan
@@ -87,18 +88,37 @@ class SelectionQuotesTest {
     }
 
     @Test
-    fun `another quote uses only colors absent from the selected passage`() {
+    fun `deleting targets only the innermost quote under the selection`() {
         val selection = range(2, 20, 2, 40)
         val quotes = listOf(
             quote("original", range(2, 10, 2, 60)),
             quote("second", range(2, 15, 2, 45)).copy(color = QuoteColor.BLUE),
             quote("elsewhere", range(4, 15, 4, 45)).copy(color = QuoteColor.ROSE),
         )
-        assertEquals(listOf(QuoteColor.ROSE, QuoteColor.AMBER, QuoteColor.VIOLET), availableQuoteColors(selection, quotes))
         // Selecting strictly inside the nested "second" quote targets only "second" for deletion
         assertEquals(setOf("second"), selectedQuoteIds(selection, quotes))
         // Selecting across both "original" and "second" targets both
         assertEquals(setOf("original", "second"), selectedQuoteIds(range(2, 12, 2, 40), quotes))
+    }
+
+    @Test
+    fun `the menu checks the color the whole selection already has`() {
+        val outer = quote("outer", range(2, 10, 2, 60))
+        val inner = quote("inner", range(2, 20, 2, 40)).copy(color = QuoteColor.BLUE)
+        val quotes = listOf(inner, outer)
+        assertEquals("inner", quoteUnder(range(2, 25, 2, 30), quotes)?.id)
+        assertEquals("outer", quoteUnder(range(2, 45, 2, 50), quotes)?.id)
+        assertEquals("outer", quoteUnder(range(2, 15, 2, 30), quotes)?.id)
+        // Part of the text is not in any quote yet, so every color saves a new one.
+        assertEquals(null, quoteUnder(range(2, 50, 2, 70), quotes))
+        assertEquals(null, quoteUnder(null, quotes))
+    }
+
+    @Test
+    fun `only the exact words of a quote give it a new color`() {
+        val saved = quote("saved", range(2, 10, 2, 60))
+        assertTrue(saved.isExactly(range(2, 10, 2, 60)))
+        assertTrue(!saved.isExactly(range(2, 10, 2, 59)))
     }
 
     @Test

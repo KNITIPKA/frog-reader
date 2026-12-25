@@ -1157,7 +1157,7 @@ internal fun PdfReadingSurface(
                 selection = selection,
                 visible = !pointerDown && viewer.gestureState == PdfViewerState.GESTURE_STATE_IDLE && !searchVisible && panel == 0 && !noteOpen,
                 viewer = viewer, viewport = size, colors = colors, quotes = book.quotes,
-                onRemoveQuotes = model::removeQuotes, onQuote = model::addQuote,
+                onRemoveQuotes = model::removeQuotes, onQuote = model::addQuote, onRecolor = model::setQuoteColor,
                 onAddNote = { text, bounds -> noteDraft = PdfNoteDraft(text, bounds) },
                 copy = copy, translate = translate, define = define, externalSearch = externalSearch,
                 sourcePageIndex = singlePageIndex.takeIf { singlePage },

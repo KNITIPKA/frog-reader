@@ -156,8 +156,7 @@ fun readerColors(
         else chromeScheme.onSurface.copy(alpha = 0.06f)
     val quoteInks = QuoteColor.entries.associateWith { chromeScheme.quoteInk(it) }
     val quoteHighlights = quoteInks.mapValues { (_, ink) ->
-        readableHighlight(ink, if (theme.isDark()) 0.50f else 0.22f,
-            theme.readingPageBackground, pageText)
+        readableHighlight(ink, if (theme.isDark()) 0.62f else 0.34f, theme.readingPageBackground, pageText)
     }
     val markdown = markdownReaderPaletteFor(theme, chromeScheme)
     return ReaderColors(
@@ -191,7 +190,9 @@ fun readerColors(
         track = if (beige) chromeScheme.surfaceContainerHighest
             else if (!theme.isDark()) chromeScheme.outlineVariant
             else chromeScheme.onSurfaceVariant.copy(alpha = 0.25f),
-        quoteHighlight = quoteHighlights.getValue(QuoteColor.DEFAULT),
+        // Search matches: the accent, so that they are not taken for saved quotes.
+        quoteHighlight = readableHighlight(chromeScheme.primary, if (theme.isDark()) 0.50f else 0.22f,
+            theme.readingPageBackground, pageText),
         // Paint one readable selection fill, even across several saved colors.
         // Stacking translucent fills would wash out text on the brighter dark quotes.
         selection = readableHighlight(chromeScheme.primary, if (theme.isDark()) 0.54f else 0.34f,

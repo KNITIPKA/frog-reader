@@ -106,7 +106,7 @@ class PdfSinglePageUiTest {
     }
 
     @Test(timeout = 90_000)
-    fun defaultHighlightStaysYellowOverPageTextInBothModes() {
+    fun amberHighlightStaysYellowOverPageTextInBothModes() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         for (singlePage in listOf(false, true)) {
             withFixture(initialPage = 0, singlePage = singlePage) { host ->
@@ -129,7 +129,7 @@ class PdfSinglePageUiTest {
                 sendTouch(down, MotionEvent.ACTION_DOWN, word)
                 SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 120)
                 sendTouch(down, MotionEvent.ACTION_UP, word)
-                clickText(resource(R.string.pdf_selection_highlight))
+                clickText(resource(R.string.quote_in_color, resource(R.string.quote_color_amber)))
                 await("yellow highlight and black text on the actual PDF page, singlePage=$singlePage") {
                     val image = requireNotNull(automation.takeScreenshot())
                     try {

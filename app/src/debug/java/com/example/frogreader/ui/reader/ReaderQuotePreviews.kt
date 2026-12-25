@@ -28,7 +28,6 @@ import com.example.frogreader.ui.reader.selection.BookAnchor
 import com.example.frogreader.ui.reader.selection.BookSelection
 import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHandles
-import com.example.frogreader.ui.reader.selection.availableQuoteColors
 import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.readerHighlights
 import com.example.frogreader.ui.reader.selection.rememberReaderHighlights
@@ -74,19 +73,6 @@ private fun QuotesLargeText() = QuotePagePreview(AppTheme.SEPIA, selecting = tru
 @Composable
 private fun QuotesMenu() = QuotePagePreview(AppTheme.WHITE, selecting = true)
 
-@Preview(name = "Quotes · nested color choice", widthDp = 320, heightDp = 360, fontScale = 1.5f)
-@Composable
-private fun QuotesPalette() {
-    FrogReaderTheme(AppTheme.SEPIA) {
-        val colors = readerColors(AppTheme.SEPIA)
-        Surface(color = colors.chrome, contentColor = colors.onChrome) {
-            Column {
-                QuoteColorChoices(colors, listOf(QuoteColor.ROSE, QuoteColor.AMBER, QuoteColor.VIOLET)) { }
-            }
-        }
-    }
-}
-
 @Preview(name = "Handles · Stack", widthDp = 393, heightDp = 690)
 @Composable
 private fun HandlesStack() = HandleTurnPreview(PageTurnAnimation.CASCADE, 0.32f)
@@ -103,7 +89,6 @@ private fun HandlesSlide() = HandleTurnPreview(PageTurnAnimation.SLIDE, 0.32f)
 private fun QuotePagePreview(theme: AppTheme, selecting: Boolean = false, existingQuotes: Boolean = true) {
     FrogReaderTheme(theme) {
         val colors = readerColors(theme, MaterialTheme.colorScheme)
-        val palette = selectionToolbarPalette(colors)
         val controller = remember {
             SelectionController().apply {
                 if (selecting) set(BookSelection.of(BookAnchor(0, 90), BookAnchor(0, 190)))
@@ -115,16 +100,15 @@ private fun QuotePagePreview(theme: AppTheme, selecting: Boolean = false, existi
         Column(Modifier.fillMaxSize().background(colors.background).padding(top = 32.dp)) {
             if (selecting) {
                 Surface(
-                    color = palette.container,
+                    color = selectionMenuPalette(colors).container,
                     contentColor = colors.onChrome,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    shape = SelectionMenuShape,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 ) {
-                    SelectionToolbarActions(
-                        colors = colors,
-                        selectedQuotes = if (existingQuotes) setOf("original", "blue", "rose", "enclosing") else emptySet(),
-                        availableQuoteColors(controller.selection, quotePreviewQuotes),
-                        {}, {}, {}, {}, {}, {},
+                    SelectionMenu(
+                        colors, current = QuoteColor.BLUE.takeIf { existingQuotes }, onColor = {},
+                        onSearch = {}, onDefine = {}, onTranslate = {}, onCopy = {},
+                        deleteLabel = "Delete 4 quotes".takeIf { existingQuotes },
                     )
                 }
                 Spacer(Modifier.height(24.dp))
