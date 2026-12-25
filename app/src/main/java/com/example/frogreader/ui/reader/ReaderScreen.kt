@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -98,18 +101,18 @@ import com.example.frogreader.data.model.LinkedDocumentTarget
 import com.example.frogreader.data.model.NoteDocument
 import com.example.frogreader.data.parser.markdownBundleLinkSource
 import com.example.frogreader.data.translation.ExternalTextAction
-import com.example.frogreader.ui.components.showMessage
-import com.example.frogreader.ui.components.MessageTone
 import com.example.frogreader.ui.components.FrogSnackbarHost
+import com.example.frogreader.ui.components.MessageTone
+import com.example.frogreader.ui.components.showMessage
+import com.example.frogreader.ui.reader.selection.QuoteHighlight
 import com.example.frogreader.ui.reader.selection.SelectionAutoAdvanceEffect
 import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHandles
 import com.example.frogreader.ui.reader.selection.SelectionText
 import com.example.frogreader.ui.reader.selection.bookSelectionGestures
 import com.example.frogreader.ui.reader.selection.isExactly
-import com.example.frogreader.ui.reader.selection.QuoteHighlight
-import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.notedQuoteAt
+import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.range
 import com.example.frogreader.ui.theme.appColorSchemeFor
@@ -176,8 +179,25 @@ internal fun ReaderScreen(
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val readerTheme = appSettings.effectiveTheme(systemDark)
     val readerAppSettings = remember(appSettings, readerTheme) { appSettings.copy(theme = readerTheme) }
-    SystemBarsEffect(readerTheme, chromeVisible || completionVisible)
-    val opening = rememberReaderOpeningMotion(bookId)
+    val held by LocalBookArrival.current.let { way -> remember(way) { derivedStateOf { way.held() } } }
+    SystemBarsEffect(readerTheme, chromeVisible || completionVisible || held)
+    val arrival = LocalBookArrival.current
+    val opening = rememberReaderOpeningMotion(
+        bookId, pageAtHand = remember(viewModel) {
+            initialQuoteId == null && initialBookmarkId == null && state is ReaderState.Ready && viewModel.pagination.value != null
+        },
+    )
+    // Text that arrives in mid-air waits for the page to land: laying it out would make the way stutter.
+    val readyAtStart = remember(viewModel) { state is ReaderState.Ready }
+    val mayCompose by remember(arrival) { derivedStateOf { arrival.near() } }
+    var composed by remember(viewModel) { mutableStateOf(readyAtStart) }
+    if (mayCompose) SideEffect { composed = true }
+    val landed by remember(arrival) { derivedStateOf { arrival.landed() } }
+    LaunchedEffect(state) { if (state == ReaderState.Error) arrival.shown() }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.open()
+        onPauseOrDispose { }
+    }
 
     val notice = updateNotice.takeIf { state is ReaderState.Ready }
     val chromeScheme = appColorSchemeFor(readerTheme, readerAppSettings.dynamicColor)
@@ -206,6 +226,8 @@ internal fun ReaderScreen(
         { request: MarkdownBundleAttachment -> attachment = request }
     }
     ReaderUpdateLayout(notice, colors, readerAppSettings.readerChromeStyle) {
+        // The paper is there before the text.
+        if (!composed) Box(Modifier.fillMaxSize().background(colors.background))
         when (val current = state) {
             ReaderState.Loading -> Unit
 
@@ -231,7 +253,7 @@ internal fun ReaderScreen(
                 }
             }
 
-            is ReaderState.Ready -> key(readingGeneration) {
+            is ReaderState.Ready -> if (composed || mayCompose) key(readingGeneration) {
                 CompositionLocalProvider(LocalOpenMarkdownBundleAttachment provides openAttachment) {
                     ReaderContent(
                         ready = current,
@@ -260,7 +282,9 @@ internal fun ReaderScreen(
         if (state != ReaderState.Error) {
             // One loader stays composed through parsing, pagination and the entrance.
             if (state == ReaderState.Loading && opening.finished) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                if (rememberDelayedReaderLoading(true, ReaderHeavyLoadMillis)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                }
             } else {
                 ReaderOpeningOverlay(opening)
             }
@@ -301,7 +325,7 @@ internal fun ReaderScreen(
             )
         }
         ReaderRereadDialog(
-            visible = offerReread && !rereadChoiceHandled && opening.finished &&
+            visible = offerReread && !rereadChoiceHandled && opening.finished && landed &&
                 initialQuoteId == null && initialBookmarkId == null,
             book = ready.book,
             cover = viewModel.coverFileFor(ready.book),
@@ -415,11 +439,17 @@ private fun ReaderContent(
         (initialQuoteId == null && initialBookmarkId == null || initialQuoteOrBookmarkConsumed) &&
         seekTarget == null && seekFraction == null && seekPosition == null
     val canPrepareBook = openingPositionReady || (readingSurfaceReady && ready.epubOpening != null)
+    val arrival = LocalBookArrival.current
     LaunchedEffect(canPrepareBook) {
-        if (canPrepareBook) viewModel.recordOpeningSurfaceReady()
+        if (!canPrepareBook) return@LaunchedEffect
+        snapshotFlow { arrival.landed() }.first { it }
+        viewModel.recordOpeningSurfaceReady()
     }
     LaunchedEffect(openingPositionReady) {
-        if (openingPositionReady) opening.onContentReady()
+        if (openingPositionReady) {
+            opening.onContentReady()
+            arrival.shown()
+        }
     }
     // EPUB spine `linear="no"` content is a transient linked surface. It is
     // deliberately not inserted into the main item list, so opening it cannot

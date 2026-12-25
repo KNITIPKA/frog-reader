@@ -274,7 +274,7 @@ internal fun ReaderBookHeader(
     val maxMetadataHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() * 0.28f }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().pullsBookAway(enabled, onBack)
             .padding(horizontal = lerp(12.dp, 6.dp, progress), vertical = 6.dp),
     ) {
         ReaderChromeButton(
@@ -290,7 +290,8 @@ internal fun ReaderBookHeader(
         Column(
             modifier = Modifier.weight(1f)
                 .heightIn(max = maxMetadataHeight)
-                .verticalScroll(metadataScroll, enabled = enabled)
+                // A title that fits leaves the finger to the header.
+                .verticalScroll(metadataScroll, enabled = enabled && metadataScroll.maxValue > 0)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.Center,
         ) {

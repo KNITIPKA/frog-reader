@@ -1,6 +1,8 @@
 package com.example.frogreader.ui.library
 
 import com.example.frogreader.ui.components.NameSheet
+import com.example.frogreader.ui.nav.bookOrigin
+import com.example.frogreader.ui.nav.rememberBookOrigin
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.Unfolding
 import androidx.compose.foundation.background
@@ -38,7 +40,7 @@ import kotlinx.coroutines.launch
 internal fun BookHeading(book: Book, cover: File?) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.width(80.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(11.dp))) {
+        Box(Modifier.width(80.dp).aspectRatio(2f/3f).bookOrigin(rememberBookOrigin(book.id, atHand = true), 11.dp).clip(RoundedCornerShape(11.dp))) {
             BookCover(book, cover, titleSize = 11.sp, padding = 5.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

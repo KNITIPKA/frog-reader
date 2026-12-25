@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -135,7 +134,7 @@ internal fun PagedReader(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val measurer = remember(appContext, density, layoutDirection) {
-        createReaderTextMeasurer(createFontFamilyResolver(appContext), density, layoutDirection, cacheSize = 0)
+        readerMeasurer(appContext, density, layoutDirection)
     }
     val liveBook by viewModel.book.collectAsStateWithLifecycle()
     val completionVisible by viewModel.completionVisible.collectAsStateWithLifecycle()
@@ -185,33 +184,22 @@ internal fun PagedReader(
         LocalReaderPageWorkerCount.current.coerceIn(1, MAX_CHAPTER_LAYOUT_WORKERS)
     } else 1
     val indexMeasurers = remember(appContext, density, layoutDirection, workerCount) {
-        List(workerCount) {
-            createReaderTextMeasurer(
-                fontFamilyResolver = createFontFamilyResolver(appContext),
-                density = density,
-                layoutDirection = layoutDirection,
-                cacheSize = 0,
-            )
-        }
+        List(workerCount) { readerMeasurer(appContext, density, layoutDirection) }
     }
     val localeTags = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
-    val layoutEnvironment = "rtl=$uiLayoutIsRtl|locale=$localeTags|${android.os.Build.FINGERPRINT}"
+    val layoutEnvironment = readerLayoutEnvironment(layoutDirection, localeTags)
     val exactPageIndex by viewModel.exactPageIndex.collectAsStateWithLifecycle()
-    val pageIndexCalculation by viewModel.pageIndexCalculation.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val landed = LocalBookArrival.current.landed
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stableInsets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
-        val topPadding = stableInsets.calculateTopPadding() + 16.dp
-        val bottomPadding = stableInsets.calculateBottomPadding() + 40.dp
-
-        val contentWidthPx = with(density) {
-            (maxWidth - ReaderMetrics.horizontalPadding(settings) * 2).roundToPx()
-        }
-        val contentHeightPx = with(density) {
-            (maxHeight - topPadding - bottomPadding).roundToPx()
-        }
+        val topPadding = readerPageTop(stableInsets.calculateTopPadding())
+        val bottomPadding = readerPageBottom(stableInsets.calculateBottomPadding())
+        val (contentWidthPx, contentHeightPx) = readerContentSize(
+            maxWidth, maxHeight, stableInsets.calculateTopPadding(), stableInsets.calculateBottomPadding(), settings, density,
+        )
 
         val spec = remember(
             contentWidthPx,
@@ -261,24 +249,32 @@ internal fun PagedReader(
         } else {
             null
         }
-        val provisionalRange = ready.items.indices.takeIf { epubOpening != null }
         val sourceSuffix = sourcePaginationSuffix(ready.sourceGeneration)
         val paginationKey = when {
             pagedNoteSlice != null -> "${spec.key}|note=${pagedNoteSlice.startIndex}:${pagedNoteSlice.lastIndex}"
-            indexedRange != null -> "${spec.key}|window=${indexedRange.first}:${indexedRange.last}"
+            indexedRange != null -> null
             ready.contentComplete -> spec.key
             else -> "${spec.key}|prefix=${ready.items.size}"
-        } + "|environment=$layoutEnvironment" + sourceSuffix
+        }?.let { "$it|environment=$layoutEnvironment$sourceSuffix" }
+            ?: windowPaginationKey(spec, checkNotNull(indexedRange), layoutEnvironment, sourceSuffix)
         val needsGlobalIndex = pagedNoteSlice == null && indexedRange != null && !ready.contentComplete && epubOpening == null
         val layout = exactPageIndex?.takeIf {
             needsGlobalIndex && it.specKey == spec.key && it.environment == layoutEnvironment
         }
         val continuousLayout = layout?.takeIf { it.geometryKey != null }
-        val exactWindowKey = "${spec.key}|continuous|environment=$layoutEnvironment$sourceSuffix"
+        val exactWindowKey = exactWindowKey(spec, layoutEnvironment, sourceSuffix)
         val requestedExactPage = continuousLayout?.index?.seekPage(
             ready.items.lastIndex, seekTarget, seekFraction, seekPosition, seekCompletion,
         )
-        val holder by viewModel.pagination.collectAsStateWithLifecycle()
+        val latestHolder by viewModel.pagination.collectAsStateWithLifecycle()
+        var turning by remember { mutableStateOf(false) }
+        val holder = remember { PaginationOnScreen() }.current(
+            latest = latestHolder?.takeIf {
+                // Laid out before the reader was opened, and for a screen that has changed since: never show it.
+                viewModel.pagesWerePresented || it.key == paginationKey || it.key == exactWindowKey
+            },
+            turning = turning,
+        )
         LaunchedEffect(spec.key, needsGlobalIndex, layoutEnvironment, ready.book.id) {
             if (needsGlobalIndex) {
                 val cover = ready.items.firstOrNull().takeIf { ready.chapterStarts.firstOrNull() == 1 }
@@ -344,45 +340,7 @@ internal fun PagedReader(
                 viewModel.requestWindow(previewAnchor.flatItemIndex)
                 return@LaunchedEffect
             }
-            // A chapter start is an exact restart boundary. Continuous and
-            // single-chapter books instead start at zero; the preview stops
-            // after a few closed pages past the actual saved text.
-            val nearby = openingPaginationRange(
-                ready.chapterStarts, ready.items.size, previewAnchor.flatItemIndex,
-                settings.startChaptersOnNewPage,
-            )
-            val quickRange = indexedRange?.let { range ->
-                if (previewAnchor.flatItemIndex in range && nearby != null) {
-                    ReaderPaginationRange(maxOf(range.first, nearby.fromIndex), minOf(range.last + 1, nearby.toIndex))
-                } else ReaderPaginationRange(range.first, range.last + 1)
-            } ?: nearby ?: ReaderPaginationRange(0, ready.items.size)
-            val effectiveQuickRange = if (settings.startChaptersOnNewPage && indexedRange != null) {
-                val quickStart = resolveExactQuickPaginationStart(
-                    exactIndex = layout?.index,
-                    items = ready.items,
-                    quickRange = quickRange,
-                    target = previewAnchor,
-                )
-                ReaderPaginationRange(quickStart, quickRange.toIndex)
-            } else {
-                quickRange
-            }
-            val quick: (suspend () -> List<BookPage>)? =
-                effectiveQuickRange.let { range ->
-                    { paginateBook(ready.items, measurer, spec, range.fromIndex, range.toIndex,
-                        stopAfterLocation = previewAnchor) }
-                }
-            viewModel.ensurePagination(
-                paginationKey, settings, ready.items, quick,
-                quickRange = effectiveQuickRange.fromIndex until effectiveQuickRange.toIndex,
-                awaitPreviewPresentation = true,
-                contentComplete = ready.contentComplete,
-                preparedRange = indexedRange ?: provisionalRange,
-                onWholeBookLayout = { viewModel.cacheExactPageIndex(ready, spec, layoutEnvironment, it) },
-            ) {
-                if (indexedRange == null) paginateBook(ready.items, measurer, spec)
-                else paginateBook(ready.items, measurer, spec, indexedRange.first, indexedRange.last + 1)
-            }
+            viewModel.paginateAround(paginationKey, ready, settings, spec, layoutEnvironment, previewAnchor, layout?.index, measurer)
         }
 
         val current = holder
@@ -393,15 +351,15 @@ internal fun PagedReader(
                 livePagedProgress.value = null
                 pageFooterVisible = false
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                LoadingIndicator()
+            if (rememberDelayedReaderLoading(true, ReaderHeavyLoadMillis)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             }
             return@BoxWithConstraints
         }
         // Stale pages stay on screen while the new layout computes in the
         // background. They render with the settings they were MEASURED with,
         // so nothing shifts twice: the text changes exactly once, when the
-        // new page layout lands (the corner spinner shows the wait).
+        // new page layout lands.
         val matchesLocalWindow = current.key == paginationKey
         val activeContinuousLayout = continuousLayout?.takeIf {
             current.key == exactWindowKey && current.exactIndex === it.index
@@ -445,19 +403,21 @@ internal fun PagedReader(
             ) ?: 0
             val preparedRange = current.itemRange ?: indexedRange
             val indexedWindow = if (pagedNoteSlice != null) false else indexedRange != null
-            val completeAtBookEnd = if (pagedNoteSlice != null || !ready.globalCoordinatesReady) false
+            val endsBook = if (pagedNoteSlice != null || !ready.globalCoordinatesReady) false
             else if (exactStartPage != null && current.exactIndex != null) {
                 exactStartPage + realPageCount == current.exactIndex.size
             } else !current.partial || indexedWindow && current.rangeComplete && preparedRange?.last == ready.items.lastIndex
-            val pageWindow = ReaderPagerWindow(
+            val latestWindow = ReaderPagerWindow(
                 realPageCount = realPageCount,
                 loadingBefore = if (pagedNoteSlice != null) false else {
                     canTurnToPreviousSource ||
                         (exactStartPage ?: if (indexedWindow) preparedRange?.first ?: 0 else 0) > 0
                 },
-                completionAfter = completeAtBookEnd,
+                completionAfter = endsBook,
                 hasAfterPage = pagedNoteSlice == null,
             )
+            val pageWindow = remember { HeldPagerWindow() }.current(latestWindow, sourceCoordinatesMatch)
+            val completeAtBookEnd = pageWindow.completionAfter
             val pendingTurn = pendingForwardTurn.takeUnless { explicitSeek || exactStartPage != null }
             val pendingBack = pendingBackwardTurn.takeUnless { explicitSeek || exactStartPage != null }
             val continuedPage = pendingTurn?.let { anchor ->
@@ -529,6 +489,7 @@ internal fun PagedReader(
                         pagerState.isScrollInProgress || curlTouch.pressed,
                     )
                 }.collect { (page, offset, moving) ->
+                    turning = moving
                     curlTouch.onPagerState(page, offset, moving)
                 }
             }
@@ -556,9 +517,12 @@ internal fun PagedReader(
                     pagerState.layoutInfo.visiblePagesInfo.any { it.index == pagerState.currentPage }
                 }.first { it }
                 withFrameNanos { }
-                viewModel.onPaginationPresented(current)
                 onContentReady()
+                // The rest of the book is laid out when nothing moves any more.
+                snapshotFlow { landed() }.first { it }
+                viewModel.onPaginationPresented(current)
             }
+            DisposableEffect(Unit) { onDispose { turning = false } }
 
             // Last page of the chapter each page belongs to (for the footer).
             val chapterLastPage = remember(current, ready.chapterStarts) {
@@ -693,8 +657,14 @@ internal fun PagedReader(
                             return@collect
                         }
                         if (!latestExplicitSeek && pendingBackwardTurn == null) {
-                            val target = ((preparedRange?.first ?: pages.first().firstItemIndex) - 1).coerceAtLeast(0)
-                            val location = ReaderReturnLocation.Main(target, Int.MAX_VALUE)
+                            val first = pages.first()
+                            val location = if (first.firstCharOffset > 0 && (preparedRange?.first ?: 0) >= first.firstItemIndex) {
+                                // The kept pages may begin inside a paragraph: the page before holds its earlier part.
+                                ReaderReturnLocation.Main(first.firstItemIndex, first.firstCharOffset - 1)
+                            } else {
+                                val target = ((preparedRange?.first ?: first.firstItemIndex) - 1).coerceAtLeast(0)
+                                ReaderReturnLocation.Main(target, Int.MAX_VALUE)
+                            }
                             pendingBackwardTurn = location
                             pendingForwardTurn = null
                             requestContinuation(location)
@@ -747,6 +717,7 @@ internal fun PagedReader(
                         sourceGeneration = ready.sourceGeneration,
                         chapterPagesLeft = chapterPagesLeft,
                     )
+                    if (indexedWindow) viewModel.keepResumePages(current, contentPage, spec, layoutEnvironment)
                     if (indexedWindow && settings.startChaptersOnNewPage) viewModel.requestWindow(flatIndex)
                 }
             }
@@ -1171,16 +1142,6 @@ internal fun PagedReader(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.pageCounterText,
                 modifier = if (pageFooterVisible) Modifier else Modifier.clearAndSetSemantics {},
-            )
-        }
-
-        val calculatingPageCount = visiblePageIndex == null && pageIndexCalculation == (spec.key to layoutEnvironment)
-        if (rememberDelayedReaderLoading(!matchesLayout || calculatingPageCount)) {
-            LoadingIndicator(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = topPadding, end = 20.dp)
-                    .size(28.dp),
             )
         }
     }

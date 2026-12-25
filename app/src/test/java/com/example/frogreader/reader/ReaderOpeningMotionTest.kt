@@ -1,6 +1,7 @@
 package com.example.frogreader.reader
 
 import androidx.compose.runtime.MonotonicFrameClock
+import com.example.frogreader.ui.reader.ReaderHeavyLoadMillis
 import com.example.frogreader.ui.reader.ReaderOpeningMotion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -65,10 +66,10 @@ class ReaderOpeningMotionTest {
     }
 
     @Test
-    fun `longer opening shows loader after a short grace period`() = runTest {
+    fun `only a really heavy book admits that it is loading`() = runTest {
         val motion = ReaderOpeningMotion()
         launch { motion.showLoaderAfterDelay() }
-        advanceTimeBy(179)
+        advanceTimeBy(ReaderHeavyLoadMillis - 1)
         runCurrent()
         assertFalse(motion.loaderVisible)
         advanceTimeBy(1)

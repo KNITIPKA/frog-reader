@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,7 +36,11 @@ import androidx.navigation.compose.LocalOwnersProvider
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.get
+import androidx.navigation.toRoute
 import com.example.frogreader.ui.motion.UnderPageVeil
+import com.example.frogreader.ui.reader.BookArrival
+import com.example.frogreader.ui.reader.BookPull
+import com.example.frogreader.ui.reader.LocalBookArrival
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What a page may know about its own arrival and departure. */
@@ -93,15 +98,28 @@ internal fun AppPages(
     val navigator = remember(navController) { navController.navigatorProvider[ComposeNavigator::class] }
     val stack by navigator.backStack.collectAsState()
     val scope = rememberCoroutineScope()
+    val opening = LocalBookOpening.current
     val stage = remember(navigator) {
         PageStage<NavBackStackEntry>(
             scope = scope,
             keyOf = { it.id },
             isReader = { it.destination.hasRoute<ReaderRoute>() },
             isAlive = { it.lifecycle.currentState != Lifecycle.State.DESTROYED },
+            originOf = { entry -> entry.toRoute<ReaderRoute>().takeIf { it == ReaderRoute(it.bookId) }?.let { opening?.originFor(it.bookId) } },
+            aimOf = { book, below ->
+                opening?.aimFor(book.toRoute<ReaderRoute>().bookId, library = below.destination.hasRoute<LibraryRoute>())
+            },
+            landingOf = { book, below ->
+                val id = book.toRoute<ReaderRoute>().bookId
+                opening?.landingFor(id, library = below.destination.hasRoute<LibraryRoute>())
+            },
         ).also { it.show(navigator.backStack.value, animate = false) }
     }
     val moves by rememberUpdatedState(animate)
+    DisposableEffect(stage, opening) {
+        opening?.stage = stage
+        onDispose { if (opening?.stage === stage) opening.stage = null }
+    }
     LaunchedEffect(stage) { navigator.backStack.collect { stage.show(it, moves) } }
 
     fun arrived() {
@@ -135,6 +153,35 @@ internal fun AppPages(
         }
     }
 
+    val pull = remember(stage, navController) {
+        object : BookPull {
+            override fun expect() {
+                val history = navigator.backStack.value
+                val below = history.getOrNull(history.size - 2)?.takeIf { it.destination.hasRoute<LibraryRoute>() } ?: return
+                if (stage.front?.key == history.last().id) stage.prepare(below)
+            }
+
+            override fun forget() = stage.forget()
+
+            override fun begin(): Boolean {
+                val history = navigator.backStack.value
+                if (history.size < 2 || !stage.settled || stage.front?.key != history.last().id) return false
+                history.takeLast(2).forEach(navigator::prepareForTransition)
+                stage.hold(history[history.size - 2])
+                return true
+            }
+
+            override fun move(down: Float, height: Float) = stage.pull(down, height)
+
+            override fun end(downwards: Float, height: Float, close: (() -> Unit)?) {
+                stage.pulled(downwards, height)
+                val book = navController.currentBackStackEntry?.id
+                close?.invoke()
+                if (navController.currentBackStackEntry?.id == book) stage.release()
+            }
+        }
+    }
+
     val saved = rememberSaveableStateHolder()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier) {
@@ -142,8 +189,11 @@ internal fun AppPages(
             key(page.key) {
                 Box(Modifier.fillMaxSize().onStage(stage, page, rtl).ignoreTouch(page.leaving)) {
                     val pageScope = remember(page) { PageScope(page) }
+                    val arrival = remember(page) { page.arrival(pull.takeIf { page.reader }) { stage.ink(page) } }
                     page.entry.LocalOwnersProvider(saved) {
-                        screens.first { it.matches(page.entry.destination) }.content(pageScope, page.entry)
+                        CompositionLocalProvider(LocalBookArrival provides arrival) {
+                            screens.first { it.matches(page.entry.destination) }.content(pageScope, page.entry)
+                        }
                     }
                 }
             }
@@ -152,12 +202,18 @@ internal fun AppPages(
 }
 
 /** New pages come from the side reading goes to: the right, or the left where [rtl]. */
-internal fun <T> Modifier.onStage(stage: PageStage<T>, page: StagePage<T>, rtl: Boolean): Modifier = graphicsLayer {
-    val reader = stage.readerAbove(page)
+internal fun <T> Modifier.onStage(stage: PageStage<T>, page: StagePage<T>, rtl: Boolean): Modifier {
+    val origin = page.origin
+    return if (origin != null) bookFlight(page, origin) else inPile(stage, page, rtl)
+}
+
+private fun <T> Modifier.inPile(stage: PageStage<T>, page: StagePage<T>, rtl: Boolean): Modifier = graphicsLayer {
+    val veil = stage.veil(page)
+    val reader = stage.readerAbove(page)?.takeIf { it.origin == null }
     val away = if (page.reader) 0f else 1f - page.covers
     translationX = size.width * (away - UnderShift * stage.covered(page)) * (if (rtl) -1 else 1)
     alpha = (if (page.reader) page.covers else 1f) * (1f - (reader?.covers ?: 0f))
-    val scale = (if (page.reader) page.readerScale else 1f) * (reader?.behindReaderScale ?: 1f)
+    val scale = (if (page.reader) page.readerScale else 1f) * (reader?.behindReaderScale ?: 1f) * (1f - .04f * veil)
     scaleX = scale
     scaleY = scale
 }.drawWithContent {
@@ -165,9 +221,18 @@ internal fun <T> Modifier.onStage(stage: PageStage<T>, page: StagePage<T>, rtl: 
     // Behind a page that is all the way over it nothing can be seen, so nothing is drawn.
     if (covered < 1f) {
         drawContent()
-        if (covered > 0f) drawRect(Color.Black, alpha = covered * UnderPageVeil)
+        val dark = maxOf(covered, stage.veil(page))
+        if (dark > 0f) drawRect(Color.Black, alpha = dark * UnderPageVeil)
     }
 }
+
+private fun StagePage<*>.arrival(pull: BookPull?, onShown: () -> Unit) = BookArrival(
+    landed = { origin == null && covers == 1f },
+    near = { origin?.held == true || origin != null && covers == 0f || covers > .9f },
+    held = { origin?.held == true },
+    shown = onShown,
+    pull = pull,
+)
 
 /** A page on its way out does not answer: a hurried tap would open something from the past. */
 internal fun Modifier.ignoreTouch(ignore: Boolean): Modifier = if (!ignore) this else pointerInput(Unit) {

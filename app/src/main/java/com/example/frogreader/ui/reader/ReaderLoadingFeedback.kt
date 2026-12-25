@@ -30,12 +30,15 @@ import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import kotlinx.coroutines.delay
 
+/** Only a book this slow admits that it is loading. Until then the page just stays paper. */
+internal const val ReaderHeavyLoadMillis = 1_500L
+
 /** Avoid a flash when the destination is ready within a few frames. */
 @Composable
-internal fun rememberDelayedReaderLoading(loading: Boolean): Boolean {
+internal fun rememberDelayedReaderLoading(loading: Boolean, delayMillis: Long = 180): Boolean {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
-        if (loading) delay(180)
+        if (loading) delay(delayMillis)
         visible = loading
     }
     return loading && visible

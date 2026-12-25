@@ -4,6 +4,7 @@
 
 package com.example.frogreader.ui.reader.pdf
 
+import com.example.frogreader.ui.reader.LocalBookArrival
 import android.content.ClipData
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -183,13 +184,17 @@ internal fun PdfReaderScreen(
             finished -> model.saveCompletionReview(onExitToLibrary)
         }
     }
+    val arrival = LocalBookArrival.current
+    LaunchedEffect(state) { if (state is PdfReaderState.Password || state == PdfReaderState.Error) arrival.shown() }
     FrogReaderTheme(theme, appSettings.dynamicColor, typography = MaterialTypography, motionScheme = MaterialTheme.motionScheme) {
         val scheme = MaterialTheme.colorScheme
         val colors = readerColors(theme, scheme)
         val notice = updateNotice.takeIf { state is PdfReaderState.Ready && book != null }
         ReaderUpdateLayout(notice, colors, ReaderChromeStyle.REGULAR) {
             when (val current = state) {
-                PdfReaderState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                PdfReaderState.Loading -> Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.Center) {
+                    if (rememberDelayedReaderLoading(true, ReaderHeavyLoadMillis)) LoadingIndicator()
+                }
                 is PdfReaderState.Password -> PdfPasswordPrompt(current.textAvailable, onBack, model::load)
                 PdfReaderState.Error -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.pdf_error_title), style = MaterialTheme.typography.titleLarge)
@@ -292,6 +297,8 @@ internal fun PdfReadingSurface(
     var pagesTarget by remember { mutableStateOf(initialLocation) }
     var pendingLocation by remember { mutableStateOf<DocumentLocation.Pdf?>(null) }
     var initialOpenComplete by remember { mutableStateOf(false) }
+    val arrival = LocalBookArrival.current
+    LaunchedEffect(initialOpenComplete) { if (initialOpenComplete) arrival.shown() }
     val mountContinuous = !singlePage || incomingSinglePage == false
     val mountPages = singlePage || incomingSinglePage == true
     val pageViewports = remember(document, pagesGeneration) {
@@ -972,7 +979,7 @@ internal fun PdfReadingSurface(
             }, contentAlignment = Alignment.Center,
         ) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LoadingIndicator()
+                if (rememberDelayedReaderLoading(true, ReaderHeavyLoadMillis)) LoadingIndicator()
                 if (openingSlow) {
                     Text(stringResource(R.string.pdf_opening_slow), Modifier.padding(vertical = 16.dp))
                     Row {

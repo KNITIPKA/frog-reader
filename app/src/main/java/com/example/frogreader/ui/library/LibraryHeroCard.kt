@@ -56,6 +56,8 @@ import com.example.frogreader.ui.theme.dockSurface
 
 internal class LibraryHero(
     val key: String,
+    /** The book a tap or a swipe up opens; null when the card leads somewhere else first. */
+    val bookId: String?,
     val accent: Color?,
     val onDismiss: (() -> Unit)? = null,
     val content: @Composable () -> Unit,

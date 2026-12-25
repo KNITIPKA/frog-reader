@@ -341,7 +341,7 @@ internal class ReaderCacheBudget(
 
     private companion object {
         // Most specific first: otherwise an atomic scratch file is mis-owned.
-        val PAGE_SUFFIXES = listOf(".json.tmp", ".json.bak", ".json", ".rpi.tmp", ".rpi")
+        val PAGE_SUFFIXES = listOf(".json.tmp", ".json.bak", ".json", ".rpi.tmp", ".rpi", ".resume.tmp", ".resume")
 
         fun requireSafeId(bookId: String) {
             require(bookId.isNotEmpty() && bookId != "." && bookId != ".." &&

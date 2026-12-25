@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,6 +100,7 @@ import com.example.frogreader.ui.dock.DockSpec
 import com.example.frogreader.ui.dock.DockTone
 import com.example.frogreader.ui.dock.ScreenDock
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.nav.LocalBookOpening
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.rememberResort
 import com.example.frogreader.ui.theme.texturedBackground
@@ -384,6 +386,8 @@ internal fun LibraryScreen(
         viewModel.consumeOpenShelfRequest()
     }
 
+    val bookOpening = LocalBookOpening.current
+    SideEffect { bookOpening?.noCard = searching || openShelfId != null || openBundleId != null }
     val dockAvailable = openShelfId == null && openBundleId == null && !selection.active && addBooksToShelf == null
     val reportDock by rememberUpdatedState(onDockVisible)
     val reportTabSwipe by rememberUpdatedState(onTabSwipeEnabled)
@@ -1021,6 +1025,8 @@ internal fun LibraryScreen(
                         reportHero(
                             LibraryHero(
                                 key = heroKey,
+                                bookId = heroBook.id.takeIf { heroBook.fileName != null &&
+                                    (!heroBook.isMarkdownBundle || heroBook.lastOpenedAtMillis != null) },
                                 accent = accent,
                                 onDismiss = { onDismissHero() },
                             ) { content() },

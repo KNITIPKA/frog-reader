@@ -118,6 +118,37 @@ class ReaderEpubOpeningTest {
         assertEquals(DocumentLocation.Reflowable(1, 3, 4, 17, epubSource = anchor), saved.documentLocation)
     }
 
+    @Test fun `a book prepared in advance is not opened until it is on screen`() = runTest(dispatcher) {
+        val source = writePublication()
+        val book = Book("cold", "Cold EPUB", format = BookFormat.EPUB, fileName = source.name, addedAtMillis = 1)
+        StoreFixture.seed(temporary.root, listOf(book))
+        val context = mock(Context::class.java)
+        given(context.filesDir).willReturn(temporary.root)
+        given(context.cacheDir).willReturn(temporary.root)
+        val settings = mock(SettingsRepository::class.java)
+        given(settings.settings).willReturn(MutableStateFlow(ReaderSettings()))
+        given(settings.appSettings).willReturn(MutableStateFlow(AppSettings()))
+        var noted = 0
+        val repository = object : BookRepository(context) {
+            override fun noteOpened(bookId: String) { noted++ }
+        }
+        val reader = ReaderViewModel(repository, settings, StatsRepository(context), book.id, temporary.root, prepared = true)
+        model = reader
+        val ready = reader.awaitReady()
+        val untouched = repository.books.value.single()
+        assertTrue(reader.isPreparedFor(untouched))
+        reader.saveProgress(1, 0, 0, sourceGeneration = ready.sourceGeneration)
+        assertEquals(untouched, repository.books.value.single())
+        assertNull(untouched.startedAtMillis)
+        assertEquals(0, noted)
+
+        reader.open()
+        reader.open()
+        val opened = repository.books.first { it.single().startedAtMillis != null }.single()
+        assertEquals(1, noted)
+        assertFalse(reader.isPreparedFor(opened))
+    }
+
     @Test fun `saved epubSource anchor survives process death before and after index publication`() = runTest(dispatcher) {
         val source = writePublication()
         val book = Book("cold", "Cold EPUB", format = BookFormat.EPUB, fileName = source.name, addedAtMillis = 1)

@@ -1,0 +1,262 @@
+package com.example.frogreader.screens
+
+import com.example.frogreader.FrogReaderApp
+import com.example.frogreader.data.model.ReadingProgress
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
+
+private const val Chapters = 9
+private const val Paragraphs = 40
+
+/** Dune and Piranesi become real books left in the middle of the fifth chapter. Every paragraph says where it is. */
+private fun AppDriver.numberedBooks(app: FrogReaderApp) {
+    // The place is counted through the whole book: the cover, then a heading and its paragraphs in every chapter.
+    val place = ReadingProgress(chapterIndex = 4, elementIndex = 1 + 4 * (Paragraphs + 1) + 20, fraction = .51f, totalPages = 90, pagesLeftInChapter = 4)
+    listOf("piranesi", "dune").forEach { id ->
+        writeNumberedBook(File(app.filesDir, "books/sample-$id.epub"))
+        runBlocking { app.bookRepository.saveProgress(id, place) }
+    }
+    restart()
+    settle(4_000)
+}
+
+/** The way of a book out of its card or cover and onto the whole screen. */
+internal fun AppDriver.bookOpening(app: FrogReaderApp) {
+    numberedBooks(app)
+    shot("19_open_0_library")
+
+    // The card in the bar: a tap, then back.
+    touchAndLift(HeroX, HeroY)
+    film("19_open_a_tap", 12)
+    settle()
+    shot("19_open_a_there")
+    back(0)
+    film("19_open_a_back", 8)
+    settle(2_000)
+
+    // Up under the finger, not far enough, and let go: the card takes its book back.
+    drag(HeroX, HeroY, HeroY - .06f, steps = 6, lift = false)
+    settle(120)
+    shot("19_open_b_little", 0)
+    lift(HeroX, HeroY - .06f, 0)
+    film("19_open_b_return", 8)
+    settle(1_500)
+    shot("19_open_b_library")
+
+    // Far enough.
+    drag(HeroX, HeroY, HeroY - .16f, steps = 8, lift = false)
+    shot("19_open_c_under_finger", 0)
+    repeat(8) { moveFinger(HeroX, HeroY - .16f - .03f * it) }
+    shot("19_open_c_further", 0)
+    lift(HeroX, HeroY - .4f, 0)
+    film("19_open_c_let_go", 8)
+    settle()
+    shot("19_open_c_there")
+    back()
+    settle(1_500)
+
+    // From a cover in the grid, never opened on this phone before.
+    touchAndLift(.18f, .24f)
+    film("19_open_d_cover", 10)
+    settle()
+    shot("19_open_d_there")
+}
+
+/** The way back into the card in the bar: with the button, the back gesture and the header pulled down. */
+internal fun AppDriver.bookClosing(app: FrogReaderApp) {
+    numberedBooks(app)
+    fun openCard() {
+        touchAndLift(HeroX, HeroY)
+        settle(2_500)
+    }
+
+    openCard()
+    back(0)
+    film("19_close_a_button", 22, stepMillis = 24)
+    settle(2_000)
+    shot("19_close_a_library")
+
+    // The gesture only shows where the book will go. First a change of mind, then for real.
+    openCard()
+    backStart()
+    repeat(12) { backMove(it / 12f); frames(1) }
+    shot("19_close_b_held", 0)
+    backEnd(leave = false)
+    film("19_close_b_stays", 10, stepMillis = 32)
+    settle(1_500)
+    shot("19_close_b_there")
+    backStart()
+    repeat(8) { backMove(it / 12f); frames(1) }
+    backEnd(leave = true)
+    film("19_close_c_gesture", 16, stepMillis = 32)
+    settle(2_000)
+    shot("19_close_c_library")
+
+    // The header is the handle.
+    openCard()
+    touchAndLift(.5f, .5f)
+    settle(1_500)
+    shot("19_close_d_header")
+    drag(.5f, HeaderY, HeaderY + .1f, steps = 8, lift = false)
+    shot("19_close_d_little", 0)
+    settle(120)
+    lift(.5f, HeaderY + .1f, 0)
+    film("19_close_d_return", 10, stepMillis = 32)
+    settle(1_500)
+    shot("19_close_d_there")
+    drag(.5f, HeaderY, HeaderY + .1f, steps = 8, lift = false)
+    repeat(20) {
+        moveFinger(.5f, HeaderY + .1f + .02f * (it + 1))
+        if (it % 5 == 4) shot("19_close_e_pull_${it / 5}", 0)
+    }
+    settle(120)
+    lift(.5f, HeaderY + .5f, 0)
+    film("19_close_e_let_go", 16, stepMillis = 32)
+    settle(2_000)
+    shot("19_close_e_library")
+
+    // Opened from its cover, the book becomes the one in the bar and goes there.
+    touchAndLift(.18f, .24f)
+    settle(3_000)
+    back(0)
+    film("19_close_f_cover", 18, stepMillis = 32)
+    settle(2_000)
+    shot("19_close_f_library")
+
+    // In a hurry: back while the book is still on its way in.
+    touchAndLift(HeroX, HeroY)
+    settle(120)
+    back(0)
+    film("19_close_g_hurry", 12, stepMillis = 32)
+    settle(2_000)
+    shot("19_close_g_library")
+}
+
+/** Books that do not come from the card in the bar: from covers, rows, an open folder and the page of a book. */
+internal fun AppDriver.bookPlaces(app: FrogReaderApp) {
+    numberedBooks(app)
+    // The card is swiped away. The next book comes from its cover and is the card again when it closes.
+    swipe(.7f, .05f, HeroY)
+    settle(2_000)
+    shot("19_place_b_no_card")
+    touchAndLift(.18f, .24f)
+    film("19_place_b_in", 9, stepMillis = 32)
+    settle(3_000)
+    back(0)
+    film("19_place_b_out", 14, stepMillis = 32)
+    settle(1_500)
+    shot("19_place_b_library")
+    // Another book takes the place of the first one in the bar.
+    touchAndLift(.18f, .24f)
+    settle(3_000)
+    backStart()
+    repeat(12) { backMove(it / 12f); frames(1) }
+    shot("19_place_c_held", 0)
+    backEnd(leave = true)
+    film("19_place_c_out", 10, stepMillis = 32)
+    settle(1_500)
+    touchAndLift(.18f, .24f)
+    settle(3_000)
+    touchAndLift(.5f, .5f)
+    settle(1_500)
+    shot("19_place_d_header")
+    drag(.5f, HeaderY, HeaderY + .12f, steps = 8, lift = false)
+    shot("19_place_d_pull", 0)
+    repeat(12) { moveFinger(.5f, HeaderY + .12f + .015f * (it + 1)) }
+    shot("19_place_d_further", 0)
+    lift(.5f, HeaderY + .3f, 0)
+    film("19_place_d_out", 10, stepMillis = 32)
+    settle(1_500)
+
+    // The page of a book has its cover too.
+    longClick("Piranesi")
+    settle(1_500)
+    shot("19_place_e_menu")
+    click("Book info")
+    settle(2_000)
+    shot("19_place_e_page")
+    click("Continue reading")
+    settle(3_000)
+    back(0)
+    film("19_place_e_out", 12, stepMillis = 32)
+    settle(1_500)
+    back()
+    settle(1_500)
+
+    // As a list.
+    click("List view")
+    settle(1_500)
+    shot("19_place_f_list")
+    touchAndLift(.4f, .2f)
+    film("19_place_f_in", 9, stepMillis = 32)
+    settle(3_000)
+    back(0)
+    film("19_place_f_out", 14, stepMillis = 32)
+    settle(1_500)
+    shot("19_place_f_list_again")
+    click("Grid view")
+
+    // From an open folder, which stays open.
+    val shelf = runBlocking { app.bookRepository.createShelf(listOf("piranesi", "hailmary"), "Numbered") }
+    settle(2_000)
+    click("Numbered")
+    settle(1_500)
+    shot("19_place_a_folder")
+    touchAndLift(.18f, .92f)
+    film("19_place_a_in", 9, stepMillis = 32)
+    settle(3_000)
+    shot("19_place_a_there")
+    back(0)
+    film("19_place_a_out", 14, stepMillis = 32)
+    settle(1_500)
+    shot("19_place_a_folder_again")
+    // Pulled almost to the bottom, far below its cover, and let go: one way to the cover.
+    touchAndLift(.18f, .92f)
+    settle(3_000)
+    touchAndLift(.5f, .5f)
+    settle(1_500)
+    drag(.5f, HeaderY, HeaderY + .1f, steps = 6, lift = false)
+    repeat(28) {
+        moveFinger(.5f, HeaderY + .1f + .025f * (it + 1))
+        if (it % 9 == 0) shot("19_place_g_pull_${it / 9}", 0)
+    }
+    lift(.5f, HeaderY + .8f, 0)
+    film("19_place_g_out", 14, stepMillis = 32)
+    settle(1_500)
+    shot("19_place_g_folder")
+    // The next scene finds the library as it was, with the card in the bar.
+    back()
+    runBlocking { app.bookRepository.deleteShelf(shelf.id) }
+    restart()
+    settle(2_000)
+}
+
+private const val HeaderY = .07f
+private const val HeroX = .4f
+private const val HeroY = .885f
+
+private fun AppDriver.touchAndLift(x: Float, y: Float) = drag(x, y, y, holdMillis = 64, steps = 0, lift = false).also { lift(x, y, 0) }
+
+private fun writeNumberedBook(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+    fun entry(path: String, text: String) {
+        zip.putNextEntry(ZipEntry(path))
+        zip.write(text.encodeToByteArray())
+        zip.closeEntry()
+    }
+    val chapters = 1..Chapters
+    entry("META-INF/container.xml", """<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>""")
+    entry("OPS/book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>Dune</dc:title><dc:language>en</dc:language></metadata><manifest>
+        <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+        ${chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" }}
+        </manifest><spine>${chapters.joinToString("") { """<itemref idref="c$it"/>""" }}</spine></package>""")
+    entry("OPS/nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+        ${chapters.joinToString("") { """<li><a href="c$it.xhtml">Chapter $it</a></li>""" }}</ol></nav></body></html>""")
+    chapters.forEach { chapter ->
+        entry("OPS/c$chapter.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter $chapter</h1>
+            ${(1..Paragraphs).joinToString("") { "<p>Chapter $chapter, paragraph $it. The sand kept its own time, and every step across it had to be learned again before the wind took it away.</p>" }}
+            </body></html>""")
+    }
+}

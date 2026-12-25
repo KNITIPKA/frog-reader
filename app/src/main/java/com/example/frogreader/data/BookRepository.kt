@@ -2155,6 +2155,11 @@ open class BookRepository(
         return openIndexedContent(book)?.also { releaseCachedContentFor(book) }
     }
 
+    /** Leaves the book in the content cache, so that opening it reads a few chapters instead of the whole file. */
+    internal suspend fun prepareContentCache(book: Book) {
+        (openIndexedContent(book) ?: prepareEpubOpeningIndex(book))?.let(::closeIndexedContent)
+    }
+
     /** Finish the normal parse once. The live reader keeps its source anchor and window. */
     internal suspend fun prepareEpubSourceContent(book: Book, session: IndexedBookSession): Boolean {
         val name = book.fileName ?: return false

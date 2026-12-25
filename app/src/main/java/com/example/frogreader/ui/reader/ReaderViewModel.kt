@@ -16,7 +16,6 @@ import com.example.frogreader.data.restoreBookFontSiblings
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookFormat
-import com.example.frogreader.data.model.BookIndex
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.DocumentLocation
@@ -48,7 +47,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.frogreader.ui.reader.selection.BookSelection
@@ -147,6 +145,10 @@ sealed interface ReaderState {
         fun chapterAt(flatIndex: Int): Int =
             ReaderNavigationPolicy.chapterIndexAt(chapterStarts, flatIndex)
 
+        /** The picture of the title page, the only page that is not in the book's text. */
+        internal val coverPath: String?
+            get() = if (chapterStarts.firstOrNull() == 1) (items[0].element as? ContentElement.Image)?.path else null
+
         internal fun bundleAnchorAt(flatIndex: Int): ReaderReturnLocation.BundleAnchor? {
             val chapter = chapterAt(flatIndex)
             val path = markdownNotePaths.getOrNull(chapter) ?: return null
@@ -172,7 +174,34 @@ class ReaderViewModel(
     private val paginationCacheDir: File,
     private val initialNotePath: String? = null,
     private val initialMarkdownFragment: String? = null,
+    /** Made ahead of time: nothing is written about the reader until [open] says the book is in front of them. */
+    prepared: Boolean = false,
 ) : ViewModel() {
+
+    private var opened = !prepared
+    private val whenOpened = mutableListOf<() -> Unit>()
+    private var progressBeforeOpening: ReadingProgress? = null
+    private var preparedFrom: Book? = null
+
+    /** The book is on screen for good. Everything that counts as having opened it happens now, in order. */
+    internal fun open() {
+        if (opened) return
+        opened = true
+        whenOpened.forEach { it() }
+        whenOpened.clear()
+        progressBeforeOpening?.let { writeReadingProgress(it, serialize = true) }
+        progressBeforeOpening = null
+    }
+
+    private fun onceOpened(action: () -> Unit) {
+        if (opened) action() else whenOpened += action
+    }
+
+    /** False once the book was read, finished or replaced elsewhere since it was prepared. */
+    internal fun isPreparedFor(book: Book): Boolean = !opened && preparedFrom?.let {
+        it.fileName == book.fileName && it.progress == book.progress && it.status == book.status &&
+            it.activeReadingLogId == book.activeReadingLogId && it.hasFinishedReading == book.hasFinishedReading
+    } == true
 
     private val readerResources = repository.retainReaderResources(bookId)
 
@@ -278,8 +307,6 @@ class ReaderViewModel(
     )
     private val _exactPageIndex = MutableStateFlow<ExactPageIndex?>(null)
     internal val exactPageIndex = _exactPageIndex.asStateFlow()
-    private val _pageIndexCalculation = MutableStateFlow<Pair<String, String>?>(null)
-    internal val pageIndexCalculation = _pageIndexCalculation.asStateFlow()
     private data class LayoutProbe(val request: Pair<String, String>, val hit: Boolean)
     private val layoutProbe = MutableStateFlow<LayoutProbe?>(null)
     private var pageIndexJob: Job? = null
@@ -351,7 +378,6 @@ class ReaderViewModel(
                 val scanSession = try {
                     withContext(Dispatchers.Main.immediate) {
                         if (indexedSession === session && pageIndexRequest == request) {
-                            _pageIndexCalculation.value = request
                             if (continuous) layoutProbe.value = LayoutProbe(request, false)
                         }
                     }
@@ -427,11 +453,6 @@ class ReaderViewModel(
             }
         }
         pageIndexJob = job
-        job.invokeOnCompletion {
-            viewModelScope.launch(Dispatchers.Main.immediate) {
-                if (pageIndexJob === job) _pageIndexCalculation.value = null
-            }
-        }
     }
 
     private suspend fun buildCheckpointedPageIndex(
@@ -517,7 +538,6 @@ class ReaderViewModel(
         pageIndexJob = null
         pageIndexRequest = null
         layoutProbe.value = null
-        _pageIndexCalculation.value = null
         _exactPageIndex.value = null
     }
 
@@ -616,6 +636,33 @@ class ReaderViewModel(
         }
     }
 
+    private var resumeWrite: Job? = null
+
+    /** Remembers the page in view and its neighbours for the next opening. */
+    internal fun keepResumePages(holder: PaginationHolder, page: Int, spec: PaginationSpec, environment: String) {
+        val session = indexedSession ?: return
+        val ready = _state.value as? ReaderState.Ready ?: return
+        if (epubOpening != null || session.startedFromEpubSource || page !in holder.pages.indices) return
+        val contentKey = session.contentKey
+        val cover = ready.coverPath
+        resumeWrite?.cancel()
+        resumeWrite = ReaderResumePages.saveSoon(
+            ReaderResumePages.fileFor(paginationCacheDir, bookId), ReaderResumePages.around(holder.pages, page),
+        ) { ReaderPageIndexCache.key(contentKey, spec, cover, environment) }
+    }
+
+    internal suspend fun loadResumePages(
+        ready: ReaderState.Ready, spec: PaginationSpec, environment: String, anchor: ReaderReturnLocation.Main,
+    ): List<BookPage>? {
+        val session = indexedSession?.takeUnless { it.startedFromEpubSource } ?: return null
+        if (ready.windowRange == null) return null
+        return withContext(Dispatchers.IO) {
+            val key = ReaderPageIndexCache.key(session.contentKey, spec, ready.coverPath, environment)
+            ReaderResumePages.load(ReaderResumePages.fileFor(paginationCacheDir, bookId), key, ready.items)
+                ?.takeIf { paginationContainsLocation(it, anchor) }
+        }?.let { rehydrateCollapsedBoxIds(it, _toggledCollapsibleIds.value) }
+    }
+
     internal fun recordOpeningSurfaceReady() {
         openingTrace.surfaceReady()
         val book = loadedBook ?: return
@@ -626,6 +673,9 @@ class ReaderViewModel(
         val session = indexedSession ?: return
         if (session.startedFromEpubSource) prepareEpubSource(session, book)
     }
+
+    /** Pages laid out ahead of time that nobody has seen may be dropped without a trace. */
+    internal val pagesWerePresented: Boolean get() = presentedPagination.value != null
 
     internal fun onPaginationPresented(holder: PaginationHolder) {
         if (_pagination.value === holder) presentedPagination.value = holder
@@ -758,6 +808,8 @@ class ReaderViewModel(
         items: List<ReaderItem>,
         quick: (suspend () -> List<BookPage>)? = null,
         quickRange: IntRange? = null,
+        /** Pages kept from last time; they stand in for [quick] when they still fit. */
+        resume: (suspend () -> List<BookPage>?)? = null,
         awaitPreviewPresentation: Boolean = false,
         contentComplete: Boolean = true,
         preparedRange: IntRange? = null,
@@ -786,10 +838,13 @@ class ReaderViewModel(
                     val started = trace.beginStage("preview", "Quick layout")
                     var quickCount = 0
                     var quickDetail: String? = "canceled"
+                    var previewRange = quickRange
                     val quickPages = try {
-                        val computed = closedPrefixPages(quick(), items, contentComplete)
+                        val kept = resume?.invoke()
+                        if (kept != null) previewRange = kept.itemRange()
+                        val computed = kept ?: closedPrefixPages(quick(), items, contentComplete)
                         quickCount = computed.size
-                        quickDetail = "${computed.size} pg"
+                        quickDetail = "${computed.size} pg" + if (kept != null) " kept" else ""
                         computed
                     } finally {
                         trace.endStage("preview", started, quickCount, detail = quickDetail)
@@ -797,7 +852,7 @@ class ReaderViewModel(
                     if (quickPages.isNotEmpty()) {
                         val preview = PaginationHolder(
                             key, quickPages, settings, partial = true,
-                            itemRange = quickRange, rangeComplete = false,
+                            itemRange = previewRange, rangeComplete = false,
                         )
                         withContext(Dispatchers.Main.immediate) { _pagination.value = preview }
                         // Cache validation can allocate the rest of a huge book.
@@ -1294,11 +1349,13 @@ class ReaderViewModel(
         loadJob = viewModelScope.launch {
             _state.value = ReaderState.Loading
             val stored = repository.bookById(bookId)
+            preparedFrom = stored
             if (stored == null) {
                 _state.value = ReaderState.Error
                 return@launch
             }
             val book = if (stored.format == BookFormat.TXT) repository.withCurrentPositions(stored) else stored
+            preparedFrom = book
             trace.setBookFormat(book.format.name)
             val linkedFragment = initialMarkdownFragment.takeIf { book.format == BookFormat.MD && !book.isMarkdownBundle }
             fun linkedDestination(links: Map<String, Pair<Int, Int>>): Pair<Int, Int>? {
@@ -1340,9 +1397,11 @@ class ReaderViewModel(
                 }
                 // Guarantee the start stamp precedes every time and finish write,
                 // while keeping its fsync off the reader's first rendered frame.
-                if (first && !viewingPreviousReading) enqueueReadingWrite {
-                    repository.markStarted(bookId)
-                    currentReadingLogId = repository.bookById(bookId)?.activeReadingLogId
+                if (first && !viewingPreviousReading) onceOpened {
+                    enqueueReadingWrite {
+                        repository.markStarted(bookId)
+                        currentReadingLogId = repository.bookById(bookId)?.activeReadingLogId
+                    }
                 }
                 val readyStarted = trace.beginStage("prepare_reader", "Prepare reader")
                 var readyCount = 0
@@ -1361,7 +1420,7 @@ class ReaderViewModel(
                 // the open simply queued behind it.
                 if (first) {
                     if (notePath != null || linkedFragment != null) saveProgress(currentFlatIndex, 0)
-                    repository.noteOpened(bookId)
+                    onceOpened { repository.noteOpened(bookId) }
                 }
             }
             runCatching {
@@ -1692,6 +1751,10 @@ class ReaderViewModel(
 
     private fun writeReadingProgress(progress: ReadingProgress, serialize: Boolean) {
         observedFraction = progress.fraction
+        if (!opened) {
+            progressBeforeOpening = progress
+            return
+        }
         val readingId = currentReadingLogId
         if (readingId == null || serialize) {
             // A fresh book has no id until its queued first-open write finishes.
@@ -2113,21 +2176,35 @@ class ReaderViewModel(
     }
 
     companion object {
+        /** Takes over a reader prepared for this book, when there is one for a plain opening. */
         fun factory(bookId: String, initialNotePath: String? = null, initialMarkdownFragment: String? = null) = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FrogReaderApp
-                ReaderViewModel(
-                    repository = app.bookRepository,
-                    settingsRepository = app.settingsRepository,
-                    statsRepository = app.statsRepository,
-                    bookId = bookId,
-                    paginationCacheDir = app.bookRepository.paginationCacheDir,
-                    initialNotePath = initialNotePath,
-                    initialMarkdownFragment = initialMarkdownFragment,
-                )
+                val plain = initialNotePath == null && initialMarkdownFragment == null
+                (if (plain) app.readerWarmup.take(bookId) else null) ?: create(app, bookId, initialNotePath, initialMarkdownFragment)
             }
         }
+
+        internal fun freshFactory(bookId: String) = viewModelFactory {
+            initializer { create(this[APPLICATION_KEY] as FrogReaderApp, bookId) }
+        }
+
+        private fun create(app: FrogReaderApp, bookId: String, notePath: String? = null, fragment: String? = null) = ReaderViewModel(
+            repository = app.bookRepository,
+            settingsRepository = app.settingsRepository,
+            statsRepository = app.statsRepository,
+            bookId = bookId,
+            paginationCacheDir = app.bookRepository.paginationCacheDir,
+            initialNotePath = notePath,
+            initialMarkdownFragment = fragment,
+            prepared = true,
+        )
     }
+}
+
+private fun List<BookPage>.itemRange(): IntRange {
+    val first = first().firstItemIndex
+    return first..maxOf(first, last().parts.lastOrNull()?.itemIndex ?: first)
 }
 
 /** Matches a presented window pagination key with or without a `|source=<gen>` suffix. */

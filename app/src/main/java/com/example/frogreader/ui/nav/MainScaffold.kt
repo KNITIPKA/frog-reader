@@ -143,6 +143,9 @@ internal fun FrogMainScaffold(
 
     val scheme = MaterialTheme.colorScheme
     val light = scheme.surface.luminance() > .5f
+    val opening = LocalBookOpening.current
+    // The shade lies over the pages and so over a book in the air, but under its card. It waits for the book to land.
+    val shadeOfBook = animateFloatAsState(if (opening?.bar?.lent == true) 0f else 1f, FrogMotion.fade(), label = "dockShade")
     val clearance = dockBarHeight() + 18.dp
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -181,7 +184,7 @@ internal fun FrogMainScaffold(
                     val gone = offstage()
                     translationY = (size.height + 8.dp.toPx()) * gone
                     // A keyboard lifts the dock, also an absent one: it must not rise over a page without a dock.
-                    alpha = if (gone >= .999f) 0f else 1f
+                    alpha = if (gone >= .999f && opening?.bar?.landing != true) 0f else 1f
                 }
                 .then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
             contentAlignment = Alignment.BottomCenter,
@@ -200,7 +203,7 @@ internal fun FrogMainScaffold(
                     onDrawBehind {
                         val bottom = libraryMotion.bottomClearance?.value ?: return@onDrawBehind
                         val amount = libraryDockShadeFraction(size.height, bottom, ramp, tabProgress())
-                        if (amount > 0f) drawRect(shade, alpha = amount * (1f - away.value.coerceIn(0f, 1f)))
+                        if (amount > 0f) drawRect(shade, alpha = amount * (1f - away.value.coerceIn(0f, 1f)) * shadeOfBook.value)
                     }
                 })
             }

@@ -636,6 +636,9 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             swipe(.8f, .1f, .845f, steps = 6)
             film("21_card_away", PageFrames, 33)
         },
+        "book-opening" to { bookOpening(app) },
+        "book-closing" to { bookClosing(app) },
+        "book-places" to { bookPlaces(app) },
         "motion-library" to { motionLibrary() },
         "motion-vault" to { motionVault() },
         "motion-profile" to { motionProfile() },

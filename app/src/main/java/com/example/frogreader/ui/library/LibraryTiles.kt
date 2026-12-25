@@ -60,6 +60,9 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.nav.bookOrigin
+import com.example.frogreader.ui.nav.rememberBookOrigin
+import com.example.frogreader.ui.nav.preparesBook
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.theme.finishedBookInk
@@ -102,6 +105,7 @@ internal fun BookGridTile(
     val arrivalAnimating = arrival !== IdleArrivalState
     val percent = book.libraryReadPercent
     val press = remember { MutableInteractionSource() }
+    val origin = rememberBookOrigin(book.id)
     val ring = selectionAmount(selected)
 
     Column(
@@ -116,13 +120,14 @@ internal fun BookGridTile(
             }
         } else {
             modifier
-        }).pressScale(press).tileClick(press, onClick, onLongClick),
+        }).preparesBook(origin).pressScale(press).tileClick(press, onClick, onLongClick),
     ) {
         val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .bookOrigin(origin, tileRadius)
                 .clip(tileShape)
                 .drawWithContent {
                     drawContent()
@@ -445,6 +450,7 @@ internal fun BookListRow(
     val arrival = rememberEntryArrival(book.id, pop, FrogMotion.move(.001f))
     val arrivalAnimating = arrival !== IdleArrivalState
     val press = remember { MutableInteractionSource() }
+    val origin = rememberBookOrigin(book.id)
     val scheme = MaterialTheme.colorScheme
     val percent = book.libraryReadPercent
     val progressInk = if (percent == 100) scheme.finishedBookInk else scheme.primary
@@ -465,7 +471,9 @@ internal fun BookListRow(
                 }
             }
             .fillMaxWidth()
+            .preparesBook(origin)
             .pressScale(press)
+            .bookOrigin(origin, 18.dp, baseColor)
             .clip(rowShape)
             .background(baseColor)
             .drawWithCache {

@@ -86,9 +86,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.LightThemeDefault
 import com.example.frogreader.data.SettingsRepository
@@ -104,9 +104,9 @@ import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.dock.DockHost
 import com.example.frogreader.ui.dock.DockPage
 import com.example.frogreader.ui.latinDigits
+import com.example.frogreader.ui.library.BookFileSheet
 import com.example.frogreader.ui.library.BookInfoScreen
 import com.example.frogreader.ui.library.BookMetadataScreen
-import com.example.frogreader.ui.library.BookFileSheet
 import com.example.frogreader.ui.library.ImportPreviewScreen
 import com.example.frogreader.ui.library.LibraryHero
 import com.example.frogreader.ui.library.LibraryScreen
@@ -126,8 +126,11 @@ import com.example.frogreader.ui.motion.rememberFrogHaptics
 import com.example.frogreader.ui.nav.AppPages
 import com.example.frogreader.ui.nav.BookInfoRoute
 import com.example.frogreader.ui.nav.BookMetadataRoute
+import com.example.frogreader.ui.nav.BookOpening
 import com.example.frogreader.ui.nav.FrogMainScaffold
+import com.example.frogreader.ui.nav.KeepBooksReady
 import com.example.frogreader.ui.nav.LibraryRoute
+import com.example.frogreader.ui.nav.LocalBookOpening
 import com.example.frogreader.ui.nav.NavTab
 import com.example.frogreader.ui.nav.ProfileRoute
 import com.example.frogreader.ui.nav.ProfileSearchRoute
@@ -146,6 +149,7 @@ import com.example.frogreader.ui.nav.UpdatesRoute
 import com.example.frogreader.ui.nav.hasDock
 import com.example.frogreader.ui.nav.isTopLevel
 import com.example.frogreader.ui.nav.open
+import com.example.frogreader.ui.nav.reportsReaderScreen
 import com.example.frogreader.ui.onboarding.WelcomeScreen
 import com.example.frogreader.ui.profile.ProfileScreen
 import com.example.frogreader.ui.profile.ProfileSearchScreen
@@ -723,7 +727,12 @@ class MainActivity : ComponentActivity() {
         // back stack. Mirror that destination so the bottom bar never flashes
         // over a reader-first launch.
         val startsInLibrary = startupReaderBookId == null
-        val onTopLevel = destination?.isTopLevel() ?: startsInLibrary
+        val app = application as FrogReaderApp
+        val opening = remember { BookOpening(app.readerWarmup) }
+        opening.open = { navController.open(ReaderRoute(it)) }
+        opening.putBack = { navController.popBackStack() }
+        // A book held by a finger has not been opened yet: around it everything stays as it is in the library.
+        val onTopLevel = opening.lifted || destination?.isTopLevel() ?: startsInLibrary
         val dockHost = remember { DockHost() }
         fun openReading(logId: String) {
             val repository = (application as FrogReaderApp).bookRepository
@@ -747,6 +756,7 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
+        opening.barInView = { pagerState.currentPage == 0 }
         LaunchedEffect(libraryViewModel, pendingIntentImportUri) {
             val vm = libraryViewModel ?: return@LaunchedEffect
             val uri = pendingIntentImportUri ?: return@LaunchedEffect
@@ -770,7 +780,7 @@ class MainActivity : ComponentActivity() {
         // the destination — which is when the pop STARTS, not when the
         // reader finally leaves composition a transition later.
         val activity = LocalActivity.current
-        val inReader = destination?.hasRoute<ReaderRoute>() == true
+        val inReader = !opening.lifted && destination?.hasRoute<ReaderRoute>() == true
         // Library and Profile share one destination in the pager. Reapply icon
         // contrast on tab switches too; inReader alone stays false throughout
         // that transition and can leave stale light icons on a light surface.
@@ -963,7 +973,8 @@ class MainActivity : ComponentActivity() {
                 null
             }
 
-        FrogMainScaffold(
+        KeepBooksReady(app, opening, libraryHero?.bookId, inLibrary = active && onTopLevel && !opening.lifted)
+        CompositionLocalProvider(LocalBookOpening provides opening) { FrogMainScaffold(
             dockHost = dockHost,
             screen = backStackEntry?.id,
             screenHasDock = destination?.hasDock() == true,
@@ -1003,7 +1014,7 @@ class MainActivity : ComponentActivity() {
             AppPages(
                 navController = navController,
                 startDestination = startupReaderBookId?.let { ReaderRoute(it) } ?: LibraryRoute,
-                modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                modifier = Modifier.fillMaxSize().reportsReaderScreen(app).onGloballyPositioned {
                     navigationHasLayout = it.size.width > 0 && it.size.height > 0
                 },
                 animate = active,
@@ -1447,7 +1458,7 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
-        }
+        } }
 
         // Hosted here rather than inside the library screen: a book
         // opened from another app can arrive while the reader is on

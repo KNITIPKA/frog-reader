@@ -24,6 +24,33 @@ internal class ReaderPagerWindow(
     fun clampPagerPage(page: Int): Int = page.coerceIn(0, pageCount - 1)
 }
 
+/**
+ * The window of one layout on screen. When the book changes its source underneath, the same pages stay in view
+ * until the new layout arrives. They must keep the numbering they were shown with: without the page in front of
+ * them, the very same pager position would suddenly mean the next page of text.
+ */
+internal class HeldPagerWindow {
+    private var shown: ReaderPagerWindow? = null
+
+    fun current(latest: ReaderPagerWindow, sourceMatches: Boolean): ReaderPagerWindow =
+        shown?.takeUnless { sourceMatches } ?: latest.also { shown = it }
+}
+
+/**
+ * The pages on screen. A longer layout of the same text waits for the finger and the turn it started: replacing
+ * the pager under them would cut the turn short.
+ */
+internal class PaginationOnScreen {
+    private var shown: ReaderViewModel.PaginationHolder? = null
+
+    fun current(latest: ReaderViewModel.PaginationHolder?, turning: Boolean): ReaderViewModel.PaginationHolder? {
+        val before = shown
+        if (turning && before != null && latest != null && before.settings == latest.settings) return before
+        shown = latest
+        return latest
+    }
+}
+
 /** A locally complete range can address whitespace leaves that do not draw a page part. */
 internal fun preparedPagesContainLocation(
     pages: List<BookPage>,

@@ -4,6 +4,7 @@ import androidx.compose.ui.text.AnnotatedString
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.ui.reader.BookPage
 import com.example.frogreader.ui.reader.PagePart
+import com.example.frogreader.ui.reader.HeldPagerWindow
 import com.example.frogreader.ui.reader.ReaderPagerWindow
 import com.example.frogreader.ui.reader.ReaderReturnLocation
 import com.example.frogreader.ui.reader.preparedPagesContainLocation
@@ -47,5 +48,14 @@ class ReaderPagerWindowTest {
         assertTrue(preparedPagesContainLocation(pages, spacer, 10..12, rangeComplete = true))
         assertFalse(preparedPagesContainLocation(pages, ReaderReturnLocation.Main(13), 10..12, true))
         assertFalse(preparedPagesContainLocation(pages, ReaderReturnLocation.Main(9), 10..12, true))
+    }
+
+    @Test fun `a replaced book source does not renumber the pages still on screen`() {
+        val held = HeldPagerWindow()
+        val opening = ReaderPagerWindow(realPageCount = 3, loadingBefore = true, completionAfter = false)
+        assertSame(opening, held.current(opening, sourceMatches = true))
+        val whole = ReaderPagerWindow(realPageCount = 3, loadingBefore = false, completionAfter = false)
+        assertSame(opening, held.current(whole, sourceMatches = false))
+        assertSame(whole, held.current(whole, sourceMatches = true))
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +27,23 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The way of a book to the front of the screen, as far as the reader has to know about it. */
+@Immutable
+internal class BookArrival(
+    /** The page is in its place and nothing moves. */
+    val landed: () -> Boolean = { true },
+    /** So close that laying out text can no longer be seen as a stutter, or resting under a finger. */
+    val near: () -> Boolean = { true },
+    /** A finger still decides whether the book opens at all. */
+    val held: () -> Boolean = { false },
+    /** There is something to see on the page. */
+    val shown: () -> Unit = {},
+    /** Takes the page away under a finger, where there is something below it. */
+    val pull: BookPull? = null,
+)
+
+internal val LocalBookArrival = staticCompositionLocalOf { BookArrival() }
 
 /** One handoff from the persistent loader to the already laid-out reading page. */
 @Stable
@@ -39,7 +58,7 @@ internal class ReaderOpeningMotion(initiallyFinished: Boolean = false) {
         private set
 
     suspend fun showLoaderAfterDelay() {
-        delay(180)
+        delay(ReaderHeavyLoadMillis)
         if (!contentReady && !finished) loaderVisible = true
     }
 
@@ -61,8 +80,9 @@ internal class ReaderOpeningMotion(initiallyFinished: Boolean = false) {
 }
 
 @Composable
-internal fun rememberReaderOpeningMotion(bookId: String): ReaderOpeningMotion {
-    var entranceStarted by rememberSaveable(bookId) { mutableStateOf(false) }
+internal fun rememberReaderOpeningMotion(bookId: String, pageAtHand: Boolean = false): ReaderOpeningMotion {
+    // A page that is ready with the first frame has nothing to be revealed from.
+    var entranceStarted by rememberSaveable(bookId) { mutableStateOf(pageAtHand) }
     val motion = remember(bookId) { ReaderOpeningMotion(initiallyFinished = entranceStarted) }
     LaunchedEffect(motion) { motion.showLoaderAfterDelay() }
     LaunchedEffect(motion, motion.contentReady) {

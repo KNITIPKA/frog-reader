@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -51,6 +53,8 @@ import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.librarySurface
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val DockHeroGap = 6.dp
@@ -135,6 +139,29 @@ internal fun DockMorphContainer(
     val haptics = LocalFrogHaptics.current
     val scope = rememberCoroutineScope()
     val currentHero by rememberUpdatedState(hero)
+    val origin = activeHero?.bookId?.let { rememberBookOrigin(it) }
+    val opening = LocalBookOpening.current
+    if (opening != null && origin != null && hero != null) DisposableEffect(opening, origin) {
+        opening.bar = origin
+        onDispose { if (opening.bar === origin) opening.bar = null }
+    }
+    // The place of a book in the air is kept at its full size, and stays so until the bar has come in around it.
+    val rawReveal by rememberUpdatedState(heroReveal)
+    val inFront by rememberUpdatedState(onLibrary)
+    var seated by remember(origin) { mutableStateOf(false) }
+    LaunchedEffect(origin) {
+        if (origin == null) return@LaunchedEffect
+        snapshotFlow { origin.lent }.collectLatest { lent ->
+            if (lent) seated = true
+            else {
+                snapshotFlow { !inFront || rawReveal() * heroPresence.value >= .999f }.first { it }
+                seated = false
+            }
+        }
+    }
+    val reveal = remember(origin) {
+        { if (seated || origin?.lent == true) 1f else rawReveal().coerceIn(0f, 1f) * heroPresence.value.coerceIn(0f, 1f) }
+    }
     val cardShape = RoundedCornerShape(22.dp)
     val baseShadow = if (isLight) 2.dp else 0.dp
     val openShadow = if (isLight) 12.dp else 10.dp
@@ -166,6 +193,9 @@ internal fun DockMorphContainer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { cardWidthPx = it.width }
+                    .liftsBook(origin, enabled = hero != null && !importExpanded && onLibrary && dismissingKey != hero.key)
+                    .then(if (origin != null && !importExpanded) Modifier.preparesBook(origin) else Modifier)
+                    .then(if (origin != null) Modifier.bookOrigin(origin, 22.dp, cardColor) else Modifier)
                     .then(
                         if (swipeEnabled) {
                             Modifier.pointerInput(hero.key, outwards) {
@@ -242,8 +272,8 @@ internal fun DockMorphContainer(
                     )
                     .graphicsLayer {
                         val m = morph.value.coerceIn(0f, 1f)
-                        val reveal = heroReveal().coerceIn(0f, 1f) * heroPresence.value.coerceIn(0f, 1f)
-                        val eff = maxOf(reveal, m)
+                        val shown = reveal()
+                        val eff = maxOf(shown, m)
                         // Fade the whole card surface to zero BEFORE its height gets thin,
                         // and tuck it smoothly behind the bottom bar horizon so no sliver remains.
                         val tuckAlpha = ((eff - 0.18f) / 0.82f).coerceIn(0f, 1f)
@@ -281,8 +311,8 @@ internal fun DockMorphContainer(
                                 .fillMaxWidth()
                                 .graphicsLayer {
                                     val m = morph.value.coerceIn(0f, 1f)
-                                    val reveal = heroReveal().coerceIn(0f, 1f) * heroPresence.value.coerceIn(0f, 1f)
-                                    val heroAlpha = ((reveal - 0.10f) / 0.90f).coerceIn(0f, 1f) *
+                                    val shown = reveal()
+                                    val heroAlpha = ((shown - 0.10f) / 0.90f).coerceIn(0f, 1f) *
                                         (1f - m / .3f).coerceIn(0f, 1f)
                                     alpha = heroAlpha
                                     val scale = 1f - 0.03f * m
@@ -336,9 +366,9 @@ internal fun DockMorphContainer(
                     val menuMaxHeight = (constraints.maxHeight -
                         (barHeight + DockHeroGap).roundToPx()).coerceAtLeast(0)
                     val menuPlaceable = measurables[1].measure(childConstraints.copy(maxHeight = menuMaxHeight))
-                    val reveal = heroReveal().coerceIn(0f, 1f) * heroPresence.value.coerceIn(0f, 1f)
+                    val shown = reveal()
                     val m = morph.value.coerceIn(0f, 1f)
-                    val closedH = if (activeHero != null) heroPlaceable.height * reveal else 0f
+                    val closedH = if (activeHero != null) heroPlaceable.height * shown else 0f
                     val openH = if (menuMounted) menuPlaceable.height.toFloat() else 0f
                     val h = lerpFloat(closedH, openH, m).roundToInt().coerceAtLeast(0)
                     layout(constraints.maxWidth, h) {
@@ -360,7 +390,7 @@ internal fun DockMorphContainer(
     ) { measurables, constraints ->
         val card = measurables[0].measure(constraints)
         val eff = maxOf(
-            heroReveal().coerceIn(0f, 1f) * heroPresence.value.coerceIn(0f, 1f),
+            reveal(),
             morph.value.coerceIn(0f, 1f),
         )
         val gap = if (card.height > 0) (DockHeroGap.toPx() * eff).roundToInt() else 0
