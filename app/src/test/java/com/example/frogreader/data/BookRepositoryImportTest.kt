@@ -6,6 +6,8 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.anchorText
+import com.example.frogreader.data.parser.BookTooLargeException
+import com.example.frogreader.data.parser.TextBookParser
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.ui.library.ScanFolderState
 import com.example.frogreader.ui.library.ScanRow
@@ -104,6 +106,50 @@ class BookRepositoryImportTest {
             assertTrue(original.contentEquals(repository.bookFileFor(reloaded)!!.readBytes()))
             assertEquals(book.contentHash, reloaded.contentHash)
         }
+    }
+
+    @Test
+    fun `a text file of gigabytes is refused with its own error after reading only the limit`() = runTest {
+        var served = 0L
+        val endless = object : InputStream() {
+            override fun read(): Int = 'a'.code.also { served++ }
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = length.also {
+                buffer.fill('a'.code.toByte(), offset, offset + length)
+                served += length
+            }
+        }
+        val repository = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
+            override fun openStream(uri: Uri): InputStream = endless
+            override fun displayNameFor(uri: Uri): String = "endless.txt"
+        }
+        val error = runCatching { repository.stageImport(anyUri) }.exceptionOrNull()
+        assertTrue("$error", error is BookTooLargeException)
+        assertEquals(TextBookParser.MAX_TXT_BYTES + 1, served)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `places saved in a text book by an older version move once and only once`() = runTest {
+        val lines = (1..30).map { "“$it”他站在窗前，望着远处的山峦，心中涌起一阵惆怅。" }
+        picked = File(testDir, "novel.txt").apply { writeText(lines.joinToString("\n")) }
+        val repository = repository()
+        val fresh = repository.commitImport(repository.stageImport(anyUri), ImportMode.New)
+        assertFalse("a new book has nothing to move", fresh.needsTxtPositions)
+
+        val at = picked.readText().indexOf(lines[11])
+        val quote = Quote("q", lines[11], 0, 1, startItem = 0, startChar = at, endItem = 0, endChar = at + lines[11].length)
+        val old = fresh.copy(additionalMetadata = emptyMap(), quotes = listOf(quote), progress = ReadingProgress(fraction = .5f, scrollOffset = 900))
+        StoreFixture.clear(testDir)
+        StoreFixture.seed(testDir, listOf(old))
+        val reopened = repository()
+        val moved = reopened.withCurrentPositions(reopened.books.value.single { it.id == old.id })
+        assertEquals(11, moved.quotes.single().startItem)
+        assertEquals(lines[11].length, moved.quotes.single().endChar)
+        assertEquals(15f, moved.progress.elementIndex.toFloat(), 1f)
+        val stored = repository().books.value.single { it.id == old.id }
+        assertEquals(moved.quotes, stored.quotes)
+        assertEquals(moved.progress, stored.progress)
+        assertFalse(stored.needsTxtPositions)
     }
 
     // ------------------------------------------------------------- staging

@@ -288,7 +288,7 @@ object BookParsers {
         limits: ReaderResourceLimits,
     ): Pair<BookFormat, File> {
         // Extensions/MIME only nominate text: decode and reject binary content first.
-        TextBookParser.readText(source, limits.maxTextBytes)
+        if (format == BookFormat.TXT) TextBookParser.checkTxt(source) else TextBookParser.readText(source, limits.maxTextBytes)
         val target = File(targetDir, "$id.${format.name.lowercase(java.util.Locale.ROOT)}")
         moveFile(source, target)
         return format to target

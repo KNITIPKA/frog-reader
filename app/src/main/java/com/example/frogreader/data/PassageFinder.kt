@@ -223,7 +223,7 @@ internal fun Book.movedTo(finder: PassageFinder?, pdf: Boolean, coverItems: Int 
 internal val Book.passagesWithPlace: PassagesFound
     get() = PassagesFound(quotes.count { it.startItem >= 0 }, bookmarks.count { !it.orphaned })
 
-private fun Quote.withoutPlace() = copy(
+internal fun Quote.withoutPlace() = copy(
     documentLocation = null, pdfSelection = emptyList(),
     startItem = -1, startChar = -1, endItem = -1, endChar = -1,
 )

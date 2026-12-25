@@ -278,7 +278,7 @@ object ReaderMetrics {
         )
         val result = when (element) {
             is ContentElement.Paragraph -> paragraphStyle(
-                element, settings, fontSize, isParagraphStart, base,
+                element, settings, fontSize, isParagraphStart, base, resolvedLanguage,
             )
 
             is ContentElement.Heading -> headingStyle(element, settings, fontSize, base)
@@ -321,6 +321,7 @@ object ReaderMetrics {
         fontSize: Float,
         isParagraphStart: Boolean,
         base: TextStyle,
+        language: String?,
     ): TextStyle {
         val block = element.block
         val kind = element.style
@@ -363,7 +364,7 @@ object ReaderMetrics {
         val indentEm = if (authoredIndentEm != null) {
             authoredIndentEm.coerceIn(-8f, 8f)
         } else {
-            1.4f
+            LanguageTag.paragraphIndentEm(language)
         }
 
         return base.copy(

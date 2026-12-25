@@ -47,6 +47,7 @@ import com.example.frogreader.data.model.MARKDOWN_BUNDLE_ORIGIN_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SYNCED_AT_KEY
+import com.example.frogreader.data.model.TXT_LAYOUT_KEY
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.data.model.PrivateQueueAttachment
 import com.example.frogreader.data.model.Quote
@@ -76,6 +77,7 @@ import com.example.frogreader.data.parser.MarkdownFolderPackResult
 import com.example.frogreader.data.parser.MarkdownFolderPacker
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.TextBookParser
+import com.example.frogreader.data.parser.limitedTo
 import com.example.frogreader.data.parser.copyMarkdownBundleBytes
 import com.example.frogreader.data.parser.encodeMarkdownBundleAttachment
 import com.example.frogreader.data.parser.markdownBundleLinkSource
@@ -1373,8 +1375,11 @@ open class BookRepository(
             val maxBytes = if (originalName?.endsWith(".mdzip", ignoreCase = true) == true) {
                 MarkdownBundleArchive.MAX_ARCHIVE_BYTES
             } else ReaderResourceLimits.DEFAULT.maxArchiveDeclaredBytes
+            val plainText = originalName?.endsWith(".txt", ignoreCase = true) == true
             openStream(uri).use { input ->
-                temp.outputStream().use { copyMarkdownBundleBytes(input, it, maxBytes) }
+                // One byte over the limit is enough to refuse a text file, however many gigabytes follow.
+                val source = if (plainText) input.limitedTo(TextBookParser.MAX_TXT_BYTES + 1) else input
+                temp.outputStream().use { copyMarkdownBundleBytes(source, it, maxBytes) }
             }
 
             val mimeType = runCatching { context?.contentResolver?.getType(uri) }.getOrNull()
@@ -1620,7 +1625,8 @@ open class BookRepository(
                             contentHash = staged.contentHash,
                             sizeBytes = staged.sizeBytes,
                         ).let {
-                            if (moved) it.movedTo(finder, pdf = pdfTransition, coverItems = if (coverAfter == null) 0 else 1) else it
+                            if (moved) it.movedTo(finder, pdf = pdfTransition, coverItems = if (coverAfter == null) 0 else 1)
+                                .withCurrentTxtLayout() else it
                         }
                     }
                 }
@@ -1837,6 +1843,9 @@ open class BookRepository(
                         it == MARKDOWN_BUNDLE_SYNCED_AT_KEY
                 } + metadata.additionalMetadata + (MARKDOWN_BUNDLE_METADATA_KEY to "1")
             format == BookFormat.PDF -> additionalMetadata + metadata.additionalMetadata
+            // Attaching the file again does not move the places that were saved in it.
+            format == BookFormat.TXT -> metadata.additionalMetadata - TXT_LAYOUT_KEY +
+                additionalMetadata.filterKeys { it == TXT_LAYOUT_KEY }
             else -> metadata.additionalMetadata
         },
     )
@@ -2026,6 +2035,28 @@ open class BookRepository(
     internal var coverOptimizerForTests: ((ByteArray) -> ByteArray)? = null
 
     /** Opens a complete book index without restoring every chapter into Kotlin. */
+    /** Moves the places saved in a TXT [book] by an older version of the app onto its current paragraphs, once. */
+    internal suspend fun withCurrentPositions(book: Book): Book = withContext(Dispatchers.IO) {
+        if (!book.needsTxtPositions) return@withContext book
+        val file = bookFileFor(book) ?: return@withContext book
+        val untouched = book.quotes.isEmpty() && book.bookmarks.isEmpty() &&
+            book.progress.elementIndex == 0 && book.progress.scrollOffset == 0
+        val positions = if (untouched) null else try {
+            TxtPositions(TextBookParser.readText(file), TextBookParser.parseContent(file, BookFormat.TXT),
+                if (coverFileFor(book) == null) 0 else 1)
+        } catch (_: IOException) {
+            // An unreadable file does not open either; its places wait for a readable one.
+            return@withContext book
+        }
+        updateBooks { books ->
+            books.map {
+                if (it.id != book.id || it.fileName != book.fileName || !it.needsTxtPositions) it
+                else (positions?.remap(it) ?: it).withCurrentTxtLayout()
+            }
+        }
+        bookById(book.id) ?: book
+    }
+
     internal suspend fun openIndexedContent(book: Book, buildCache: Boolean = true): IndexedBookSession? {
         if (book.format == BookFormat.PDF) return null
         val name = book.fileName ?: return null

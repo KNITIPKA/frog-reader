@@ -17,6 +17,7 @@ import com.example.frogreader.data.ImportMode
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
+import com.example.frogreader.data.parser.BookTooLargeException
 import com.example.frogreader.data.parser.mobi.MobiDrmException
 import com.example.frogreader.data.search.LibrarySearchRepository
 import com.example.frogreader.data.search.RankedLibraryBook
@@ -55,6 +56,7 @@ sealed interface LibraryMessage {
     data object ImportCancelled : LibraryMessage
     data object ImportFailed : LibraryMessage
     data object ImportFailedDrm : LibraryMessage
+    data object ImportFailedTooLarge : LibraryMessage
     data object ShelfUpdateFailed : LibraryMessage
     data class BundleRefreshed(val title: String, val noteCount: Int) : LibraryMessage
     data class BundleUpToDate(val title: String) : LibraryMessage
@@ -434,8 +436,11 @@ class LibraryViewModel(
         importBooks(listOf(uri))
     }
 
-    private fun Throwable.toMessage(): LibraryMessage =
-        if (this is MobiDrmException) LibraryMessage.ImportFailedDrm else LibraryMessage.ImportFailed
+    private fun Throwable.toMessage(): LibraryMessage = when (this) {
+        is MobiDrmException -> LibraryMessage.ImportFailedDrm
+        is BookTooLargeException -> LibraryMessage.ImportFailedTooLarge
+        else -> LibraryMessage.ImportFailed
+    }
 
     fun deleteBook(book: Book) {
         coverCache.remove(book.id)

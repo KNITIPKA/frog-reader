@@ -131,16 +131,30 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_decod
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parseTxtParagraphs(
+pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_checkTxt(
     mut env: JNIEnv,
     _receiver: JObject,
-    input: JByteArray,
+    source_path: JString,
 ) -> jbyteArray {
     call_jni(&mut env, ptr::null_mut(), |env| {
-        let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
+        let Some(path) = read_jstring(env, &source_path)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::parse_txt_paragraphs_wire(&bytes))
+        return_optional_bytes(env, crate::txt::check_wire(Path::new(&path)))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parseTxtContent(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    source_path: JString,
+) -> jbyteArray {
+    call_jni(&mut env, ptr::null_mut(), |env| {
+        let Some(path) = read_jstring(env, &source_path)? else {
+            return Ok(ptr::null_mut());
+        };
+        return_optional_bytes(env, crate::txt::parse_wire(Path::new(&path)))
     })
 }
 
@@ -260,13 +274,16 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_write
 pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_writeTxtFrb(
     mut env: JNIEnv,
     _receiver: JObject,
-    source_bytes: JByteArray,
+    source_path: JString,
     dest_path: JString,
     source_metadata: JByteArray,
     language: JString,
 ) -> jboolean {
     call_jni(&mut env, JNI_FALSE, |env| {
-        let Some(bytes) = read_bounded_bytes(env, &source_bytes, text_book::MAX_TEXT_BYTES)? else {
+        let (Some(source), Some(dest)) = (
+            read_jstring(env, &source_path)?,
+            read_jstring(env, &dest_path)?,
+        ) else {
             return Ok(JNI_FALSE);
         };
         let Some(metadata) =
@@ -274,36 +291,14 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_write
         else {
             return Ok(JNI_FALSE);
         };
-        if dest_path.is_null() {
-            return Ok(JNI_FALSE);
-        }
-        let path_str: String = env
-            .get_string(&dest_path)
-            .map_err(|error| error.to_string())?
-            .into();
-        let lang_opt: Option<String> = if language.is_null() {
-            None
-        } else {
-            Some(
-                env.get_string(&language)
-                    .map_err(|error| error.to_string())?
-                    .into(),
-            )
-        };
-        Ok(
-            if text_book::write_txt_frb(
-                &bytes,
-                Path::new(&path_str),
-                &metadata,
-                lang_opt.as_deref(),
-            )
-            .is_ok()
-            {
-                JNI_TRUE
-            } else {
-                JNI_FALSE
-            },
-        )
+        let language = read_jstring(env, &language)?;
+        let written = crate::txt::write_frb(
+            Path::new(&source),
+            Path::new(&dest),
+            &metadata,
+            language.as_deref(),
+        );
+        Ok(if written.is_ok() { JNI_TRUE } else { JNI_FALSE })
     })
 }
 

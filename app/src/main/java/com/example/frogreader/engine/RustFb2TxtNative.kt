@@ -3,7 +3,7 @@ package com.example.frogreader.engine
 import androidx.annotation.Keep
 
 /**
- * Native M4.1 (TXT/MD decoding, paragraph splitting, heading slugs) and M4.2
+ * Native M4.1 (TXT books, Markdown decoding, heading slugs) and M4.2
  * (FB2 streaming encoding detection, XML sanitization, and structural scan).
  *
  * Names and signatures are part of the JNI ABI; keep them aligned with
@@ -15,7 +15,10 @@ internal object RustFb2TxtNative {
     external fun decodeText(bytes: ByteArray): ByteArray?
 
     @Keep
-    external fun parseTxtParagraphs(bytes: ByteArray): ByteArray?
+    external fun checkTxt(sourcePath: String): ByteArray?
+
+    @Keep
+    external fun parseTxtContent(sourcePath: String): ByteArray?
 
     @Keep
     external fun headingSlugs(encodedHeadings: ByteArray): ByteArray?
@@ -44,7 +47,7 @@ internal object RustFb2TxtNative {
 
     @Keep
     external fun writeTxtFrb(
-        sourceBytes: ByteArray,
+        sourcePath: String,
         destPath: String,
         sourceMetadata: ByteArray,
         language: String?,

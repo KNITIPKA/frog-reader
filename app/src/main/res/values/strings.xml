@@ -19,6 +19,7 @@
     <string name="library_imported">“%1$s” added to your library</string>
     <string name="library_import_failed">Couldn\'t add this book. It may be damaged or not an EPUB, FB2, MOBI, PDF, TXT or Markdown file.</string>
     <string name="library_import_failed_drm">This book is copy-protected (DRM) and can\'t be opened.</string>
+    <string name="library_import_failed_too_large">This text file is too large. The limit is 64 MB.</string>
     <string name="library_replaced">“%1$s” was replaced</string>
     <string name="library_import_cancelled">Nothing was added</string>
 

@@ -45,6 +45,17 @@ class LanguageTagTest {
     }
 
     @Test
+    fun `tells chinese japanese and korean apart and gives each its paragraph indent`() {
+        val chinese = "他站在窗前，望着远处的山峦，心中涌起一阵难以言说的惆怅。昨日的风雨已经过去，今天的阳光却显得格外刺眼。"
+        val japanese = "彼は窓のそばに立ち、遠くの山々を眺めていた。昨日の嵐はもう過ぎ去り、今日の日差しはとてもまぶしかった。"
+        val korean = "그는 창가에 서서 먼 산을 바라보았다. 어제의 폭풍은 이미 지나갔고 오늘의 햇살은 유난히 눈부셨다. 그녀가 조용히 말했다."
+        assertEquals("zh", LanguageTag.detect(chinese))
+        assertEquals("ja", LanguageTag.detect(japanese))
+        assertEquals("ko", LanguageTag.detect(korean))
+        assertEquals(listOf(2f, 1f, 1f, 1.4f, 1.4f), listOf("zh-CN", "ja", "ko", "en", null).map(LanguageTag::paragraphIndentEm))
+    }
+
+    @Test
     fun `detects arabic when metadata is absent`() {
         val text = "كان القارئ يفتح الكتاب كل مساء ويتابع الحكاية بهدوء، " +
             "ثم يدوّن ملاحظاته عن الشخصيات والأماكن والأحداث المهمة في الفصل."

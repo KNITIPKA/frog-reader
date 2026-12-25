@@ -1,18 +1,13 @@
-//! Native TXT/MD text decoding, control/empty validation, line normalization,
-//! TXT paragraph splitting, and Markdown heading slug generation (M4.1).
+//! The `TXT1` wire envelope shared by TXT and Markdown, and Markdown books.
 
-use encoding_rs::WINDOWS_1251;
-use std::collections::{HashMap, HashSet};
-use std::io;
+use crate::txt::decode::decode_text;
+pub(crate) use crate::txt::decode::MAX_TEXT_BYTES;
+use std::collections::HashSet;
 use std::path::Path;
 
-pub(crate) const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_MARKDOWN_DEPTH: usize = 128;
 const MAX_HEADING_COUNT: usize = 100_000;
 const MAX_WIRE_BYTES: usize = 128 * 1024 * 1024;
-const FRB_MODEL_DICTIONARY_LIMIT: usize = 4096;
-const FRB_MODEL_SHORT_STRING_BYTES: usize = 128;
-const PARAGRAPH_TYPE_NAME: &str = "com.example.frogreader.data.model.ContentElement.Paragraph";
 
 pub(crate) const TEXT_MAGIC: u32 = 0x3154_5854; // TXT1
 pub(crate) const SLUG_MAGIC: u32 = 0x3147_4C53; // SLG1
@@ -24,73 +19,7 @@ pub(crate) const MD_FRB_STATUS_OK: i32 = 0;
 pub(crate) const MD_FRB_STATUS_ERR: i32 = 1;
 pub(crate) const MD_FRB_STATUS_FALLBACK: i32 = 2;
 
-const ERR_UTF32: &str = "UTF-32 text is not supported. Save the file as UTF-8.";
-const ERR_BINARY: &str = "The file contains binary data, not readable text.";
-const ERR_EMPTY: &str = "The text document is empty.";
 const ERR_MD_NO_CONTENT: &str = "The Markdown document has no readable content.";
-
-/// Decodes raw document bytes with strict BOM/UTF-8/UTF-16 validation and
-/// un-BOMed Windows-1251 fallback, rejecting UTF-32, binary control bytes,
-/// and blank text, then normalizes `\r\n`, `\r`, and `\u{000c}` to `\n`.
-pub(crate) fn decode_text(bytes: &[u8]) -> Result<String, String> {
-    if bytes.len() > MAX_TEXT_BYTES {
-        return Err(format!("Text document exceeds {MAX_TEXT_BYTES} bytes"));
-    }
-
-    let decoded =
-        if bytes.starts_with(b"\xff\xfe\x00\x00") || bytes.starts_with(b"\x00\x00\xfe\xff") {
-            return Err(ERR_UTF32.into());
-        } else if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
-            std::str::from_utf8(rest)
-                .map(str::to_owned)
-                .map_err(|_| "Invalid UTF-8 text".to_owned())?
-        } else if let Some(rest) = bytes.strip_prefix(b"\xff\xfe") {
-            decode_utf16_strict(rest, true).ok_or_else(|| "Invalid UTF-16LE text".to_owned())?
-        } else if let Some(rest) = bytes.strip_prefix(b"\xfe\xff") {
-            decode_utf16_strict(rest, false).ok_or_else(|| "Invalid UTF-16BE text".to_owned())?
-        } else if let Ok(utf8) = std::str::from_utf8(bytes) {
-            utf8.to_owned()
-        } else {
-            let (cow, had_errors) = WINDOWS_1251.decode_without_bom_handling(bytes);
-            if had_errors {
-                return Err("Invalid windows-1251 text".into());
-            }
-            cow.into_owned()
-        };
-
-    if decoded.chars().any(is_binary_control) {
-        return Err(ERR_BINARY.into());
-    }
-    if decoded.chars().all(char::is_whitespace) {
-        return Err(ERR_EMPTY.into());
-    }
-
-    Ok(normalize_line_endings(decoded))
-}
-
-/// Decodes raw TXT bytes and splits non-blank line groups into paragraph strings.
-pub(crate) fn split_txt_paragraphs(bytes: &[u8]) -> Result<Vec<String>, String> {
-    let text = decode_text(bytes)?;
-    let mut paragraphs = Vec::new();
-    let mut current = String::new();
-
-    for line in text.split('\n') {
-        if line.chars().all(char::is_whitespace) {
-            if !current.is_empty() {
-                paragraphs.push(std::mem::take(&mut current));
-            }
-        } else {
-            if !current.is_empty() {
-                current.push('\n');
-            }
-            current.push_str(line);
-        }
-    }
-    if !current.is_empty() {
-        paragraphs.push(current);
-    }
-    Ok(paragraphs)
-}
 
 /// Computes unique Markdown heading anchor slugs matching `TextBookParser`.
 pub(crate) fn heading_slugs(headings: &[String]) -> Vec<String> {
@@ -139,28 +68,6 @@ pub(crate) fn decode_text_wire(bytes: &[u8]) -> Option<Vec<u8>> {
             out.extend_from_slice(&TEXT_MAGIC.to_le_bytes());
             out.push(STATUS_OK);
             write_string(&mut out, &text);
-            Some(out)
-        }
-        Err(msg) => Some(encode_error_wire(&msg)),
-    }
-}
-
-pub(crate) fn parse_txt_paragraphs_wire(bytes: &[u8]) -> Option<Vec<u8>> {
-    match split_txt_paragraphs(bytes) {
-        Ok(paragraphs) => {
-            let total_payload = paragraphs
-                .iter()
-                .try_fold(0_usize, |acc, p| acc.checked_add(4)?.checked_add(p.len()))?;
-            if 9 + total_payload > MAX_WIRE_BYTES {
-                return None;
-            }
-            let mut out = Vec::with_capacity(9 + total_payload);
-            out.extend_from_slice(&TEXT_MAGIC.to_le_bytes());
-            out.push(STATUS_OK);
-            out.extend_from_slice(&(paragraphs.len() as u32).to_le_bytes());
-            for paragraph in &paragraphs {
-                write_string(&mut out, paragraph);
-            }
             Some(out)
         }
         Err(msg) => Some(encode_error_wire(&msg)),
@@ -536,68 +443,25 @@ fn encode_fallback_wire() -> Vec<u8> {
 fn detect_language_from_elements(
     elements: &[crate::frb_model::FrbContentElement],
 ) -> Option<&'static str> {
-    let mut sample_u16_len = 0_usize;
-    let mut letters = 0_usize;
-    let mut cyrillic = 0_usize;
-    let mut arabic = 0_usize;
-    let mut hebrew = 0_usize;
-    let mut ukrainian = 0_usize;
-
+    let mut sampler = crate::language::LanguageSampler::default();
     for element in elements {
-        let text = match element {
-            crate::frb_model::FrbContentElement::Paragraph { text, .. } => text.text.as_str(),
+        match element {
+            crate::frb_model::FrbContentElement::Paragraph { text, .. } => {
+                sampler.observe(&text.text)
+            }
             crate::frb_model::FrbContentElement::Heading { styled_text, .. } => {
-                styled_text.text.as_str()
+                sampler.observe(&styled_text.text)
             }
             _ => continue,
-        };
-        for ch in text.chars() {
-            sample_u16_len += ch.len_utf16();
-            if (ch as u32) <= 0xFFFF && ch.is_alphabetic() {
-                letters += 1;
-                if ('\u{0400}'..='\u{04FF}').contains(&ch) {
-                    cyrillic += 1;
-                }
-                if ('\u{0600}'..='\u{06FF}').contains(&ch)
-                    || ('\u{0750}'..='\u{077F}').contains(&ch)
-                    || ('\u{08A0}'..='\u{08FF}').contains(&ch)
-                    || ('\u{FB50}'..='\u{FDFF}').contains(&ch)
-                    || ('\u{FE70}'..='\u{FEFF}').contains(&ch)
-                {
-                    arabic += 1;
-                }
-                if ('\u{0590}'..='\u{05FF}').contains(&ch)
-                    || ('\u{FB1D}'..='\u{FB4F}').contains(&ch)
-                {
-                    hebrew += 1;
-                }
-                if matches!(ch, 'і' | 'ї' | 'є' | 'ґ' | 'І' | 'Ї' | 'Є' | 'Ґ') {
-                    ukrainian += 1;
-                }
-            }
         }
-        sample_u16_len += 1;
-        if sample_u16_len >= 2000 {
+        if sampler.is_full() {
             break;
         }
     }
-
-    if letters < 40 {
-        return None;
-    }
-    let threshold = letters * 6;
-    if arabic * 10 >= threshold && arabic >= hebrew && arabic >= cyrillic {
-        Some("ar")
-    } else if hebrew * 10 >= threshold && hebrew >= arabic && hebrew >= cyrillic {
-        Some("he")
-    } else if cyrillic * 10 >= threshold {
-        Some(if ukrainian >= 3 { "uk" } else { "ru" })
-    } else {
-        None
-    }
+    sampler.finish()
 }
 
-fn encode_ok_bytes(payload: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn encode_ok_bytes(payload: &[u8]) -> Option<Vec<u8>> {
     if payload.len() > MAX_WIRE_BYTES - 9 {
         return None;
     }
@@ -616,268 +480,7 @@ pub(crate) fn render_markdown_html(markdown: &str) -> Result<String, String> {
     crate::markdown::render_markdown_html(markdown)
 }
 
-/// Decodes raw TXT bytes, splits paragraphs, and writes a complete, CRC-checked
-/// `.frb` v2 (revision 5) container directly via `crate::frb::Writer` without
-/// materializing `ContentElement.Paragraph` lists in JVM.
-pub(crate) fn write_txt_frb(
-    source_bytes: &[u8],
-    dest_path: &Path,
-    source_metadata: &[u8],
-    language: Option<&str>,
-) -> Result<(), String> {
-    if dest_path.as_os_str().is_empty() {
-        return Err("Destination path is empty".into());
-    }
-    if dest_path.exists() {
-        return Err("Destination FRB path already exists".into());
-    }
-    let paragraphs = split_txt_paragraphs(source_bytes)?;
-    let count = i32::try_from(paragraphs.len())
-        .map_err(|_| "TXT paragraph count exceeds i32::MAX".to_owned())?;
-    let detected_lang = if language.is_none() {
-        detect_language_from_paragraphs(&paragraphs)
-    } else {
-        None
-    };
-    let effective_lang = language.filter(|s| !s.is_empty()).or(detected_lang);
-
-    let block0 = encode_txt_book_index_frb(count, effective_lang);
-    if block0.len() as u64 > crate::frb::MAX_INDEX_BYTES {
-        return Err("TXT BookIndex block exceeds limit".into());
-    }
-    let block1 = encode_txt_book_globals_frb(effective_lang);
-    let block2 = encode_txt_chapter_frb(&paragraphs)?;
-
-    if let Some(parent) = dest_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-    }
-
-    let mut writer = crate::frb::Writer::begin(
-        dest_path,
-        source_metadata,
-        &[count],
-        crate::frb::MAX_FILE_BYTES,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let write_res = (|| -> io::Result<()> {
-        for (idx, payload) in [&block0, &block1, &block2].into_iter().enumerate() {
-            writer.write_block_bytes(idx, payload)?;
-        }
-        writer.finish()
-    })();
-
-    if let Err(err) = write_res {
-        let _ = std::fs::remove_file(dest_path);
-        return Err(err.to_string());
-    }
-    Ok(())
-}
-
-/// Matches `LanguageTag.detectFromChapters` for standalone TXT paragraphs.
-pub(crate) fn detect_language_from_paragraphs(paragraphs: &[String]) -> Option<&'static str> {
-    let mut sample_u16_len = 0_usize;
-    let mut letters = 0_usize;
-    let mut cyrillic = 0_usize;
-    let mut arabic = 0_usize;
-    let mut hebrew = 0_usize;
-    let mut ukrainian = 0_usize;
-
-    for paragraph in paragraphs {
-        for ch in paragraph.chars() {
-            sample_u16_len += ch.len_utf16();
-            if (ch as u32) <= 0xFFFF && ch.is_alphabetic() {
-                letters += 1;
-                if ('\u{0400}'..='\u{04FF}').contains(&ch) {
-                    cyrillic += 1;
-                }
-                if ('\u{0600}'..='\u{06FF}').contains(&ch)
-                    || ('\u{0750}'..='\u{077F}').contains(&ch)
-                    || ('\u{08A0}'..='\u{08FF}').contains(&ch)
-                    || ('\u{FB50}'..='\u{FDFF}').contains(&ch)
-                    || ('\u{FE70}'..='\u{FEFF}').contains(&ch)
-                {
-                    arabic += 1;
-                }
-                if ('\u{0590}'..='\u{05FF}').contains(&ch)
-                    || ('\u{FB1D}'..='\u{FB4F}').contains(&ch)
-                {
-                    hebrew += 1;
-                }
-                if matches!(ch, 'і' | 'ї' | 'є' | 'ґ' | 'І' | 'Ї' | 'Є' | 'Ґ') {
-                    ukrainian += 1;
-                }
-            }
-        }
-        sample_u16_len += 1; // space appended between paragraphs
-        if sample_u16_len >= 2000 {
-            break;
-        }
-    }
-
-    if letters < 40 {
-        return None;
-    }
-    let threshold = letters * 6;
-    if arabic * 10 >= threshold && arabic >= hebrew && arabic >= cyrillic {
-        Some("ar")
-    } else if hebrew * 10 >= threshold && hebrew >= arabic && hebrew >= cyrillic {
-        Some("he")
-    } else if cyrillic * 10 >= threshold {
-        Some(if ukrainian >= 3 { "uk" } else { "ru" })
-    } else {
-        None
-    }
-}
-
-struct FrbBlockEncoder<'a> {
-    out: Vec<u8>,
-    strings: HashMap<&'a str, usize>,
-}
-
-impl<'a> FrbBlockEncoder<'a> {
-    fn with_capacity(capacity: usize) -> Self {
-        Self {
-            out: Vec::with_capacity(capacity),
-            strings: HashMap::new(),
-        }
-    }
-
-    #[inline]
-    fn write_unsigned(&mut self, mut bits: u64) {
-        while (bits >> 7) != 0 {
-            self.out.push(((bits as u8) & 0x7f) | 0x80);
-            bits >>= 7;
-        }
-        self.out.push(bits as u8);
-    }
-
-    #[inline]
-    fn write_i32(&mut self, value: i32) {
-        let v = i64::from(value);
-        let zigzag = ((v << 1) ^ (v >> 63)) as u64;
-        self.write_unsigned(zigzag);
-    }
-
-    #[inline]
-    fn write_string(&mut self, value: &'a str) {
-        let bytes = value.as_bytes();
-        if (1..=FRB_MODEL_SHORT_STRING_BYTES).contains(&bytes.len()) {
-            if let Some(&existing) = self.strings.get(value) {
-                self.write_unsigned(((existing as u64) << 1) | 1);
-                return;
-            }
-        }
-        self.write_unsigned((bytes.len() as u64) << 1);
-        self.out.extend_from_slice(bytes);
-        if (1..=FRB_MODEL_SHORT_STRING_BYTES).contains(&bytes.len())
-            && self.strings.len() < FRB_MODEL_DICTIONARY_LIMIT
-        {
-            let next_idx = self.strings.len();
-            self.strings.insert(value, next_idx);
-        }
-    }
-}
-
-fn encode_txt_book_index_frb(element_count: i32, language: Option<&str>) -> Vec<u8> {
-    let mut enc = FrbBlockEncoder::with_capacity(64);
-    // field 1: chapters: List<BookChapterIndex> (size = 1)
-    enc.write_unsigned(1);
-    enc.write_unsigned(1);
-    // BookChapterIndex(title = null, depth = 0, elementCount = element_count, startElement = 0)
-    enc.write_unsigned(1); // title
-    enc.out.push(0); // null
-    enc.write_unsigned(2); // depth
-    enc.write_i32(0);
-    enc.write_unsigned(3); // elementCount
-    enc.write_i32(element_count);
-    enc.write_unsigned(4); // startElement
-    enc.write_i32(0);
-    enc.out.push(0); // end BookChapterIndex
-                     // field 2: navigation = emptyList()
-    enc.write_unsigned(2);
-    enc.write_unsigned(0);
-    // field 3: linkTargets = emptyMap()
-    enc.write_unsigned(3);
-    enc.write_unsigned(0);
-    // field 4: linkedDocumentTargets = emptyMap()
-    enc.write_unsigned(4);
-    enc.write_unsigned(0);
-    // field 5: fonts = emptyList()
-    enc.write_unsigned(5);
-    enc.write_unsigned(0);
-    // field 6: language: String?
-    enc.write_unsigned(6);
-    match language {
-        Some(lang) => {
-            enc.out.push(1);
-            enc.write_string(lang);
-        }
-        None => enc.out.push(0),
-    }
-    // field 7: pageProgression = PageProgression.DEFAULT (ordinal 0)
-    enc.write_unsigned(7);
-    enc.write_unsigned(0);
-    // field 8: totalElements = element_count
-    enc.write_unsigned(8);
-    enc.write_i32(element_count);
-    // field 9: resourcePaths = emptyList()
-    enc.write_unsigned(9);
-    enc.write_unsigned(0);
-    // field 10 (publisherStyle = null) & field 11 (epubSourceRanges = emptyList()) omitted
-    enc.out.push(0); // end BookIndex
-    enc.out
-}
-
-fn encode_txt_book_globals_frb(language: Option<&str>) -> Vec<u8> {
-    let mut enc = FrbBlockEncoder::with_capacity(32);
-    // field 1: chapters: List<Chapter> (emptyList())
-    enc.write_unsigned(1);
-    enc.write_unsigned(0);
-    // field 5: language: String? = null (only encoded when Some)
-    if let Some(lang) = language {
-        enc.write_unsigned(5);
-        enc.out.push(1);
-        enc.write_string(lang);
-    }
-    enc.out.push(0); // end BookContent
-    enc.out
-}
-
-fn encode_txt_chapter_frb(paragraphs: &[String]) -> Result<Vec<u8>, String> {
-    let estimated = paragraphs.iter().map(|p| p.len() + 12).sum::<usize>() + 96;
-    let mut enc = FrbBlockEncoder::with_capacity(estimated.min(16 * 1024 * 1024));
-    // field 1: title: String? (null)
-    enc.write_unsigned(1);
-    enc.out.push(0);
-    // field 2: elements: List<ContentElement>
-    enc.write_unsigned(2);
-    enc.write_unsigned(paragraphs.len() as u64);
-    for paragraph in paragraphs {
-        // Polymorphic ContentElement record
-        enc.write_unsigned(1); // type name tag
-        enc.write_string(PARAGRAPH_TYPE_NAME);
-        enc.write_unsigned(2); // typed value tag (ContentElement.Paragraph)
-        enc.write_unsigned(1); // Paragraph.text tag (ParsedText)
-        enc.write_unsigned(1); // ParsedText.text tag
-        enc.write_string(paragraph);
-        enc.out.push(0); // end ParsedText
-        enc.out.push(0); // end ContentElement.Paragraph
-        enc.out.push(0); // end Polymorphic ContentElement
-        if enc.out.len() as u64 > crate::frb::MAX_BLOCK_BYTES {
-            return Err("TXT chapter block exceeds FRB block size limit".into());
-        }
-    }
-    enc.out.push(0); // end Chapter
-    if enc.out.len() as u64 > crate::frb::MAX_BLOCK_BYTES {
-        return Err("TXT chapter block exceeds FRB block size limit".into());
-    }
-    Ok(enc.out)
-}
-
-fn encode_error_wire(message: &str) -> Vec<u8> {
+pub(crate) fn encode_error_wire(message: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(9 + message.len());
     out.extend_from_slice(&TEXT_MAGIC.to_le_bytes());
     out.push(STATUS_ERR);
@@ -917,65 +520,6 @@ fn decode_string_list(mut input: &[u8]) -> Option<Vec<String>> {
         return None;
     }
     Some(list)
-}
-
-fn decode_utf16_strict(bytes: &[u8], little_endian: bool) -> Option<String> {
-    let chunks = bytes.chunks_exact(2);
-    if !chunks.remainder().is_empty() {
-        return None;
-    }
-    let code_units = chunks.map(|pair| {
-        let pair = [pair[0], pair[1]];
-        if little_endian {
-            u16::from_le_bytes(pair)
-        } else {
-            u16::from_be_bytes(pair)
-        }
-    });
-    let mut out = String::with_capacity(bytes.len() / 2);
-    for ch in char::decode_utf16(code_units) {
-        out.push(ch.ok()?);
-    }
-    Some(out)
-}
-
-#[inline]
-fn is_binary_control(ch: char) -> bool {
-    (ch < ' ' && !matches!(ch, '\n' | '\r' | '\t' | '\u{000c}'))
-        || ('\u{007f}'..='\u{009f}').contains(&ch)
-}
-
-fn normalize_line_endings(input: String) -> String {
-    let bytes = input.as_bytes();
-    let Some(first) = memchr::memchr2(b'\r', 0x0c, bytes) else {
-        return input;
-    };
-    let mut out = Vec::with_capacity(bytes.len());
-    out.extend_from_slice(&bytes[..first]);
-    let mut pos = first;
-    while pos < bytes.len() {
-        let slice = &bytes[pos..];
-        if let Some(rel) = memchr::memchr2(b'\r', 0x0c, slice) {
-            out.extend_from_slice(&slice[..rel]);
-            let idx = pos + rel;
-            if bytes[idx] == b'\r' {
-                out.push(b'\n');
-                pos = if bytes.get(idx + 1) == Some(&b'\n') {
-                    idx + 2
-                } else {
-                    idx + 1
-                };
-            } else {
-                out.push(b'\n');
-                pos = idx + 1;
-            }
-        } else {
-            out.extend_from_slice(slice);
-            break;
-        }
-    }
-    // Replacing ASCII `\r` and `\x0c` with ASCII `\n` preserves UTF-8 validity.
-    String::from_utf8(out).unwrap_or(input)
 }
 
 #[inline]
@@ -1828,7 +1372,8 @@ const NON_ASCII_LNM_RANGES: &[(u32, u32)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::txt::decode::ERR_EMPTY;
+    use encoding_rs::WINDOWS_1251;
 
     #[test]
     fn decodes_boms_and_windows_1251_and_normalizes_line_endings() {
@@ -1853,40 +1398,6 @@ mod tests {
         assert_eq!(decode_text(cp1251).as_deref(), Ok("Привет"));
 
         assert_eq!(decode_text(b"a\r\nb\rc\x0cd").as_deref(), Ok("a\nb\nc\nd"));
-    }
-
-    #[test]
-    fn rejects_utf32_binary_blank_and_malformed_bom_inputs() {
-        assert_eq!(
-            decode_text(b"\xff\xfe\x00\x00A\x00\x00\x00"),
-            Err(ERR_UTF32.into())
-        );
-        assert_eq!(
-            decode_text(b"\x00\x00\xfe\xff\x00\x00\x00A"),
-            Err(ERR_UTF32.into())
-        );
-        assert_eq!(decode_text(b"hello\x00world"), Err(ERR_BINARY.into()));
-        assert_eq!(decode_text(b"hello\x7fworld"), Err(ERR_BINARY.into()));
-        assert_eq!(decode_text(b" \n\t\x0c\r "), Err(ERR_EMPTY.into()));
-        assert_eq!(decode_text(b""), Err(ERR_EMPTY.into()));
-        assert!(decode_text(b"\xff\xfeA").is_err());
-        assert!(decode_text(b"\xef\xbb\xbf\xff").is_err());
-        // Unmapped byte 0x98 in Windows-1251 (with invalid UTF-8 lead to trigger CP1251 fallback).
-        assert!(decode_text(b"\xcf\xff\x98").is_err());
-    }
-
-    #[test]
-    fn splits_txt_paragraphs_preserving_indentation_and_single_linebreaks() {
-        let src =
-            b"  <b>Literal & text</b>\r\n# Not a heading\r\n   \r\n**Not bold**\rLast line\x0cNext";
-        let paragraphs = split_txt_paragraphs(src).unwrap();
-        assert_eq!(
-            paragraphs,
-            vec![
-                "  <b>Literal & text</b>\n# Not a heading",
-                "**Not bold**\nLast line\nNext",
-            ]
-        );
     }
 
     #[test]
@@ -1916,60 +1427,6 @@ mod tests {
                 "i\u{0307}stanbul",
             ]
         );
-    }
-
-    #[test]
-    fn write_txt_frb_produces_valid_frb_v2_revision_5_container() {
-        static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "txt-frb-test-{}-{}",
-            std::process::id(),
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let dest = dir.join("book.frb");
-        let meta = b"test-txt-source-identity";
-        let raw_txt = concat!(
-            "Перший абзац українською мовою про їжака, ґанок та єнота в лісі.\r\n",
-            "Другий рядок першого абзацу з додатковим українським текстом про їжаків.\r\n",
-            "\r\n",
-            "Повторюваний короткий абзац.\n\n",
-            "Повторюваний короткий абзац.\n\n",
-            "Довгий абзац українською мовою понад сто двадцять вісім байтів для перевірки прямого запису рядка без словника: 01234567890123456789"
-        );
-
-        write_txt_frb(raw_txt.as_bytes(), &dest, meta, None).unwrap();
-        // Existing path must be refused without truncating it.
-        assert!(write_txt_frb(b"other", &dest, meta, None).is_err());
-
-        let mut reader = crate::frb::Reader::open(&dest, meta).unwrap();
-        let idx = reader.index();
-        assert_eq!(idx.len(), 5);
-        assert_eq!(idx[3], 4); // 4 paragraphs
-        assert_eq!(idx[4], 0); // startElement = 0
-
-        let block0 = reader.read_block_bytes(0).unwrap();
-        let block1 = reader.read_block_bytes(1).unwrap();
-        let block2 = reader.read_block_bytes(2).unwrap();
-        assert_eq!(block0, encode_txt_book_index_frb(4, Some("uk")));
-        assert_eq!(block1, encode_txt_book_globals_frb(Some("uk")));
-
-        // Verify Block 2 decodes cleanly with FrbChapterDecoder in book_search.
-        let search = crate::book_search::search_frb_chapter_payload(
-            &block2,
-            0,
-            0,
-            Some(4),
-            "Повторюваний",
-            false,
-            10,
-        )
-        .unwrap();
-        assert_eq!(search.total_count, 2);
-        assert_eq!(search.matches[0].item_index, 1);
-        assert_eq!(search.matches[1].item_index, 2);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

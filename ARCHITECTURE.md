@@ -46,6 +46,8 @@ Everything about the library lives in one SQLite database, `files/databases/frog
 
 Supported formats: EPUB 2/3, FB2, MOBI/KF8 (AZW3), TXT, Markdown (single files and vaults) and PDF.
 
+TXT is read whole by `rust/frogreader-core/src/txt`: `decode.rs` finds the encoding, `layout.rs` the author's habit of parting paragraphs, `headings.rs` the chapters. Files are capped at 64 MB and paragraphs at about 6000 bytes, because a scrolled block is laid out in one piece. Changing how a file is split moves saved places: raise `TXT_PARSER_VERSION` and `TXT_LAYOUT`, and extend `TxtPositions`.
+
 - Reflowable formats become one `BookContent` model of chapters and elements, so pagination, scrolling, search, quotes and settings work the same for all of them.
 - Rust reads archives and packages, splits FB2 and TXT, unpacks MOBI, decodes WOFF2, stores the chunked FRB cache, searches text and makes the background grain. Kotlin maps XHTML and CSS to the model (`HtmlMapper`, `CssResolver`). See [rust/README.md](rust/README.md).
 - `Pagination.kt` measures pages in the background and `PaginationCache.kt` keeps the result. Raise its format version when page geometry changes, or readers will see old page breaks.

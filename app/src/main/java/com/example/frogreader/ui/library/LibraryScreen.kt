@@ -600,6 +600,11 @@ internal fun LibraryScreen(
                     snackbarHostState.showMessage(resources.getString(R.string.library_import_failed_drm), MessageTone.PROBLEM)
                 }
 
+                LibraryMessage.ImportFailedTooLarge -> {
+                    haptics.reject()
+                    snackbarHostState.showMessage(resources.getString(R.string.library_import_failed_too_large), MessageTone.PROBLEM)
+                }
+
                 is LibraryMessage.BundleRefreshed -> {
                     haptics.confirm()
                     val notesLabel = resources.getQuantityString(

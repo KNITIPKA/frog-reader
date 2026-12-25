@@ -163,8 +163,6 @@ class TextBookParserTest {
         assertThrows(IOException::class.java) { TextBookParser.readText(file("large.txt", "12345"), 4) }
         assertThrows(IOException::class.java) { content("> ".repeat(140) + "Too deep") }
         assertThrows(IOException::class.java) { BookParsers.detectAndStore(file("unknown.bin", "hello"), temp.root, "unknown") }
-        val malformed = file("broken.txt", "").apply { writeBytes(byteArrayOf(0xff.toByte(), 0xfe.toByte(), 65)) }
-        assertThrows(IOException::class.java) { TextBookParser.readText(malformed) }
     }
 
     @Test fun `Markdown retains nesting above library defaults and rejects excessive inline nesting`() {

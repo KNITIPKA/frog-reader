@@ -41,6 +41,7 @@ mod frb_jni;
 pub(crate) mod frb_model;
 mod grain;
 mod grain_jni;
+mod language;
 mod latex_math;
 mod markdown;
 mod mobi;
@@ -48,6 +49,7 @@ mod mobi_jni;
 mod page_index;
 mod page_index_jni;
 mod text_book;
+mod txt;
 mod woff;
 mod woff_jni;
 

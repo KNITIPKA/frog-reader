@@ -1,6 +1,6 @@
 # Native heading typography
 
-EPUB, FB2, MOBI6, KF8/AZW3 and Markdown share a font-relative heading hierarchy, while alignment follows the publication and its format. TXT remains literal text and does not synthesize headings.
+EPUB, FB2, MOBI6, KF8/AZW3 and Markdown share a font-relative heading hierarchy, while alignment follows the publication and its format. A TXT file has no markup, so its headings are the lines that read as chapter titles (`rust/frogreader-core/src/txt/headings.rs`).
 
 ## Behavior
 

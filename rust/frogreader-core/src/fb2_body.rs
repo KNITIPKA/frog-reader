@@ -676,65 +676,18 @@ pub(crate) fn is_rtl_language(raw: &str) -> bool {
 }
 
 pub(crate) fn detect_language_from_chapters(chapters: &[ParsedChapter]) -> Option<&'static str> {
-    let mut sample_u16_len = 0_usize;
-    let mut letters = 0_usize;
-    let mut cyrillic = 0_usize;
-    let mut arabic = 0_usize;
-    let mut hebrew = 0_usize;
-    let mut ukrainian = 0_usize;
-
-    'outer: for chapter in chapters {
-        for element in &chapter.elements {
-            let text = match element {
-                Element::Paragraph { text, .. } => text.text.as_str(),
-                Element::Heading { styled_text, .. } => styled_text.text.as_str(),
-                _ => continue,
-            };
-            for ch in text.chars() {
-                sample_u16_len += ch.len_utf16();
-                if (ch as u32) <= 0xFFFF && ch.is_alphabetic() {
-                    letters += 1;
-                    if ('\u{0400}'..='\u{04FF}').contains(&ch) {
-                        cyrillic += 1;
-                    }
-                    if ('\u{0600}'..='\u{06FF}').contains(&ch)
-                        || ('\u{0750}'..='\u{077F}').contains(&ch)
-                        || ('\u{08A0}'..='\u{08FF}').contains(&ch)
-                        || ('\u{FB50}'..='\u{FDFF}').contains(&ch)
-                        || ('\u{FE70}'..='\u{FEFF}').contains(&ch)
-                    {
-                        arabic += 1;
-                    }
-                    if ('\u{0590}'..='\u{05FF}').contains(&ch)
-                        || ('\u{FB1D}'..='\u{FB4F}').contains(&ch)
-                    {
-                        hebrew += 1;
-                    }
-                    if matches!(ch, 'і' | 'ї' | 'є' | 'ґ' | 'І' | 'Ї' | 'Є' | 'Ґ') {
-                        ukrainian += 1;
-                    }
-                }
-            }
-            sample_u16_len += 1; // space appended between elements
-            if sample_u16_len >= 2000 {
-                break 'outer;
-            }
+    let mut sampler = crate::language::LanguageSampler::default();
+    for element in chapters.iter().flat_map(|chapter| &chapter.elements) {
+        match element {
+            Element::Paragraph { text, .. } => sampler.observe(&text.text),
+            Element::Heading { styled_text, .. } => sampler.observe(&styled_text.text),
+            _ => continue,
+        }
+        if sampler.is_full() {
+            break;
         }
     }
-
-    if letters < 40 {
-        return None;
-    }
-    let threshold = letters * 6;
-    if arabic * 10 >= threshold && arabic >= hebrew && arabic >= cyrillic {
-        Some("ar")
-    } else if hebrew * 10 >= threshold && hebrew >= arabic && hebrew >= cyrillic {
-        Some("he")
-    } else if cyrillic * 10 >= threshold {
-        Some(if ukrainian >= 3 { "uk" } else { "ru" })
-    } else {
-        None
-    }
+    sampler.finish()
 }
 
 // -----------------------------------------------------------------------------

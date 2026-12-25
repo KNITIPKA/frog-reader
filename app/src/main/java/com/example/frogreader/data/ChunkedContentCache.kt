@@ -715,7 +715,7 @@ internal class ChunkedContentCache(
         val length: Long,
         val modified: Long,
         val digest: ByteArray,
-        val markdown: Boolean,
+        val format: BookFormat?,
     ) {
         fun matches(other: SourceIdentity): Boolean = canonicalPath == other.canonicalPath && length == other.length &&
             modified == other.modified && digest.contentEquals(other.digest)
@@ -728,7 +728,8 @@ internal class ChunkedContentCache(
                 it.writeLong(length)
                 it.writeLong(modified)
                 it.write(digest)
-                if (markdown) it.writeInt(MARKDOWN_RENDERER_VERSION)
+                if (format == BookFormat.MD) it.writeInt(MARKDOWN_RENDERER_VERSION)
+                if (format == BookFormat.TXT) it.writeInt(TXT_PARSER_VERSION)
             }
         }.toByteArray()
     }
@@ -754,8 +755,9 @@ internal class ChunkedContentCache(
         if (!source.isFile || source.length() != length || source.lastModified() != modified || source.canonicalPath != path) {
             throw IOException("Book source changed")
         }
-        val markdown = TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.MD || MarkdownBundleArchive.isBundle(source)
-        return SourceIdentity(path, length, modified, digest.digest(), markdown)
+        val format = if (MarkdownBundleArchive.isBundle(source)) BookFormat.MD
+            else TextBookParser.inferFormat(source.name, mimeType = null)
+        return SourceIdentity(path, length, modified, digest.digest(), format)
     }
 
     private inline fun <T> cacheMissOnInvalid(miss: T, action: () -> T): T = try {
@@ -783,6 +785,7 @@ internal class ChunkedContentCache(
         internal const val MODEL_VERSION = 10
         // Markdown rendering changes can invalidate parsed Markdown alone.
         internal const val MARKDOWN_RENDERER_VERSION = 2
+        internal const val TXT_PARSER_VERSION = 1
         private const val INDEX_FIELDS = 5
         private const val PARALLEL_CHAPTER_THRESHOLD = 16
         private val chapterEncodeWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)

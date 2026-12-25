@@ -21,6 +21,9 @@ internal const val MARKDOWN_BUNDLE_ORIGIN_KEY = "frogreader.markdown.origin"
 internal const val MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY = "frogreader.markdown.source_tree_uri"
 internal const val MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY = "frogreader.markdown.source_doc_id"
 internal const val MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY = "frogreader.markdown.include_pdfs"
+/** Which way of splitting a TXT file into paragraphs its saved positions count by. */
+internal const val TXT_LAYOUT_KEY = "frogreader.txt.layout"
+internal const val TXT_LAYOUT = "2"
 internal const val MARKDOWN_BUNDLE_SYNCED_AT_KEY = "frogreader.markdown.synced_at"
 
 enum class MarkdownBundleOrigin(val wireValue: String) {
@@ -263,7 +266,8 @@ data class Book(
         isMarkdownBundle && markdownBundleSourceTreeUri != null
 
     internal val publishedMetadata: Map<String, String> get() = additionalMetadata.filterKeys {
-        it != MARKDOWN_BUNDLE_METADATA_KEY &&
+        it != TXT_LAYOUT_KEY &&
+            it != MARKDOWN_BUNDLE_METADATA_KEY &&
             it != MARKDOWN_BUNDLE_NOTE_COUNT_KEY &&
             it != MARKDOWN_BUNDLE_ORIGIN_KEY &&
             it != MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY &&

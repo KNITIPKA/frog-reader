@@ -140,21 +140,19 @@ class RustFb2TxtTest {
     }
 
     @Test
-    fun `native text decoder preserves exact error contracts for UTF-32, binary, blank, and malformed inputs`() {
+    fun `native text decoder reads UTF-32 and damaged text but refuses binary and blank files`() {
         requireRust()
         val utf32Le = byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0, 0, 'A'.code.toByte(), 0, 0, 0)
         val utf32Be = byteArrayOf(0, 0, 0xfe.toByte(), 0xff.toByte(), 0, 0, 0, 'A'.code.toByte())
         for (bytes in listOf(utf32Le, utf32Be)) {
             val file = tempFolder.newFile().apply { writeBytes(bytes) }
-            val err = assertThrows(IOException::class.java) { TextBookParser.readText(file) }
-            assertEquals("UTF-32 text is not supported. Save the file as UTF-8.", err.message)
+            assertEquals("A", TextBookParser.readText(file))
         }
 
         for (bytes in listOf(
             "hello\u0000world".toByteArray(),
             "hello\u0007world".toByteArray(),
             "hello\u007fworld".toByteArray(),
-            "hello\u0085world".toByteArray(Charsets.UTF_8),
         )) {
             val file = tempFolder.newFile().apply { writeBytes(bytes) }
             val err = assertThrows(IOException::class.java) { TextBookParser.readText(file) }
@@ -167,21 +165,14 @@ class RustFb2TxtTest {
             assertEquals("The text document is empty.", err.message)
         }
 
-        val oddUtf16 = byteArrayOf(0xff.toByte(), 0xfe.toByte(), 65)
-        assertThrows(IOException::class.java) {
-            TextBookParser.readText(tempFolder.newFile().apply { writeBytes(oddUtf16) })
-        }
-        val unpairedSurrogate = byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0x00, 0xd8.toByte())
-        assertThrows(IOException::class.java) {
-            TextBookParser.readText(tempFolder.newFile().apply { writeBytes(unpairedSurrogate) })
-        }
-        val badUtf8Bom = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 0xff.toByte())
-        assertThrows(IOException::class.java) {
-            TextBookParser.readText(tempFolder.newFile().apply { writeBytes(badUtf8Bom) })
-        }
-        val unmappedCp1251 = byteArrayOf(0xcf.toByte(), 0xff.toByte(), 0x98.toByte())
-        assertThrows(IOException::class.java) {
-            TextBookParser.readText(tempFolder.newFile().apply { writeBytes(unmappedCp1251) })
+        val damaged = listOf(
+            byteArrayOf(0xff.toByte(), 0xfe.toByte(), 65, 0, 66) to "A",
+            byteArrayOf(0xff.toByte(), 0xfe.toByte(), 65, 0, 0x00, 0xd8.toByte()) to "A",
+            byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 65, 0xff.toByte()) to "A",
+        )
+        for ((bytes, start) in damaged) {
+            val text = TextBookParser.readText(tempFolder.newFile().apply { writeBytes(bytes) })
+            assertTrue(text, text.startsWith(start))
         }
     }
 
@@ -713,12 +704,12 @@ class RustFb2TxtTest {
             val directEntry = directCache.entryFile(name, complete = true)
             val sourceMetadata = chunkedCacheSourceMetadata(sourceFile)
 
-            val wrote = RustFb2TxtNative.writeTxtFrb(rawBytes, directEntry.path, sourceMetadata, null)
+            val wrote = RustFb2TxtNative.writeTxtFrb(sourceFile.path, directEntry.path, sourceMetadata, null)
             assertTrue("writeTxtFrb succeeded for $name", wrote)
             assertTrue("direct FRB exists for $name", directEntry.isFile)
             // Must refuse existing destination without truncating it.
             val beforeBytes = directEntry.readBytes()
-            assertFalse(RustFb2TxtNative.writeTxtFrb(rawBytes, directEntry.path, sourceMetadata, null))
+            assertFalse(RustFb2TxtNative.writeTxtFrb(sourceFile.path, directEntry.path, sourceMetadata, null))
             assertArrayEquals(beforeBytes, directEntry.readBytes())
 
             // Verify raw block-by-block FRB v2 revision-5 parity (Block 0, Block 1, Block 2).
@@ -792,7 +783,7 @@ class RustFb2TxtTest {
 
         // Blank/invalid TXT must return false without creating the file.
         val badDest = File(tempFolder.root, "should-not-exist.frb")
-        assertFalse(RustFb2TxtNative.writeTxtFrb("   \n\t ".toByteArray(), badDest.path, overrideMeta, null))
+        assertFalse(RustFb2TxtNative.writeTxtFrb(tempFolder.newFile("blank.txt").apply { writeText("   \n\t ") }.path, badDest.path, overrideMeta, null))
         assertFalse(badDest.exists())
     }
 
@@ -1579,6 +1570,9 @@ class RustFb2TxtTest {
                 it.write(digest)
                 if (TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.MD) {
                     it.writeInt(ChunkedContentCache.MARKDOWN_RENDERER_VERSION)
+                }
+                if (TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.TXT) {
+                    it.writeInt(ChunkedContentCache.TXT_PARSER_VERSION)
                 }
             }
         }.toByteArray()

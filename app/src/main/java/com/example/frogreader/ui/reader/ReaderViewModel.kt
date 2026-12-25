@@ -1293,11 +1293,12 @@ class ReaderViewModel(
         val trace = resetOpeningTrace()
         loadJob = viewModelScope.launch {
             _state.value = ReaderState.Loading
-            val book = repository.bookById(bookId)
-            if (book == null) {
+            val stored = repository.bookById(bookId)
+            if (stored == null) {
                 _state.value = ReaderState.Error
                 return@launch
             }
+            val book = if (stored.format == BookFormat.TXT) repository.withCurrentPositions(stored) else stored
             trace.setBookFormat(book.format.name)
             val linkedFragment = initialMarkdownFragment.takeIf { book.format == BookFormat.MD && !book.isMarkdownBundle }
             fun linkedDestination(links: Map<String, Pair<Int, Int>>): Pair<Int, Int>? {

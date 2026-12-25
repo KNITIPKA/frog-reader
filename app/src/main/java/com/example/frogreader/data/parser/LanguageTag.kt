@@ -9,7 +9,7 @@ import com.example.frogreader.data.model.ContentElement
  * Russian book on an English-locale device is effectively never hyphenated.
  *
  * Books without language metadata (common in legacy FB2/MOBI) fall back to
- * conservative script heuristics for Cyrillic, Arabic and Hebrew. Latin text
+ * conservative script heuristics for scripts of one or two languages. Latin text
  * stays undetected because script alone cannot distinguish its languages.
  */
 object LanguageTag {
@@ -37,10 +37,11 @@ object LanguageTag {
     }
 
     /**
-     * Guesses the language of [sample]. Arabic and Hebrew have distinct
-     * scripts; mostly-Cyrillic text is Ukrainian when its specific letters
-     * (і ї є ґ) occur repeatedly and Russian otherwise. Too little text or
-     * no clear script majority returns null.
+     * Guesses the language of [sample]; `language.rs` does the same for native
+     * parsers. Arabic and Hebrew have distinct scripts; mostly-Cyrillic text is
+     * Ukrainian when its specific letters (і ї є ґ) occur repeatedly and Russian
+     * otherwise. Japanese is told from Chinese by its kana. Too little text or no
+     * clear script majority returns null.
      */
     fun detect(sample: String): String? {
         var letters = 0
@@ -48,6 +49,9 @@ object LanguageTag {
         var arabic = 0
         var hebrew = 0
         var ukrainian = 0
+        var han = 0
+        var kana = 0
+        var hangul = 0
         for (ch in sample) {
             if (!ch.isLetter()) continue
             letters++
@@ -60,17 +64,31 @@ object LanguageTag {
             }
             if (ch in '\u0590'..'\u05FF' || ch in '\uFB1D'..'\uFB4F') hebrew++
             when (ch) {
+                in '\u3400'..'\u4DBF', in '\u4E00'..'\u9FFF', in '\uF900'..'\uFAFF' -> han++
+                in '\u3040'..'\u30FF' -> kana++
+                in '\u1100'..'\u11FF', in '\u3130'..'\u318F', in '\uAC00'..'\uD7AF' -> hangul++
                 'і', 'ї', 'є', 'ґ', 'І', 'Ї', 'Є', 'Ґ' -> ukrainian++
             }
         }
         if (letters < 40) return null
         val threshold = letters * 6
+        val eastAsian = han + kana + hangul
         return when {
             arabic * 10 >= threshold && arabic >= hebrew && arabic >= cyrillic -> "ar"
             hebrew * 10 >= threshold && hebrew >= arabic && hebrew >= cyrillic -> "he"
             cyrillic * 10 >= threshold -> if (ukrainian >= 3) "uk" else "ru"
-            else -> null
+            eastAsian * 10 < threshold -> null
+            hangul > han + kana -> "ko"
+            kana * 20 >= eastAsian -> "ja"
+            else -> "zh"
         }
+    }
+
+    /** First-line indent readers of this language expect: two characters in Chinese, one in Japanese and Korean. */
+    fun paragraphIndentEm(raw: String?): Float = when (normalize(raw)?.substringBefore('-')) {
+        "zh" -> 2f
+        "ja", "ko" -> 1f
+        else -> 1.4f
     }
 
     /** [detect] over the first ~2000 characters of the book's text. */

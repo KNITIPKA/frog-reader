@@ -65,7 +65,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Cow<'_, str>> {
     })
 }
 
-fn decode_utf32(bytes: &[u8], little_endian: bool) -> String {
+pub(crate) fn decode_utf32(bytes: &[u8], little_endian: bool) -> String {
     let mut chunks = bytes.chunks_exact(4);
     let mut result: String = chunks
         .by_ref()

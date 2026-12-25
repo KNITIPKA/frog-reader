@@ -28,6 +28,7 @@ use crate::frb_model::{
     FrbNavigationTarget, FrbNoteDocument, FrbPageProgression, FrbParagraphStyle,
     FrbPublisherBoxSpan, FrbPublisherStyle, FrbTextAnnotation, INLINE_IMAGE_TAG,
 };
+use crate::language::LanguageSampler;
 use crate::woff;
 use quick_xml::events::Event as XmlEvent;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -2490,78 +2491,15 @@ pub(crate) fn normalize_language_tag(raw: Option<&str>) -> Option<String> {
     }
 }
 
-#[derive(Default)]
-struct LanguageSampler {
-    sample_u16_len: usize,
-    letters: usize,
-    cyrillic: usize,
-    arabic: usize,
-    hebrew: usize,
-    ukrainian: usize,
-}
-
-impl LanguageSampler {
-    fn observe_chapter(&mut self, chapter: &FrbChapter) {
-        if self.sample_u16_len >= 2000 {
+fn observe_chapter_language(sampler: &mut LanguageSampler, chapter: &FrbChapter) {
+    for element in &chapter.elements {
+        if sampler.is_full() {
             return;
         }
-        for element in &chapter.elements {
-            let text = match element {
-                FrbContentElement::Paragraph { text, .. } => text.text.as_str(),
-                FrbContentElement::Heading { styled_text, .. } => styled_text.text.as_str(),
-                _ => continue,
-            };
-            for ch in text.chars() {
-                self.sample_u16_len += ch.len_utf16();
-                if (ch as u32) <= 0xFFFF && ch.is_alphabetic() {
-                    self.letters += 1;
-                    if ('\u{0400}'..='\u{04FF}').contains(&ch) {
-                        self.cyrillic += 1;
-                    }
-                    if ('\u{0600}'..='\u{06FF}').contains(&ch)
-                        || ('\u{0750}'..='\u{077F}').contains(&ch)
-                        || ('\u{08A0}'..='\u{08FF}').contains(&ch)
-                        || ('\u{FB50}'..='\u{FDFF}').contains(&ch)
-                        || ('\u{FE70}'..='\u{FEFF}').contains(&ch)
-                    {
-                        self.arabic += 1;
-                    }
-                    if ('\u{0590}'..='\u{05FF}').contains(&ch)
-                        || ('\u{FB1D}'..='\u{FB4F}').contains(&ch)
-                    {
-                        self.hebrew += 1;
-                    }
-                    if matches!(ch, 'і' | 'ї' | 'є' | 'ґ' | 'І' | 'Ї' | 'Є' | 'Ґ') {
-                        self.ukrainian += 1;
-                    }
-                }
-            }
-            self.sample_u16_len += 1;
-            if self.sample_u16_len >= 2000 {
-                break;
-            }
-        }
-    }
-
-    fn finish(&self) -> Option<String> {
-        if self.letters < 40 {
-            return None;
-        }
-        let threshold = self.letters * 6;
-        if self.arabic * 10 >= threshold
-            && self.arabic >= self.hebrew
-            && self.arabic >= self.cyrillic
-        {
-            Some("ar".to_owned())
-        } else if self.hebrew * 10 >= threshold
-            && self.hebrew >= self.arabic
-            && self.hebrew >= self.cyrillic
-        {
-            Some("he".to_owned())
-        } else if self.cyrillic * 10 >= threshold {
-            Some(if self.ukrainian >= 3 { "uk" } else { "ru" }.to_owned())
-        } else {
-            None
+        match element {
+            FrbContentElement::Paragraph { text, .. } => sampler.observe(&text.text),
+            FrbContentElement::Heading { styled_text, .. } => sampler.observe(&styled_text.text),
+            _ => {}
         }
     }
 }
@@ -2569,12 +2507,12 @@ impl LanguageSampler {
 pub(crate) fn detect_language_from_chapters(chapters: &[FrbChapter]) -> Option<String> {
     let mut sampler = LanguageSampler::default();
     for chapter in chapters {
-        sampler.observe_chapter(chapter);
-        if sampler.sample_u16_len >= 2000 {
+        observe_chapter_language(&mut sampler, chapter);
+        if sampler.is_full() {
             break;
         }
     }
-    sampler.finish()
+    sampler.finish().map(str::to_owned)
 }
 
 // --------------------------------------------------------------------------- Streaming Resource & PublisherStyle Summary
@@ -3384,7 +3322,7 @@ impl StreamingBookAccumulator {
         let element_count = count as i32;
         let start_element = self.total_elements as i32;
 
-        self.language_sampler.observe_chapter(&chapter);
+        observe_chapter_language(&mut self.language_sampler, &chapter);
         collect_element_resources_into(&chapter.elements, &mut self.resource_paths);
         self.publisher_style.observe_chapter(&chapter);
         self.chapter_indices.push(FrbChapterIndex {
@@ -3879,7 +3817,7 @@ impl StreamingBookAccumulator {
         let language = prep
             .metadata_language
             .clone()
-            .or_else(|| self.language_sampler.finish());
+            .or_else(|| self.language_sampler.finish().map(str::to_owned));
 
         let counts: Vec<i32> = self.spool_entries.iter().map(|e| e.element_count).collect();
         let book_index = FrbBookIndex {
