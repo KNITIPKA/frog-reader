@@ -67,6 +67,7 @@ import com.example.frogreader.ui.library.openMarkdownBundleExternalEntry
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.bundlePdfPageIndex
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -184,7 +185,7 @@ private fun MarkdownBundlePdfContent(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.chrome)
+                .texturedBackground(colors.chrome)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(end = 8.dp),
         ) {

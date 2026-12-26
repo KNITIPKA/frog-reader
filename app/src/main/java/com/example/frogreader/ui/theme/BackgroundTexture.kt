@@ -32,6 +32,12 @@ internal class BackgroundTexture(val tile: Bitmap, val strength: Float)
 
 internal val LocalTexture = compositionLocalOf<BackgroundTexture?> { null }
 
+/** Grain under the text of a book. It has a switch of its own in the reader, so it is null more often. */
+internal val LocalPageTexture = compositionLocalOf<BackgroundTexture?> { null }
+
+/** Black stays clean, so the pixels of an OLED screen stay off. A see-through color has no grain either. */
+internal val Color.takesTexture: Boolean get() = alpha >= 1f && maxOf(red, green, blue) >= .02f
+
 @Composable
 internal fun rememberTexture(theme: AppTheme, enabled: Boolean): BackgroundTexture? {
     if (!enabled) return null
@@ -53,12 +59,10 @@ internal fun rememberTexture(theme: AppTheme, enabled: Boolean): BackgroundTextu
 /**
  * A page, a header or a panel filled with [color] and the grain of the theme. It replaces `background`.
  * The average color stays exactly [color], so a plain neighbour does not show an edge.
- * Black stays clean, so the pixels of an OLED screen stay off.
  */
 @Composable
-internal fun Modifier.texturedBackground(color: Color): Modifier {
-    val texture = LocalTexture.current
-    if (texture == null || color.alpha < 1f || maxOf(color.red, color.green, color.blue) < .02f) return background(color)
+internal fun Modifier.texturedBackground(color: Color, texture: BackgroundTexture? = LocalTexture.current): Modifier {
+    if (texture == null || !color.takesTexture) return background(color)
     return drawWithCache {
         // Nearly white has no room for the lighter half of the grain, so it gets less of it.
         val bright = maxOf(color.red, color.green, color.blue) > .985f
@@ -74,6 +78,11 @@ internal fun Modifier.texturedBackground(color: Color): Modifier {
         }
     }
 }
+
+/** The same grain inside something already filled with [color], such as a Surface with its shape and shadow. */
+@Composable
+internal fun Modifier.textureOver(color: Color, texture: BackgroundTexture? = LocalTexture.current): Modifier =
+    if (texture == null || !color.takesTexture) this else texturedBackground(color, texture)
 
 /** The one tile of the app, made by Rust for the pixels of this screen. */
 private object GrainTile {

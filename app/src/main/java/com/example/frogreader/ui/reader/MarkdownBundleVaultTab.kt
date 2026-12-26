@@ -83,6 +83,7 @@ import com.example.frogreader.ui.library.markdownBundleNativeAttachmentFor
 import com.example.frogreader.ui.library.markdownBundleSearchItems
 import com.example.frogreader.ui.library.markdownBundleSubfolderSubtitle
 import com.example.frogreader.ui.library.openMarkdownBundleExternalEntry
+import com.example.frogreader.ui.theme.texturedBackground
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -309,7 +310,7 @@ internal fun MarkdownBundleVaultTab(
             .fillMaxSize()
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerLow),
+            .texturedBackground(scheme.surfaceContainerLow),
     ) {
         // Compact inline search bar
         val searchFocus = remember { FocusRequester() }

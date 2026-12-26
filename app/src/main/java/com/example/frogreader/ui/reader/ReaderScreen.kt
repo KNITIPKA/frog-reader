@@ -115,8 +115,11 @@ import com.example.frogreader.ui.reader.selection.notedQuoteAt
 import com.example.frogreader.ui.reader.selection.quoteHighlights
 import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.range
+import com.example.frogreader.ui.theme.LocalPageTexture
 import com.example.frogreader.ui.theme.appColorSchemeFor
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.rememberTexture
+import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.translation.rememberExternalTextAction
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -256,7 +259,10 @@ internal fun ReaderScreen(
             }
 
             is ReaderState.Ready -> if (composed || mayCompose) key(readingGeneration) {
-                CompositionLocalProvider(LocalOpenMarkdownBundleAttachment provides openAttachment) {
+                CompositionLocalProvider(
+                    LocalOpenMarkdownBundleAttachment provides openAttachment,
+                    LocalPageTexture provides rememberTexture(readerTheme, readerAppSettings.pageTexture),
+                ) {
                     ReaderContent(
                         ready = current,
                         initialQuoteId = initialQuoteId,
@@ -1195,7 +1201,7 @@ private fun ReaderContent(
             .fillMaxSize()
             // Navigation fades the full page; only its foreground shrinks.
             // Keeping paper outside the scale avoids a detached rectangular sheet.
-            .background(colors.background)
+            .texturedBackground(colors.background, LocalPageTexture.current)
             .then(contentMotion)
             .readerOpeningReveal(opening)
             .onSizeChanged { diagnosticViewport = it }

@@ -46,6 +46,7 @@ import com.example.frogreader.data.parser.markdownBundleLinkSource
 import com.example.frogreader.data.parser.readBytesBounded
 import com.example.frogreader.ui.reader.pdf.MarkdownBundlePdfScreen
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.textureOver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -90,7 +91,7 @@ internal fun MarkdownBundleAttachmentDialog(
             color = MaterialTheme.colorScheme.floatingSurface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
+            Column(Modifier.fillMaxSize().textureOver(MaterialTheme.colorScheme.floatingSurface).padding(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = markdownBundleLinkSource(attachment.target, "").first.substringAfterLast('/'),

@@ -91,6 +91,9 @@ import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
 import com.example.frogreader.data.model.MARKDOWN_TAG_PILL_TAG
 import com.example.frogreader.data.model.MARKDOWN_UNRESOLVED_LINK_TAG
 import com.example.frogreader.data.model.NoteDocument
+import com.example.frogreader.ui.theme.LocalPageTexture
+import com.example.frogreader.ui.theme.textureOver
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.min
 
 internal data class VisibleNote(
@@ -406,7 +409,7 @@ internal fun LinkedDocumentOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .texturedBackground(colors.background, LocalPageTexture.current),
     ) {
         val returnRightPadding = stableInsets.calculateRightPadding(LayoutDirection.Ltr) + 16.dp
         val contentWidth = maxWidth - ReaderMetrics.horizontalPadding(settings) * 2
@@ -475,6 +478,7 @@ internal fun LinkedDocumentOverlay(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .textureOver(colors.chrome)
                     .padding(top = stableInsets.calculateTopPadding())
                     .height(64.dp)
                     .padding(horizontal = 8.dp),

@@ -190,7 +190,7 @@ internal fun PdfReaderScreen(
     }
     val arrival = LocalBookArrival.current
     LaunchedEffect(state) { if (state is PdfReaderState.Password || state == PdfReaderState.Error) arrival.shown() }
-    FrogReaderTheme(theme, appSettings.dynamicColor, typography = MaterialTypography, motionScheme = MaterialTheme.motionScheme) {
+    FrogReaderTheme(theme, appSettings.dynamicColor, appSettings.backgroundTexture, typography = MaterialTypography, motionScheme = MaterialTheme.motionScheme) {
         val scheme = MaterialTheme.colorScheme
         val colors = readerColors(theme, scheme)
         val notice = updateNotice.takeIf { state is PdfReaderState.Ready && book != null }
@@ -221,7 +221,7 @@ internal fun PdfReaderScreen(
                             darkTheme = theme.isDark(),
                             cameraBand = cameraBand,
                         )
-                        if (panel == 3) FrogReaderTheme(appTheme, appSettings.dynamicColor) {
+                        if (panel == 3) FrogReaderTheme(appTheme, appSettings.dynamicColor, appSettings.backgroundTexture) {
                             com.example.frogreader.ui.library.BookInfoScreen(bookId = bookId, onBack = { panel = 0 })
                         }
                     }

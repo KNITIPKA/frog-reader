@@ -282,6 +282,8 @@ data class AppSettings(
     val compactList: Boolean = false,
     val libraryColumns: Int = 3,
     val backgroundTexture: Boolean = true,
+    /** The same grain under the text of a book. Chosen in the reader, at the end of its settings. */
+    val pageTexture: Boolean = false,
 )
 
 /** Resolves the palette that should be visible right now. */
@@ -546,6 +548,7 @@ class SettingsRepository(
         val compactList = booleanPreferencesKey("library_compact_list")
         val libraryColumns = intPreferencesKey("library_columns")
         val backgroundTexture = booleanPreferencesKey("background_texture")
+        val pageTexture = booleanPreferencesKey("page_texture")
         val libraryViewMode = stringPreferencesKey("library_view_mode")
         val deviceId = stringPreferencesKey("device_id")
         val backupFolder = stringPreferencesKey("backup_folder_uri")
@@ -730,6 +733,7 @@ class SettingsRepository(
         prefs[Keys.darkThemeDefault] = updated.darkThemeDefault.name
         prefs[Keys.dynamicColor] = updated.dynamicColor
         prefs[Keys.backgroundTexture] = updated.backgroundTexture
+        prefs[Keys.pageTexture] = updated.pageTexture
         prefs[Keys.startupDestination] = updated.startupDestination.name
         prefs[Keys.haptics] = updated.haptics
         prefs[Keys.keepScreenOn] = updated.keepScreenOn
@@ -835,6 +839,7 @@ class SettingsRepository(
             darkThemeDefault = enumOrDefault(this[Keys.darkThemeDefault], defaults.darkThemeDefault),
             dynamicColor = this[Keys.dynamicColor] ?: defaults.dynamicColor,
             backgroundTexture = this[Keys.backgroundTexture] ?: defaults.backgroundTexture,
+            pageTexture = this[Keys.pageTexture] ?: defaults.pageTexture,
             startupDestination = enumOrDefault(
                 this[Keys.startupDestination],
                 defaults.startupDestination,

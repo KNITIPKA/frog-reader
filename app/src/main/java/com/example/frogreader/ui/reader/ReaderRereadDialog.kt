@@ -73,6 +73,7 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.ui.library.BookCover
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.textureOver
 import java.io.File
 
 /** Dismissing this choice is always a harmless look at the completed reading. */
@@ -153,7 +154,7 @@ internal fun ReaderRereadCard(
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
+        Column(Modifier.textureOver(colors.floatingSurface).verticalScroll(rememberScrollState()).padding(24.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.History, null, Modifier.size(20.dp), tint = colors.primary)
                 Spacer(Modifier.width(8.dp))

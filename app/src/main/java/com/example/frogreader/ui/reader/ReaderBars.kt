@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -101,6 +100,7 @@ import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.parser.EpubSourceDestination
 import com.example.frogreader.ui.theme.appColorSchemeFor
 import com.example.frogreader.ui.theme.isDark
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -877,7 +877,7 @@ internal fun ReaderBottomBar(
                                     Column(
                                         Modifier
                                             .fillMaxSize()
-                                            .background(colors.chrome)
+                                            .texturedBackground(colors.chrome)
                                             .then(
                                                 if (appSettings.expandReaderPanelsOnSwipe) {
                                                     Modifier.nestedScroll(panelNestedScroll)

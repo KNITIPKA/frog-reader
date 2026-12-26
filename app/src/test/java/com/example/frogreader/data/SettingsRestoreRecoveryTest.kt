@@ -77,11 +77,11 @@ class SettingsRestoreRecoveryTest {
             val texture = mode == BackupMode.DATA
             val appearance = AppSettings(theme = AppTheme.SEPIA, followSystemTheme = false,
                 viewMode = LibraryViewMode.LIST, compactList = true, libraryColumns = 5,
-                backgroundTexture = texture)
+                backgroundTexture = texture, pageTexture = texture)
             store.applyBackupSettings(BackupSettings(reader, appearance))
             val bytes = ByteArrayOutputStream()
             BackupArchive.write(bytes, root, store.snapshotForBackup(), mode, "test", 1L)
-            store.applyBackupSettings(BackupSettings(app = AppSettings(backgroundTexture = !texture)))
+            store.applyBackupSettings(BackupSettings(app = AppSettings(backgroundTexture = !texture, pageTexture = !texture)))
             val target = directory.newFolder("restored-$mode")
             try {
                 val saved = BackupArchive.restore(bytes.toByteArray().inputStream(), target)

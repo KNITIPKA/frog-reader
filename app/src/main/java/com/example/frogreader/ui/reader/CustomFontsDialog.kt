@@ -66,6 +66,7 @@ import com.example.frogreader.data.groupCustomFonts
 import com.example.frogreader.data.model.EmbeddedFont
 import com.example.frogreader.ui.theme.customFontPreviewFamily
 import com.example.frogreader.ui.theme.floatingSurface
+import com.example.frogreader.ui.theme.textureOver
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -204,8 +205,9 @@ internal fun CustomFontDialogSurface(modifier: Modifier = Modifier, content: @Co
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, scheme.outlineVariant),
         modifier = modifier,
-        content = content,
-    )
+    ) {
+        Box(Modifier.textureOver(scheme.floatingSurface), propagateMinConstraints = true) { content() }
+    }
 }
 
 /** Separate from Dialog so native previews can inspect both navigation levels. */

@@ -44,6 +44,7 @@ import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.contrastRatio
 import com.example.frogreader.ui.reader.readableReaderForeground
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.ceil
 
 private const val MinimumContrast = 4.6f
@@ -149,7 +150,7 @@ internal fun Modifier.pdfChromeSurface(
             } else null
             pdfBackdropFill(backdrop.takeIf { effect != null }, fill, shape = shape, contrastEffect = effect)
         }
-        PdfToolbarAppearance.SOLID -> clip(shape).background(colors.tint)
+        PdfToolbarAppearance.SOLID -> clip(shape).texturedBackground(colors.tint)
     }
     // Full-width docked bars separate cleanly along the page-facing edge(s) only.
     val lightSolid = colors.appearance == PdfToolbarAppearance.SOLID && !colors.lightInk

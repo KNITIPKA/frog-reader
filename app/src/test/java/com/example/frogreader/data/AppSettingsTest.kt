@@ -15,6 +15,14 @@ class AppSettingsTest {
         assertEquals(false, json.decodeFromString<AppSettings>(saved).backgroundTexture)
     }
 
+    @Test
+    fun `grain under the text is off until it is asked for`() {
+        val json = kotlinx.serialization.json.Json
+        assertEquals(false, json.decodeFromString<AppSettings>("{}").pageTexture)
+        val saved = json.encodeToString(AppSettings.serializer(), AppSettings(pageTexture = true))
+        assertEquals(true, json.decodeFromString<AppSettings>(saved).pageTexture)
+    }
+
 
     @Test
     fun `all three page counter modes survive serialization`() {

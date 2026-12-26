@@ -83,6 +83,8 @@ import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHandles
 import com.example.frogreader.ui.reader.selection.range
 import com.example.frogreader.ui.reader.selection.rememberReaderHighlights
+import com.example.frogreader.ui.theme.LocalPageTexture
+import com.example.frogreader.ui.theme.textureOver
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -1025,7 +1027,8 @@ internal fun PagedReader(
                             quoteColors = remember(colors) { QuoteColor.entries.associateWith(colors::quoteHighlight) },
                             selectionColor = colors.selection,
                         )
-                        Box(Modifier.fillMaxSize()) {
+                        // Inside the page, so the grain moves and bends together with the sheet.
+                        Box(Modifier.fillMaxSize().textureOver(colors.background, LocalPageTexture.current)) {
                             PageView(
                                 page = pages[contentPageIndex],
                                 settings = renderSettings,
@@ -1080,6 +1083,7 @@ internal fun PagedReader(
                             contentPadding = completionPadding,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .textureOver(colors.background, LocalPageTexture.current)
                                 .navigationBarsPadding()
                                 .imePadding(),
                         )

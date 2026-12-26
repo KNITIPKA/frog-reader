@@ -133,6 +133,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.AppTheme
@@ -157,6 +158,8 @@ import com.example.frogreader.ui.theme.readingPageBackground
 import com.example.frogreader.ui.theme.readingPageText
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.ReadingMode
+import com.example.frogreader.ui.theme.takesTexture
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -389,7 +392,7 @@ private fun ContentsTab(
             .fillMaxSize()
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerLow),
+            .texturedBackground(scheme.surfaceContainerLow),
     ) {
         if (!ready.globalCoordinatesReady) Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -1357,6 +1360,22 @@ fun ReaderSettingsControls(
             colors = colors,
             onSelect = { style -> onUpdateApp { it.copy(readerChromeStyle = style) } },
         )
+
+        // A matter of taste, not of reading: it stays last.
+        Spacer(Modifier.height(20.dp))
+        val grainy = colors.background.takesTexture
+        SettingsGroup(colors) {
+            SettingToggleRow(
+                icon = frogIcon(R.drawable.ic_fr_grip),
+                title = stringResource(R.string.reader_page_texture),
+                subtitle = stringResource(if (grainy) R.string.reader_page_texture_hint else R.string.reader_page_texture_black),
+                colors = colors,
+                // The choice is kept for the other themes.
+                checked = appSettings.pageTexture && grainy,
+                enabled = grainy,
+                onCheckedChange = { checked -> onUpdateApp { it.copy(pageTexture = checked) } },
+            )
+        }
 
         Spacer(Modifier.height(24.dp))
     }

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -22,6 +23,7 @@ import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -69,13 +71,20 @@ internal fun MarkdownBundleLinkSheet(
         containerColor = colors.chrome,
         contentColor = colors.onChrome,
         tonalElevation = 0.dp,
+        dragHandle = null,
+        // Padded below instead, so the grain reaches the bottom of the screen.
+        contentWindowInsets = { WindowInsets(0) },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy, shouldDismissOnClickOutside = !busy),
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxContentHeight()),
+            modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxContentHeight()).texturedBackground(colors.chrome)
+                .windowInsetsPadding(BottomSheetDefaults.windowInsets),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+            }
             item {
                 Text(
                     stringResource(R.string.markdown_link_missing_title),

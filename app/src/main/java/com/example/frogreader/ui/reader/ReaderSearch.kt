@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,6 +60,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.ui.theme.texturedBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -216,7 +216,7 @@ fun ReaderSearchOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .texturedBackground(colors.background)
                 // Swallow taps AND drags so nothing reaches the reader
                 // underneath (a horizontal swipe would turn pages unseen).
                 .pointerInput(Unit) { detectTapGestures { } }

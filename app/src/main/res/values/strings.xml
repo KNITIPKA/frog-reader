@@ -1095,4 +1095,7 @@
     <string name="reading_log_edit_short">Edit</string>
     <string name="settings_texture">Background texture</string>
     <string name="settings_texture_hint">Subtle grain matched to your theme</string>
+    <string name="reader_page_texture">Page texture</string>
+    <string name="reader_page_texture_hint">Subtle paper grain under the text</string>
+    <string name="reader_page_texture_black">Not used in this theme, black stays pure black</string>
 </resources>

@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.ui.theme.farEdge
+import com.example.frogreader.ui.theme.textureOver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -199,7 +200,8 @@ internal fun ReaderBarSurface(
         tonalElevation = 0.dp,
         modifier = modifier.then(edgeShadow),
     ) {
-        Column(modifier = darkEdgeDivider) {
+        val grain = if (showContainer) Modifier.textureOver(containerColor) else Modifier
+        Column(modifier = grain.then(darkEdgeDivider)) {
             content()
         }
     }

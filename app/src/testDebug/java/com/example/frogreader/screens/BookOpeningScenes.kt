@@ -138,6 +138,50 @@ internal fun AppDriver.pageCurl(app: FrogReaderApp) {
     settle(1_500)
 }
 
+/** Grain on the menus of the reader, and on the page once its own switch is on. */
+internal fun AppDriver.readerTexture(app: FrogReaderApp) {
+    runBlocking { app.bookRepository.saveReaderSettings("piranesi", ReaderSettings(pageTurnAnimation = PageTurnAnimation.PAGE_CURL)) }
+    numberedBooks(app)
+    touchAndLift(HeroX, HeroY)
+    settle(3_000)
+    shot("38_grain_a_page")
+    touchAndLift(.5f, .5f)
+    settle(1_500)
+    shot("38_grain_b_menus")
+    click("Contents")
+    settle(1_500)
+    shot("38_grain_c_contents")
+    click("Quotes")
+    shot("38_grain_d_quotes")
+    click("Reading settings")
+    settle(1_500)
+    shot("38_grain_e_settings")
+    settings { it.copy(pageTexture = true) }
+    touchAndLift(HeroX, HeroY)
+    settle(3_000)
+    shot("38_grain_f_page_on")
+    touchAndLift(.5f, .5f)
+    settle(1_500)
+    click("Search")
+    shot("38_grain_g_search")
+    back()
+    click("Reading settings")
+    settle(1_500)
+    // The switch of the page is the last one, so the panel is opened in full and scrolled to its end.
+    drag(.5f, .45f, .02f)
+    settle(1_000)
+    repeat(6) { drag(.5f, .7f, .2f) }
+    settle()
+    shot("38_grain_h_settings_on")
+    back()
+    touchAndLift(.5f, .4f)
+    settle(1_500)
+    drag(.9f, .8f, .8f, steps = 0, lift = false)
+    repeat(12) { moveFinger(.9f - .05f * it, .8f - .01f * it) }
+    shot("38_grain_i_curl", 0)
+    touchCancel()
+}
+
 /** The way back into the card in the bar: with the button, the back gesture and the header pulled down. */
 internal fun AppDriver.bookClosing(app: FrogReaderApp) {
     numberedBooks(app)
