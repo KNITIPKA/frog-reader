@@ -1,9 +1,11 @@
 package com.example.frogreader.ui.reader
 
+import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.semantics.pageLeft
 import androidx.compose.ui.semantics.pageRight
 import androidx.compose.ui.semantics.scrollBy
@@ -40,9 +43,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -100,11 +104,16 @@ internal class PageCurlTouch {
         }
     }
 
-    fun startGesture(page: Int, pageCount: Int, backward: Boolean, rtl: Boolean, heightToWidth: Float): Boolean {
+    /** [startX] is where the movement was recognised, so the sheet does not jump by the touch slop. */
+    fun startGesture(
+        page: Int, pageCount: Int, backward: Boolean, rtl: Boolean, heightToWidth: Float,
+        startX: Float? = null,
+    ): Boolean {
         val target = page + if (backward) -1 else 1
-        val start = drag ?: return false
+        val start = drag?.let { if (startX == null) it else it.copy(startX = startX) } ?: return false
         if (!pressed || !followsPointer || target !in 0 until pageCount) return false
         val turn = PageCurlGesture(page, backward, rtl, start.startX, start.startY, heightToWidth)
+        drag = start
         gesture = turn
         gestureProgress = turn.progress
         releasePage = null
@@ -200,7 +209,7 @@ internal fun Modifier.pageCurlGestures(touch: PageCurlTouch, pager: PagerState, 
                 val height = size.height.coerceAtLeast(1).toFloat()
                 val origin = pager.currentPage
                 val velocity = VelocityTracker()
-                velocity.addPosition(down.uptimeMillis, down.position)
+                velocity.addPointerInputChange(down)
                 touch.begin(origin, pager.currentPageOffsetFraction, down.position.x / width, down.position.y / height)
                 var owned: PageCurlGesture? = null
                 var cancelled = false
@@ -214,11 +223,16 @@ internal fun Modifier.pageCurlGestures(touch: PageCurlTouch, pager: PagerState, 
                         // the inner pinch handler. A claimed pointer is theirs.
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val pointer = event.changes.firstOrNull { it.id == down.id }
+                        if (event.changes.count { it.pressed } > 1 && owned?.isUnderWay == true) {
+                            // A second thumb that lands early during quick turning
+                            // must not throw back a sheet already on its way.
+                            break
+                        }
                         if (event.changes.count { it.pressed } > 1 || pointer == null || pointer.isConsumed) {
                             cancelled = true
                             break
                         }
-                        velocity.addPosition(pointer.uptimeMillis, pointer.position)
+                        velocity.addPointerInputChange(pointer)
                         if (!pointer.pressed) {
                             if (owned != null) {
                                 touch.move(pointer.position.x / width, pointer.position.y / height)
@@ -226,14 +240,18 @@ internal fun Modifier.pageCurlGestures(touch: PageCurlTouch, pager: PagerState, 
                             }
                             break
                         }
-                        if (owned == null && (pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                            val delta = pointer.position - down.position
+                        val delta = pointer.position - down.position
+                        val slop = viewConfiguration.touchSlop
+                        if (delta.getDistance() > slop && (owned == null || owned.startedWrongWay(slop / width))) {
                             val backward = PageCurlGesture.isBackward(down.position.x / width, delta.x, delta.y, rtl)
-                            if (!touch.startGesture(origin, pager.pageCount, backward, rtl, height / width)) {
-                                cancelled = true
-                                break
+                            if (owned == null || backward != owned.backward) {
+                                // There may be no page on this side of the book.
+                                // The finger can still turn to the other side.
+                                val from = down.position.x + delta.x / delta.getDistance() * slop
+                                if (touch.startGesture(origin, pager.pageCount, backward, rtl, height / width, from / width)) {
+                                    owned = touch.gesture
+                                }
                             }
-                            owned = touch.gesture
                         }
                         if (owned != null) {
                             touch.move(pointer.position.x / width, pointer.position.y / height)
@@ -245,11 +263,10 @@ internal fun Modifier.pageCurlGestures(touch: PageCurlTouch, pager: PagerState, 
                     val turn = owned
                     if (turn != null && touch.gesture === turn) {
                         val pointerVelocity = velocity.calculateVelocity()
-                        val speed = turn.inwardVelocity(pointerVelocity.x / width)
+                        val target = turn.releaseTarget(turn.inwardVelocity(pointerVelocity.x / width), cancelled)
                         val progressVelocity = if (cancelled) 0f else turn.progressVelocity(
-                            pointerVelocity.x / width, pointerVelocity.y / width,
+                            pointerVelocity.x / width, pointerVelocity.y / width, target,
                         )
-                        val target = turn.releaseTarget(speed, cancelled)
                         touch.settleTo(turn, target)
                         touch.settleJob = gestureScope.launch {
                             try {
@@ -321,10 +338,14 @@ internal fun PaperPage(
     content: @Composable () -> Unit,
 ) {
     val pageLayer = rememberGraphicsLayer()
+    val reverseLayer = rememberGraphicsLayer()
     val renderer = remember(colors) { PageCurlRenderer(colors) }
     // Offscreen rasterization is cached by HWUI. No Bitmap readback/upload,
     // saveLayer, blur effect or per-frame text layout is needed for the bend.
     pageLayer.compositingStrategy = CompositingStrategy.Offscreen
+    // The same page as faint ink showing through the paper. Only the turning sheet records it.
+    reverseLayer.compositingStrategy = CompositingStrategy.Offscreen
+    reverseLayer.alpha = 0.08f
 
     Box(
         Modifier.fillMaxSize()
@@ -350,10 +371,10 @@ internal fun PaperPage(
                     drawLayer(pageLayer)
                 } else {
                     when (pageIndex) {
-                        session.sheetIndex -> renderer.draw(
-                            this, pageLayer,
-                            session.progress, touch, rtl,
-                        )
+                        session.sheetIndex -> {
+                            reverseLayer.record { drawLayer(pageLayer) }
+                            renderer.draw(this, pageLayer, reverseLayer, session.progress, touch, rtl)
+                        }
                         session.sheetIndex + 1 -> drawLayer(pageLayer)
                     }
                 }
@@ -379,24 +400,15 @@ private const val FLAT_EPSILON = PageCurlSession.FLAT_EPSILON
 private class PageCurlRenderer(colors: ReaderColors) {
     private val geometry = PageCurlGeometry()
     private val matrix = Matrix()
-    private val lightingMatrix = Matrix()
-    private val lightingValues = FloatArray(9)
     private val clip = Path()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val paper = lerp(
         colors.background, colors.text,
         if (colors.background.luminance() < 0.1f) 0.085f else 0.025f,
     ).toArgb()
-    private val flatBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = paper
-        alpha = (255f * 0.92f).toInt()
-    }
+    private val face = colors.background.toArgb()
     private val shade = colors.shadow.toArgb()
-    private val flatBackShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = shade
-        alpha = (255f * 0.045f).toInt()
-    }
     private val highlight = if (colors.background.luminance() < 0.1f) {
         colors.text.toArgb()
     } else {
@@ -407,21 +419,19 @@ private class PageCurlRenderer(colors: ReaderColors) {
         intArrayOf(colors.shadow.copy(alpha = 0.28f).toArgb(), colors.shadow.copy(alpha = 0f).toArgb()),
         null, Shader.TileMode.CLAMP,
     )
-    // One gradient across the whole cylinder keeps illumination continuous at
-    // strip boundaries. The shaders and their stop arrays are built only once.
-    private val backLighting = cylinderGradient(paper) { normal ->
-        if (normal < 0f) min(-normal * 3f, 0.92f) else 0f
-    }
-    private val frontLighting = cylinderGradient(shade) { normal ->
-        (1f - abs(normal)) * 0.24f + max(-normal, 0f) * 0.045f
-    }
-    private val rimLighting = cylinderGradient(highlight) { normal ->
-        kotlin.math.sqrt(1f - normal * normal) * max(normal, 0f) * 0.08f
-    }
-
+    // Paper lying over its own page: densest right at the edge, then a long soft end.
+    private val flapShadowColors = intArrayOf(
+        colors.shadow.copy(alpha = 0.20f).toArgb(),
+        colors.shadow.copy(alpha = 0.07f).toArgb(),
+        colors.shadow.copy(alpha = 0f).toArgb(),
+    )
+    private val flapShadowStops = floatArrayOf(0f, 0.4f, 1f)
+    private val flapSideShadow = LinearGradient(0f, 0f, 1f, 0f, flapShadowColors, flapShadowStops, Shader.TileMode.CLAMP)
+    private val flapCornerShadow = RadialGradient(0f, 0f, 1f, flapShadowColors, flapShadowStops, Shader.TileMode.CLAMP)
     fun draw(
         scope: DrawScope,
         layer: GraphicsLayer,
+        reverse: GraphicsLayer,
         progress: Float,
         touch: PageCurlTouch,
         mirrored: Boolean,
@@ -439,41 +449,40 @@ private class PageCurlRenderer(colors: ReaderColors) {
         )
         val canvas = scope.drawContext.canvas.nativeCanvas
 
-        updateLighting(width, height)
         drawShadow(scope, width, height)
-        paint.alpha = 255
+        var flapShadowDrawn = false
         for (i in 0 until geometry.stripCount) {
             val strip = geometry.strips[i]
+            // Above the side that faces the reader, below the paper turned over it.
+            if (strip.normalZ <= 0f && !flapShadowDrawn) {
+                flapShadowDrawn = true
+                drawFlapShadow(canvas, width, height)
+            }
             if (!intersectsViewport(strip.destination, width, height)) continue
             if (!matrix.setPolyToPoly(strip.source, 0, strip.destination, 0, 4)) continue
             val save = canvas.save()
             try {
-                canvas.concat(matrix)
-                buildClip(strip.source)
+                buildClip(strip, last = i == geometry.stripCount - 1)
                 canvas.clipPath(clip)
-                canvas.clipRect(0f, 0f, width, height)
-                scope.drawLayer(layer)
-
-                // The reversed texture is faint ink seen through the back of
-                // the paper. Opaque paper also makes the fold readable in OLED.
-                if (strip.normalZ == -1f) {
-                    // The reverse flat face has one material at every radius,
-                    // including a sharp contact fold. A radius==0 switch to
-                    // an unshaded material made this whole triangle blink.
-                    canvas.drawRect(0f, 0f, width, height, flatBackPaint)
-                    canvas.drawRect(0f, 0f, width, height, flatBackShadePaint)
-                } else if (strip.normalZ < 0f) {
-                    paint.shader = backLighting
-                    canvas.drawRect(0f, 0f, width, height, paint)
-                }
-                // Lighting follows the cylinder normal, not screen position.
-                if (strip.normalZ > -1f && strip.normalZ < 1f) {
-                    paint.shader = frontLighting
-                    canvas.drawRect(0f, 0f, width, height, paint)
-                }
-                if (strip.normalZ > 0f && strip.normalZ < 1f) {
-                    paint.shader = rimLighting
-                    canvas.drawRect(0f, 0f, width, height, paint)
+                canvas.concat(matrix)
+                // Lighting follows the cylinder normal, not screen position. A strip is
+                // a few pixels wide: one plain colour looks like a gradient there, and
+                // gradients over every strip took most of the frame time on a phone.
+                val normal = strip.normalZ
+                val bare = ridgeCover(normal)
+                if (normal > 0f) {
+                    if (bare < 1f) {
+                        scope.drawLayer(layer)
+                        if (normal < 1f) fill(canvas, width, height, lightColor(normal), 1f)
+                    }
+                    if (bare > 0f) fill(canvas, width, height, lit(face, normal), bare)
+                } else {
+                    // Opaque paper, already in its shade, then its faint ink. A page or
+                    // a shade laid separately shines through between strips as lines.
+                    val lit = lit(paper, normal)
+                    fill(canvas, width, height, lit, 1f)
+                    if (bare < 1f) scope.drawLayer(reverse)
+                    if (bare > 0f && bare < 1f) fill(canvas, width, height, lit, bare)
                 }
             } finally {
                 canvas.restoreToCount(save)
@@ -481,34 +490,52 @@ private class PageCurlRenderer(colors: ReaderColors) {
         }
     }
 
-    private fun cylinderGradient(color: Int, opacity: (Float) -> Float): LinearGradient = LinearGradient(
-        0f, 0f, 1f, 0f,
-        IntArray(PageCurlGeometry.CURVE_SEGMENTS + 1) { step ->
-            val normal = cos(Math.PI.toFloat() * step / PageCurlGeometry.CURVE_SEGMENTS)
-            val alpha = (255f * opacity(normal).coerceIn(0f, 1f)).toInt()
-            (color and 0x00FFFFFF) or (alpha shl 24)
-        },
-        null, Shader.TileMode.CLAMP,
-    )
+    /**
+     * How much bare paper hides the ink next to the ridge. Letters are squeezed there
+     * into less than a pixel, which the screen shows as a dotted line along the fold.
+     */
+    private fun ridgeCover(normal: Float): Float {
+        val part = ((0.4f - abs(normal)) / 0.25f).coerceIn(0f, 1f)
+        return part * part * (3f - 2f * part)
+    }
 
-    private fun updateLighting(width: Float, height: Float) {
-        if (geometry.radius <= 0f) return
-        val direction = if (geometry.mirrored) -1f else 1f
-        val bendLength = Math.PI.toFloat() * geometry.radius
-        val startX = geometry.normalX * (geometry.foldStart - width * 0.5f) + width * 0.5f
-        lightingValues[0] = direction * geometry.normalX * bendLength
-        lightingValues[1] = -direction * geometry.normalY
-        lightingValues[2] = if (geometry.mirrored) width - startX else startX
-        lightingValues[3] = geometry.normalY * bendLength
-        lightingValues[4] = geometry.normalX
-        lightingValues[5] = geometry.normalY * (geometry.foldStart - width * 0.5f) + height * 0.5f
-        lightingValues[6] = 0f
-        lightingValues[7] = 0f
-        lightingValues[8] = 1f
-        lightingMatrix.setValues(lightingValues)
-        backLighting.setLocalMatrix(lightingMatrix)
-        frontLighting.setLocalMatrix(lightingMatrix)
-        rimLighting.setLocalMatrix(lightingMatrix)
+    private fun fill(canvas: Canvas, width: Float, height: Float, color: Int, opacity: Float) {
+        fillPaint.color = color
+        if (opacity < 1f) fillPaint.alpha = (255f * opacity).roundToInt()
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+    }
+
+    /** How much of its shade and of the light on its ridge a part of the roll gets. */
+    private fun darkness(normal: Float) = (1f - abs(normal)) * 0.24f + max(-normal, 0f) * 0.045f
+    private fun shine(normal: Float) = sqrt(1f - normal * normal) * max(normal, 0f) * 0.08f
+
+    /** Shade and light as one translucent colour, for a page with its text. */
+    private fun lightColor(normal: Float): Int {
+        val light = shine(normal)
+        val shaded = darkness(normal) * (1f - light)
+        val alpha = light + shaded
+        if (alpha <= 0f) return 0
+        return mix((alpha * 255f).roundToInt()) { shift ->
+            (channel(highlight, shift) * light + channel(shade, shift) * shaded) / alpha
+        }
+    }
+
+    /** Bare paper under the same shade and light. */
+    private fun lit(base: Int, normal: Float): Int {
+        val light = shine(normal)
+        val dark = darkness(normal)
+        return mix(255) { shift ->
+            channel(highlight, shift) * light +
+                (channel(shade, shift) * dark + channel(base, shift) * (1f - dark)) * (1f - light)
+        }
+    }
+
+    private fun channel(color: Int, shift: Int) = color shr shift and 0xFF
+
+    private inline fun mix(alpha: Int, value: (Int) -> Float): Int {
+        var color = alpha shl 24
+        for (shift in 0..16 step 8) color = color or (value(shift).roundToInt().coerceIn(0, 255) shl shift)
+        return color
     }
 
     private fun drawShadow(scope: DrawScope, width: Float, height: Float) {
@@ -527,7 +554,7 @@ private class PageCurlRenderer(colors: ReaderColors) {
             canvas.translate(width * 0.5f, height * 0.5f)
             canvas.rotate(Math.toDegrees(kotlin.math.atan2(geometry.normalY, geometry.normalX).toDouble()).toFloat())
             canvas.translate(-width * 0.5f, -height * 0.5f)
-            canvas.translate(geometry.foldStart + geometry.radius * 0.85f, geometry.axisMin)
+            canvas.translate(geometry.shadowStart, geometry.axisMin)
             canvas.scale(span, geometry.axisMax - geometry.axisMin)
             shadowPaint.shader = shadow
             shadowPaint.alpha = (255f * geometry.shadowOpacity).toInt()
@@ -537,16 +564,69 @@ private class PageCurlRenderer(colors: ReaderColors) {
         }
     }
 
-    private fun buildClip(source: FloatArray) {
-        // A subpixel overlap avoids hairline cracks between separately clipped
-        // strips. Map the original corners, expand only the source clipping.
-        val dx = geometry.normalX * 0.35f * if (geometry.mirrored) -1f else 1f
-        val dy = geometry.normalY * 0.35f
+    /** The free edges of the folded-over part, drawn in its own plane around the page it is a part of. */
+    private fun drawFlapShadow(canvas: Canvas, width: Float, height: Float) {
+        val flap = geometry.strips[geometry.stripCount - 1]
+        if (geometry.flapShadowOpacity <= 0.01f || flap.normalZ != -1f) return
+        if (!matrix.setPolyToPoly(flap.source, 0, flap.destination, 0, 4)) return
+        val span = width * 0.075f
+        val save = canvas.save()
+        try {
+            canvas.concat(matrix)
+            // From the ridge on: the rest of the page's outline is not near this plane.
+            val outX = geometry.normalX * width * if (geometry.mirrored) -1f else 1f
+            val outY = geometry.normalY * width
+            val source = flap.source
+            clip.rewind()
+            val backX = outX * geometry.radius / width
+            val backY = outY * geometry.radius / width
+            clip.moveTo(source[0] - backX, source[1] - backY)
+            clip.lineTo(source[2] + outX, source[3] + outY)
+            clip.lineTo(source[4] + outX, source[5] + outY)
+            clip.lineTo(source[6] - backX, source[7] - backY)
+            clip.close()
+            canvas.clipPath(clip)
+            shadowPaint.alpha = (255f * geometry.flapShadowOpacity).toInt()
+            val free = if (geometry.mirrored) 0f else width
+            val away = if (geometry.mirrored) -span else span
+            shadowPaint.shader = flapSideShadow
+            drawUnit(canvas, free, 0f, away, height, 0f)
+            // The unit gradient runs along x: turned, it covers the top and bottom edges.
+            drawUnit(canvas, 0f, 0f, span, width, -90f)
+            drawUnit(canvas, 0f, height, span, -width, 90f)
+            shadowPaint.shader = flapCornerShadow
+            drawUnit(canvas, free, 0f, away, -span, 0f)
+            drawUnit(canvas, free, height, away, span, 0f)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private fun drawUnit(canvas: Canvas, x: Float, y: Float, scaleX: Float, scaleY: Float, turn: Float) {
+        val save = canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(turn)
+        canvas.scale(scaleX, scaleY)
+        canvas.drawRect(0f, 0f, 1f, 1f, shadowPaint)
+        canvas.restoreToCount(save)
+    }
+
+    /**
+     * Strips are clipped one by one and their smoothed borders would let the page
+     * below shine through. Each strip therefore reaches a pixel under the next one.
+     * On the screen, not in the page: a clip seen in perspective is much slower.
+     */
+    private fun buildClip(strip: PageCurlGeometry.Strip, last: Boolean) {
+        val seen = strip.destination
+        // Past the ridge the paper runs back over itself.
+        val overlap = if (last) 0f else if (strip.normalZ < 0f) -1f else 1f
+        val dx = geometry.normalX * if (geometry.mirrored) -overlap else overlap
+        val dy = geometry.normalY * overlap
         clip.rewind()
-        clip.moveTo(source[0] - dx, source[1] - dy)
-        clip.lineTo(source[2] + dx, source[3] + dy)
-        clip.lineTo(source[4] + dx, source[5] + dy)
-        clip.lineTo(source[6] - dx, source[7] - dy)
+        clip.moveTo(seen[0], seen[1])
+        clip.lineTo(seen[2] + dx, seen[3] + dy)
+        clip.lineTo(seen[4] + dx, seen[5] + dy)
+        clip.lineTo(seen[6], seen[7])
         clip.close()
     }
 

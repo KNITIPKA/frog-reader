@@ -265,6 +265,46 @@ class PageCurlSessionTest {
     }
 
     @Test
+    fun `the last movement of the finger decides whether the page turns`() {
+        for (rtl in listOf(false, true)) for (backward in listOf(false, true)) {
+            val away = if (rtl xor backward) 1f else -1f
+            val startX = if (away > 0f) 0.1f else 0.9f
+            val turned = if (backward) 142 else 144
+            fun release(inward: Float, speed: Float, vertical: Float = 0f): Int {
+                val turn = PageCurlGesture(143, backward, rtl, startX, 0.5f, 2f)
+                turn.move(startX + away * inward, 0.5f + vertical / 2f)
+                return turn.releaseTarget(speed)
+            }
+            assertEquals("a short flick", turned, release(0.04f, 1.2f))
+            assertEquals("a slanted flick", turned, release(0.1f, 1.2f, vertical = 0.15f))
+            assertEquals("a flick along the page", 143, release(0.05f, 0.8f, vertical = 0.6f))
+            assertEquals("a slow pull over a third", turned, release(0.35f, 0f))
+            assertEquals("a slow small pull", 143, release(0.2f, 0.1f))
+            assertEquals("a change of mind", 143, release(0.7f, -1f))
+            assertEquals("beyond the start", 143, release(-0.1f, 2f))
+        }
+    }
+
+    @Test
+    fun `a finger that trembles the wrong way first may still choose the other page`() {
+        val touch = PageCurlTouch()
+        touch.begin(143, 0f, 0.6f, 0.5f)
+        assertTrue(touch.startGesture(143, 369, backward = true, rtl = false, heightToWidth = 2f, startX = 0.62f))
+        touch.move(0.625f, 0.5f)
+        assertFalse(touch.gesture!!.startedWrongWay(0.02f))
+        touch.move(0.57f, 0.5f)
+        assertTrue(touch.gesture!!.startedWrongWay(0.02f))
+        assertTrue(touch.startGesture(143, 369, backward = false, rtl = false, heightToWidth = 2f, startX = 0.58f))
+        touch.move(0.2f, 0.5f)
+        assertEquals(144, touch.gesture!!.releaseTarget(0f))
+        // A sheet that has really been pulled stays the same one until the finger lifts.
+        val pulled = PageCurlGesture(143, false, false, 0.9f, 0.5f, 2f)
+        pulled.move(0.6f, 0.5f)
+        pulled.move(0.99f, 0.5f)
+        assertFalse(pulled.startedWrongWay(0.02f))
+    }
+
+    @Test
     fun `vertical pulls cannot navigate and cancelled or boundary gestures keep their origin`() {
         for (rtl in listOf(false, true)) {
             for (backward in listOf(false, true)) {

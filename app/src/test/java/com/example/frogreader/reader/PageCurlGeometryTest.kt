@@ -329,6 +329,56 @@ class PageCurlGeometryTest {
     }
 
     @Test
+    fun `paper never races ahead of the finger wherever the page is taken`() {
+        val width = 1080f
+        for (rtl in listOf(false, true)) for (start in listOf(0.95f, 0.8f, 0.5f, 0.3f)) {
+            val geometry = PageCurlGeometry()
+            fun edgeAt(travel: Float): Float {
+                val x = if (rtl) 1f - start + travel else start - travel
+                val drag = PageCurlDrag(if (rtl) 1f - start else start, 0.5f, x, 0.5f, travel / 2f)
+                geometry.update(width, 2400f, travel / 2f, 0.5f, rtl, drag)
+                return projectBackPoint(geometry, if (rtl) 0f else width, 1200f).first.let { if (rtl) width - it else it }
+            }
+            var previous = width
+            val step = 0.005f
+            for (index in 1..((start - 0.02f) / step).toInt()) {
+                val edge = edgeAt(index * step)
+                val ran = previous - edge
+                assertTrue("from $start: the edge ran $ran px for a ${step * width} px finger", ran in -0.1f..step * width * 2.6f)
+                previous = edge
+            }
+            // Taken anywhere but at the very spine, it ends up under the finger.
+            if (start >= 0.5f) assertEquals(0.02f * width, previous, width * 0.02f)
+        }
+    }
+
+    @Test
+    fun `a page coming back shows its ridge under the finger`() {
+        val width = 1080f
+        for (rtl in listOf(false, true)) for (travel in listOf(0.2f, 0.35f, 0.5f, 0.7f)) {
+            val start = 0.15f
+            val logicalX = start + travel
+            val drag = PageCurlDrag(if (rtl) 1f - start else start, 0.5f, if (rtl) 1f - logicalX else logicalX, 0.5f, 1f - travel)
+            val geometry = PageCurlGeometry()
+            geometry.update(width, 2400f, 1f - travel, 0.5f, rtl, drag, backward = true)
+            val seen = geometry.strips.take(geometry.stripCount).maxOf { strip ->
+                maxOf(if (rtl) width - strip.destination[0] else strip.destination[0], if (rtl) width - strip.destination[2] else strip.destination[2])
+            }
+            assertEquals(logicalX * width, seen, width * 0.01f)
+        }
+    }
+
+    @Test
+    fun `a short pull lifts the edge softly and only a folded page shades itself`() {
+        val geometry = PageCurlGeometry()
+        geometry.update(1080f, 2400f, 0.02f, 0.5f, false, PageCurlDrag(0.96f, 0.5f, 0.92f, 0.5f, 0.02f))
+        assertTrue("The first centimetre is a crease: ${geometry.radius} px", geometry.radius > 25f)
+        assertEquals(0f, geometry.flapShadowOpacity, 0f)
+        geometry.update(1080f, 2400f, 0.3f, 0.5f, false, PageCurlDrag(0.96f, 0.5f, 0.36f, 0.5f, 0.3f))
+        assertEquals(1f, geometry.flapShadowOpacity, 0f)
+    }
+
+    @Test
     fun `entire spine stays fixed during corner drags and settling in both reading directions`() {
         val geometry = PageCurlGeometry()
         for ((width, height) in listOf(1080f to 2400f, 240f to 2560f, 2560f to 240f)) {
@@ -467,11 +517,28 @@ class PageCurlGeometryTest {
         assertArrayEquals(geometry.strips[0].source, geometry.strips[0].destination, 0.001f)
     }
 
-    /** Interpolate the rendered reverse flat face, independently of its fold math. */
+    /**
+     * Interpolate the rendered strip a point of the page lies on: the folded-over
+     * part, or still the roll while the edge has only been lifted.
+     */
     private fun projectBackPoint(geometry: PageCurlGeometry, x: Float, y: Float): Pair<Float, Float> {
-        val strip = geometry.strips[geometry.stripCount - 1]
-        assertEquals(-1f, strip.normalZ, 0f)
-        return projectFlatPoint(strip, x, y)
+        fun across(px: Float, py: Float) = geometry.normalX.toDouble() * (if (geometry.mirrored) -px else px) + geometry.normalY.toDouble() * py
+        fun along(px: Float, py: Float) = -geometry.normalY.toDouble() * (if (geometry.mirrored) -px else px) + geometry.normalX.toDouble() * py
+        val strip = geometry.strips.take(geometry.stripCount).last { across(it.source[0], it.source[1]) <= across(x, y) + 0.0001 }
+        val source = strip.source
+        val from = across(source[0], source[1])
+        val u = (across(x, y) - from) / (across(source[2], source[3]) - from)
+        val top = along(source[0], source[1])
+        val v = (along(x, y) - top) / (along(source[6], source[7]) - top)
+        assertTrue("Point ($x, $y) is not on the last strips: u=$u v=$v", u < 1.0 + 0.001 / (across(source[2], source[3]) - from) && v in -0.001..1.001)
+        val seen = strip.destination
+        // A strip of the roll rises towards the reader, so its far edge is drawn longer.
+        fun seenAt(axis: Int): Float {
+            val near = seen[axis] + v * (seen[6 + axis] - seen[axis])
+            val far = seen[2 + axis] + v * (seen[4 + axis] - seen[2 + axis])
+            return (near + u * (far - near)).toFloat()
+        }
+        return seenAt(0) to seenAt(1)
     }
 
     private fun projectFlatPoint(strip: PageCurlGeometry.Strip, x: Float, y: Float): Pair<Float, Float> {

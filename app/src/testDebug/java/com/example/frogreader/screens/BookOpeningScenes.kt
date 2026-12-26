@@ -2,6 +2,8 @@ package com.example.frogreader.screens
 
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.PageTurnAnimation
+import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.model.ReadingProgress
 import java.io.File
@@ -96,6 +98,44 @@ internal fun AppDriver.cameraBand(app: FrogReaderApp) {
     cameraInScreen(CameraTop)
     shot("36_band_off")
     settings { it.copy(readerChromeStyle = ReaderChromeStyle.FLOATING) }
+}
+
+/** Pages of a real book turned with Curl: dragged slowly by the side and by a corner, flicked, let go halfway and turned back. */
+internal fun AppDriver.pageCurl(app: FrogReaderApp) {
+    runBlocking { app.bookRepository.saveReaderSettings("piranesi", ReaderSettings(pageTurnAnimation = PageTurnAnimation.PAGE_CURL)) }
+    runBlocking { app.bookRepository.saveReaderSettings("dune", ReaderSettings(pageTurnAnimation = PageTurnAnimation.PAGE_CURL)) }
+    numberedBooks(app)
+    touchAndLift(HeroX, HeroY)
+    settle(3_000)
+    fun pull(name: String, from: Pair<Float, Float>, to: Pair<Float, Float>, steps: Int = 24) {
+        drag(from.first, from.second, from.second, steps = 0, lift = false)
+        repeat(steps) { step ->
+            val part = (step + 1f) / steps
+            moveFinger(from.first + (to.first - from.first) * part, from.second + (to.second - from.second) * part)
+            if (step % 3 == 2) shot("37_curl_${name}_${(step / 3)}", 0)
+        }
+    }
+    pull("a_side", .8f to .55f, .2f to .5f)
+    lift(.2f, .5f, 0)
+    film("37_curl_a_go", 8, stepMillis = 40)
+    settle(1_500)
+    pull("b_corner", .95f to .93f, .3f to .6f)
+    settle(200)
+    lift(.3f, .6f, 0)
+    film("37_curl_b_go", 8, stepMillis = 40)
+    settle(1_500)
+    pull("c_middle", .5f to .5f, .25f to .5f, steps = 12)
+    settle(200)
+    lift(.25f, .5f, 0)
+    film("37_curl_c_cancel", 8, stepMillis = 40)
+    settle(1_500)
+    pull("d_back", .15f to .5f, .8f to .5f)
+    lift(.8f, .5f, 0)
+    film("37_curl_d_go", 8, stepMillis = 40)
+    settle(1_500)
+    touchAndLift(.95f, .5f)
+    film("37_curl_e_tap", 10, stepMillis = 40)
+    settle(1_500)
 }
 
 /** The way back into the card in the bar: with the button, the back gesture and the header pulled down. */

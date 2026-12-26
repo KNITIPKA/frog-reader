@@ -7,6 +7,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -58,9 +59,15 @@ internal class PageCurlGeometry {
         private set
     var mirrored = false
         private set
+    /** Where the shadow on the next page starts, how far it reaches and how dark it is. */
+    var shadowStart = 0f
+        private set
     var shadowSpan = 0f
         private set
     var shadowOpacity = 0f
+        private set
+    /** Strength of the shadow the folded-over part throws back onto its own page. */
+    var flapShadowOpacity = 0f
         private set
 
     private var width = 0f
@@ -82,6 +89,7 @@ internal class PageCurlGeometry {
         stripCount = 0
         shadowSpan = 0f
         shadowOpacity = 0f
+        flapShadowOpacity = 0f
         if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return
         this.width = width
         this.height = height
@@ -89,7 +97,9 @@ internal class PageCurlGeometry {
         val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
         val anchor = if (touchY.isFinite()) touchY.coerceIn(0f, 1f) else 0.5f
         val lift = sin(PI.toFloat() * p).coerceAtLeast(0f)
-        radius = if (p == 0f || p == 1f) 0f else width * 0.105f * lift
+        // Paper bends softly from the first millimetres, so the roll gets its
+        // size early and gives it back on the way to the spine.
+        radius = if (p == 0f || p == 1f) 0f else width * 0.105f * sin(PI.toFloat() * p.pow(0.6f)).coerceAtLeast(0f)
         cameraDistance = max(width, height) * 3.5f
         cameraY = anchor * height
 
@@ -108,16 +118,15 @@ internal class PageCurlGeometry {
         ) {
             val startX = if (rtl) 1f - drag.startX else drag.startX
             val currentX = if (rtl) 1f - drag.x else drag.x
-            // Ease the small gap between the actual touch and the paper's
-            // edge into the bend, so crossing touch slop cannot pop a fold.
-            val onset = (reference / 0.08f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            // A previous sheet rolls *in* from the spine. Its curled free
-            // corner starts offscreen; the visible ridge follows the inward
-            // drag. Keep that same sheet instead of flipping the new page.
+            // The paper starts at its edge, the finger anywhere on the page.
+            // Close that gap gradually instead of throwing the edge at the finger.
             val grabbedX = if (backward) {
-                width * (2f * (currentX - startX).coerceIn(0f, 1f) - 1f)
+                // A previous sheet rolls *in* from the spine. Its free corner
+                // starts offscreen, so the visible ridge follows the finger.
+                val ridge = currentX - startX * (1f - catchUp(1f - reference, startX))
+                width - pullForRidge(width * (1f - ridge.coerceIn(0f, 1f)), radius)
             } else {
-                width * (1f - (1f - startX) * onset + currentX - startX)
+                width * (1f - (1f - startX) * catchUp(2f * reference, 1f - startX) + currentX - startX)
             }
             val grabbedY = if (backward) {
                 grabY + (drag.y * height - grabY) * sin(PI.toFloat() * reference)
@@ -146,7 +155,9 @@ internal class PageCurlGeometry {
         // exactly onto the zero-thickness circle forces the cylinder radius
         // to alternate between zero and tiny Float values under finger jitter.
         val contactLimit = min(width, height) * 0.003f
-        val contactRadius = contactLimit * (radius / (radius + contactLimit))
+        // An almost flat page has nothing folded yet and needs no such room.
+        val pulled = hypot(width - fingerX, grabY - fingerY)
+        val contactRadius = contactLimit * (radius / (radius + contactLimit)) * (pulled / (pulled + width * 0.03f))
         val reach = hypot(width, grabY - spineY) - PI.toFloat() * contactRadius
         val pull = hypot(fingerX, fingerY - spineY)
         if (pull > reach) {
@@ -162,26 +173,26 @@ internal class PageCurlGeometry {
             // Undo perspective at the raised grip before finding the
             // perpendicular bisector. This makes its *screen* position match
             // the finger, including a diagonal drag from either corner.
-            // Bound the radius so the grabbed point reaches the reverse flat
-            // face rather than disappearing inside the cylindrical bend.
+            // A short pull only lifts the edge: the grip is then still on the
+            // roll, lower than its top, and not yet on the folded-over part.
+            var gripHeight = 2f * radius
             for (iteration in 0 until 12) {
-                val planeScale = (cameraDistance - 2f * radius) / cameraDistance
+                val planeScale = (cameraDistance - gripHeight) / cameraDistance
                 val dx = width - (width * 0.5f + (fingerX - width * 0.5f) * planeScale)
                 val dy = grabY - (cameraY + (fingerY - cameraY) * planeScale)
                 val distance = hypot(dx, dy)
-                if (distance > 0.00001f) {
-                    val nx = dx / distance
-                    val ny = dy / distance
-                    val gripFromSpine = nx * width + ny * (grabY - if (ny > 0f) height else 0f)
-                    val spineRoom = ((2f * gripFromSpine - distance) / PI.toFloat()).coerceAtLeast(0f)
-                    val bounded = min(radius, min(distance / PI.toFloat() * 0.9f, spineRoom))
-                    if (bounded == radius) break
-                    radius = bounded
-                } else {
-                    break
-                }
+                if (distance <= 0.00001f) break
+                val previousRadius = radius
+                val previousHeight = gripHeight
+                val nx = dx / distance
+                val ny = dy / distance
+                val gripFromSpine = nx * width + ny * (grabY - if (ny > 0f) height else 0f)
+                val spineRoom = (min(gripFromSpine, 2f * gripFromSpine - distance) / PI.toFloat()).coerceAtLeast(0f)
+                radius = min(radius, spineRoom)
+                gripHeight = radius * (1f - cos(bendAngle(distance, radius)))
+                if (radius == previousRadius && abs(gripHeight - previousHeight) < 0.001f) break
             }
-            val planeScale = (cameraDistance - 2f * radius) / cameraDistance
+            val planeScale = (cameraDistance - gripHeight) / cameraDistance
             val dx = width - (width * 0.5f + (fingerX - width * 0.5f) * planeScale)
             val dy = grabY - (cameraY + (fingerY - cameraY) * planeScale)
             val distance = sqrt(dx * dx + dy * dy)
@@ -211,7 +222,7 @@ internal class PageCurlGeometry {
                     normalY = sin(angle)
                 }
                 val grabU = normalX * width * 0.5f + normalY * (grabY - height * 0.5f) + width * 0.5f
-                foldStart = grabU - distance * 0.5f - PI.toFloat() * radius * 0.5f
+                foldStart = grabU - paperLength(distance, radius)
             }
         }
 
@@ -237,11 +248,17 @@ internal class PageCurlGeometry {
         }
         if (p == 1f) return // The whole sheet is beyond the spine.
 
-        shadowSpan = radius * 1.15f
-        // A sharp but visible fold still casts a contact shadow. Its strength
-        // fades with the remaining folded portion when the sheet flattens.
-        shadowOpacity = min(max(radius / (width * 0.035f), (normalMax - foldStart) / (width * 0.02f)), 1f)
+        // The shadow grows with the height the paper has actually reached. A
+        // sharp but visible fold still casts a contact shadow, which fades
+        // with the remaining folded portion when the sheet flattens.
+        val liftedAngle = if (radius > 0f) ((normalMax - foldStart) / radius).coerceIn(0f, PI.toFloat()) else PI.toFloat()
+        val overhang = sin(min(liftedAngle, PI.toFloat() * 0.5f))
+        val folded = normalMax - foldStart - PI.toFloat() * radius
+        shadowStart = foldStart + radius * 0.85f * overhang
+        shadowSpan = radius * 1.15f * overhang
+        shadowOpacity = min(max(radius * (1f - cos(liftedAngle)) / (width * 0.05f), folded / (width * 0.02f)), 1f)
             .coerceAtLeast(0f)
+        flapShadowOpacity = (folded / (width * 0.12f)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
         addStrip(normalMin, min(foldStart, normalMax), 1f)
         val bendEnd = foldStart + PI.toFloat() * radius
@@ -310,6 +327,49 @@ internal class PageCurlGeometry {
         const val CURVE_SEGMENTS = 40
         private val curveNormals = FloatArray(CURVE_SEGMENTS) { i ->
             cos(PI.toFloat() * (i + 0.5f) / CURVE_SEGMENTS)
+        }
+
+        /**
+         * How much of the [gap] between the finger and the paper's edge is closed
+         * after the finger has moved by [travel]. Both are parts of the page width.
+         * The edge never runs more than 2.5 times faster than the finger.
+         */
+        fun catchUp(travel: Float, gap: Float): Float =
+            (travel / catchUpDistance(gap)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
+        /** Derivative of [catchUp] by travel. */
+        fun catchUpRate(travel: Float, gap: Float): Float =
+            (travel / catchUpDistance(gap)).coerceIn(0f, 1f).let { 6f * it * (1f - it) } / catchUpDistance(gap)
+
+        private fun catchUpDistance(gap: Float) = max(0.16f, gap)
+
+        /** Angle of the roll at a grip pulled back by [distance]; half a turn once the paper has folded over. */
+        private fun bendAngle(distance: Float, radius: Float): Float {
+            if (distance >= PI.toFloat() * radius) return PI.toFloat()
+            // Solve angle - sin(angle) = distance / radius. After its first step
+            // Newton approaches from above, because the function is convex.
+            val target = distance / radius
+            var angle = (6f * target).pow(1f / 3f)
+            repeat(5) {
+                val slope = 1f - cos(angle)
+                if (slope > 0.000001f) angle -= (angle - sin(angle) - target) / slope
+            }
+            return angle.coerceIn(0f, PI.toFloat())
+        }
+
+        /** Paper between the start of the bend and that grip. */
+        private fun paperLength(distance: Float, radius: Float): Float =
+            if (distance >= PI.toFloat() * radius) (distance + PI.toFloat() * radius) * 0.5f
+            else radius * bendAngle(distance, radius)
+
+        /** How far to pull the edge so that the outermost visible paper stands [fromEdge] away from it. */
+        private fun pullForRidge(fromEdge: Float, radius: Float): Float {
+            val paper = fromEdge + radius
+            return when {
+                radius <= 0f || paper >= PI.toFloat() * radius -> 2f * paper - PI.toFloat() * radius
+                paper >= PI.toFloat() * 0.5f * radius -> paper - radius * sin(paper / radius)
+                else -> fromEdge
+            }
         }
 
         /** Page which lies on top, stable across Pager's half-page index swap. */

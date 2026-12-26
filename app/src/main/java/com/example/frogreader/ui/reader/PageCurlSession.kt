@@ -96,6 +96,7 @@ internal class PageCurlGesture(
     val progress: Float get() = if (backward) 1f - turnFraction else turnFraction
     private var inward = 0f
     private var vertical = 0f
+    private var furthest = 0f
 
     fun move(x: Float, y: Float) {
         val logicalDx = (x - startX) * if (rtl) -1f else 1f
@@ -106,14 +107,34 @@ internal class PageCurlGesture(
         // while held, even after a very long diagonal or out-of-bounds pull.
         val travel = hypot(inward.coerceAtLeast(0f), vertical)
         turnFraction = (travel / if (backward) 1f else 2f).coerceIn(0f, 0.98f)
+        furthest = maxOf(furthest, travel)
     }
 
-    fun releaseTarget(inwardVelocity: Float, cancelled: Boolean = false): Int =
-        if (!cancelled && (inward >= 0.4f || inward > 0.03f && inwardVelocity > 0.7f)) {
-            neighbourPage
-        } else {
-            originPage
+    /** Far enough to be a turn rather than the first finger of a pinch. */
+    val isUnderWay: Boolean get() = inward >= 0.15f
+
+    /**
+     * A finger often trembles before it goes where it was meant to. The sheet has
+     * hardly left the page then, and the movement may still choose the other one.
+     * After a real pull the sheet stays the same until the finger lifts.
+     */
+    fun startedWrongWay(slop: Float): Boolean = inward < -slop && furthest < 0.06f
+
+    /**
+     * What the finger does last decides: a flick turns the page or throws it back
+     * from any place, and a sheet let go at rest falls to the side it is closer to.
+     */
+    fun releaseTarget(inwardVelocity: Float, cancelled: Boolean = false): Int {
+        val speed = if (inwardVelocity.isFinite()) inwardVelocity else 0f
+        val turns = when {
+            cancelled || inward <= 0.01f -> false
+            speed <= -FLICK_SPEED -> false
+            // A mostly vertical movement plays with the corner, it does not turn.
+            speed >= FLICK_SPEED && inward >= abs(vertical) * 0.5f -> true
+            else -> inward >= RESTING_TURN
         }
+        return if (turns) neighbourPage else originPage
+    }
 
     fun endpoint(targetPage: Int): Float =
         if (targetPage == sheetIndex) 0f else 1f
@@ -121,16 +142,35 @@ internal class PageCurlGesture(
     fun inwardVelocity(physicalVelocity: Float): Float =
         physicalVelocity * (if (rtl) -1f else 1f) * (if (backward) 1f else -1f)
 
-    /** Both screen velocity components are measured in viewport widths/sec. */
-    fun progressVelocity(velocityX: Float, velocityY: Float): Float {
+    /**
+     * Speed at which the settling has to start for the paper to keep the speed it
+     * had under the finger. Both screen components are in viewport widths/sec.
+     */
+    fun progressVelocity(velocityX: Float, velocityY: Float, targetPage: Int): Float {
         val horizontal = inward.coerceAtLeast(0f)
         val travel = hypot(horizontal, vertical)
         if (!velocityX.isFinite() || !velocityY.isFinite() || travel <= 0.00001f || turnFraction >= 0.98f) return 0f
-        val speed = (horizontal * inwardVelocity(velocityX) + vertical * velocityY) / travel
-        return speed / if (backward) -1f else 2f
+        val inwardSpeed = inwardVelocity(velocityX)
+        val travelSpeed = (horizontal * inwardSpeed + vertical * velocityY) / travel
+        val gap = (if (rtl) 1f - startX else startX).let { if (backward) it else 1f - it }
+        val closed = inward + gap * PageCurlGeometry.catchUp(travel, gap)
+        val closingSpeed = inwardSpeed + gap * PageCurlGeometry.catchUpRate(travel, gap) * travelSpeed
+        // The grip as PageCurlGeometry places it, and the straight way it settles along.
+        val gripX = if (backward) 2f * closed - 1f else 1f - closed
+        val speedX = closingSpeed * if (backward) 2f else -1f
+        val end = endpoint(targetPage)
+        val wayX = 1f - 2f * end - gripX
+        val wayY = -vertical
+        val way = wayX * wayX + wayY * wayY
+        if (way <= 0.00001f) return 0f
+        return (speedX * wayX + velocityY * wayY) / way * (end - progress)
     }
 
     companion object {
+        /** Page widths per second. */
+        private const val FLICK_SPEED = 0.5f
+        private const val RESTING_TURN = 0.33f
+
         fun isBackward(startX: Float, dx: Float, dy: Float, rtl: Boolean): Boolean {
             val logicalX = if (rtl) 1f - startX else startX
             val logicalDx = if (rtl) -dx else dx

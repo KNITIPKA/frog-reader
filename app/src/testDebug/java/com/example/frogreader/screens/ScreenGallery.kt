@@ -638,6 +638,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         },
         "book-opening" to { bookOpening(app) },
         "camera-band" to { cameraBand(app) },
+        "page-curl" to { pageCurl(app) },
         "book-closing" to { bookClosing(app) },
         "book-places" to { bookPlaces(app) },
         "motion-library" to { motionLibrary() },

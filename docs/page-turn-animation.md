@@ -19,6 +19,30 @@ settling finish. It can start with a vertical corner pull, then reverse or
 leave the viewport without navigating across other pages. Pager's horizontal
 pointer scrolling is disabled only for Page curl; taps, selection, brightness,
 pinch, accessibility actions and programmatic navigation retain their handlers.
+
+The free edge may be far from the finger when the page is taken in the middle.
+It catches up at no more than 2.5 times the finger's speed and then stays under
+the finger. The roll gets most of its size early, and a short pull only lifts the
+edge, so the first centimetre looks like paper rather than a sharp crease. A page
+coming back keeps its visible ridge, not its hidden edge, under the finger.
+The part folded over casts a soft shadow on its own page. It grows with the height
+of the fold, so a barely lifted edge has none.
+
+What the finger does last decides the turn (`PageCurlGesture.releaseTarget`):
+
+- a flick of at least half a page width per second turns the page, or throws it
+  back, from any place; a mostly vertical flick only plays with the corner;
+- a sheet let go at rest turns once it has been pulled over a third of the width;
+- a finger that first trembles the wrong way may still choose the other page
+  while the sheet has hardly moved; after a real pull the pair is fixed until UP;
+- at either end of the book a pull towards the missing page does nothing, and the
+  same finger can still turn to the other side;
+- a second finger returns the page, as for a pinch, unless the sheet has already
+  been pulled 15% of the width: then it is the other thumb during quick turning.
+
+The sheet starts from the point where the movement was recognised, so it does not
+jump by the touch slop.
+
 After release, the last grip interpolates directly to completion or cancellation
 without adding a second tap trajectory. The complete bound edge remains fixed:
 left for LTR books, right for RTL books. An unreachable diagonal grip meets
@@ -38,7 +62,7 @@ beyond its diagonal crease until the renderer's endpoint reset.
 
 Taps and volume-key turns take 340 ms with a quintic curve that starts and ends
 at zero velocity and acceleration. Settling after UP uses a separate continuation:
-project both finger-velocity components onto the two-dimensional drag's progress,
+project the speed the grip had under the finger onto its straight settling path,
 retain velocity towards the selected endpoint, and brake to rest without
 overshooting. A stopped finger or reversal starts gently. Distance and release
 speed select a 100–340 ms duration; tiny already-flat corrections finish directly.
@@ -79,10 +103,17 @@ rather than introducing a sharp change as the cylinder reaches its contact radiu
 - Divide only the cylindrical bend into 40 strips. Each flat section takes a
   single projective map, giving at most 42 strips, with offscreen strips culled.
   Tilt the cylinder's coordinates rather than subdividing a full 2D mesh.
-- Reuse geometry arrays, matrices, paths, paints and the shadow gradient.
+- Reuse geometry arrays, matrices, paths, paints and the shadow gradients.
   Cache the strip normals, reuse curvature/perspective for both corners of each
   strip edge, and stop radius solving as soon as its bound stops changing.
-  Draw shades directly over each mapped texture. No per-strip `saveLayer`,
+  Neighbouring strips overlap by one screen pixel. The reverse face is opaque paper,
+  already in its shade, under a faint copy of the page (`reverseLayer`): a page or a
+  shade laid separately shines through between strips as thin lines. Clip in screen
+  coordinates and light each strip with one plain colour: perspective clips and a
+  gradient over every strip made one frame in ten take about 70 ms on a Pixel, without
+  them it stays under 20 ms. Next to the ridge the ink fades into bare paper
+  (`ridgeCover`): letters squeezed there into less than a pixel showed up as a dotted
+  line along the fold. No per-strip `saveLayer`,
   dynamic blur, `RenderEffect` or API 28+ shadow call is needed on Android 8.
 - Read gesture progress in drawing and layer callbacks. The half-page change
   of `currentPage` does not change the logical sheet or its continuous progress.
@@ -100,8 +131,14 @@ rather than introducing a sharp change as the cylinder reaches its contact radiu
 
 ## Verification
 
+`scripts/screens.sh page-curl all` films real touches: a side pull, a corner, a
+cancelled pull from the middle, a page coming back and an edge tap.
+`PageCurlGesturesTest` sends touches to a real pager and checks the page they end
+on: quick swipes, a tremble, throwing back, resting releases, a second thumb, a
+pinch, swipes without waiting and the end of the book.
+
 `PageCurlGeometryTest` checks flat endpoints, perspective and the reverse face,
-finger tracking at all four corners, vertical motion, release, top/bottom and
+the catch-up limit, the returning ridge, the soft first lift, finger tracking at all four corners, vertical motion, release, top/bottom and
 RTL symmetry, text-height grabs (including both sides of the former zone
 boundaries), strip continuity, cancellation, buffer reuse, page-index changes,
 the complete fixed spine, book edges and finite coordinates at narrow, landscape

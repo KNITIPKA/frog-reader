@@ -3,10 +3,11 @@ package com.example.frogreader.reader
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.VectorConverter
+import com.example.frogreader.ui.reader.PageCurlDrag
+import com.example.frogreader.ui.reader.PageCurlGeometry
 import com.example.frogreader.ui.reader.PageCurlGesture
 import com.example.frogreader.ui.reader.PageCurlMotion
 import kotlin.math.abs
-import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,25 +88,39 @@ class PageCurlMotionTest {
     }
 
     @Test
-    fun `release speed follows vertical and diagonal pulls in both book directions`() {
-        for (rtl in listOf(false, true)) {
-            for (backward in listOf(false, true)) {
-                val startX = if (rtl xor backward) 0.05f else 0.95f
-                val sign = if (rtl xor backward) 1f else -1f
-                val gesture = PageCurlGesture(143, backward, rtl, startX, 0.96f, 2f)
-                for (horizontal in listOf(0f, 0.1f, 0.4f)) {
-                    gesture.move(startX + sign * horizontal, 0.76f)
-                    val velocityX = sign * 0.8f
-                    val velocityY = -0.6f
-                    val expected = (horizontal * 0.8f + 0.4f * 0.6f) / hypot(horizontal, 0.4f) /
-                        if (backward) -1f else 2f
-                    assertEquals(expected, gesture.progressVelocity(velocityX, velocityY), 0.00001f)
-                    assertEquals(-expected, gesture.progressVelocity(-velocityX, -velocityY), 0.00001f)
-                }
-                gesture.move(startX, -2f)
-                assertEquals(0f, gesture.progressVelocity(10f, -10f), 0f)
+    fun `the paper leaves the finger at the speed it had under it`() {
+        // A straight swipe: compare where the grip is drawn before and after the finger lifts.
+        for (rtl in listOf(false, true)) for (backward in listOf(false, true)) for (start in listOf(0.05f, 0.3f, 0.5f)) {
+            val away = if (rtl xor backward) 1f else -1f
+            val startX = if (rtl xor backward) start else 1f - start
+            val gesture = PageCurlGesture(143, backward, rtl, startX, 0.6f, 2f)
+            val speed = 3f
+            fun gripAt(travel: Float): Float {
+                gesture.move(startX + away * travel, 0.6f)
+                return grip(gesture, rtl, startX, startX + away * travel, gesture.progress, gesture.progress)
             }
+            val travel = 0.3f
+            val step = 0.002f
+            val held = (gripAt(travel + step) - gripAt(travel - step)) / (2f * step) * speed
+            gesture.move(startX + away * travel, 0.6f)
+            val reference = gesture.progress
+            val velocity = gesture.progressVelocity(away * speed, 0f, gesture.neighbourPage)
+            val onward = if (gesture.endpoint(gesture.neighbourPage) > 0.5f) step else -step
+            val x = startX + away * travel
+            val settling = (grip(gesture, rtl, startX, x, reference + onward, reference) -
+                grip(gesture, rtl, startX, x, reference, reference)) / onward * velocity
+            assertEquals("rtl=$rtl backward=$backward start=$start", held, settling, abs(held) * 0.12f)
+            // Back the way it came, the paper starts gently instead of being thrown on.
+            val reversed = gesture.progressVelocity(-away * speed, 0f, gesture.neighbourPage)
+            assertTrue(reversed * (gesture.endpoint(gesture.neighbourPage) - reference) < 0f)
         }
+    }
+
+    /** Where the free edge at the finger's height is drawn, in page widths. */
+    private fun grip(gesture: PageCurlGesture, rtl: Boolean, startX: Float, x: Float, progress: Float, reference: Float): Float {
+        val geometry = PageCurlGeometry()
+        geometry.update(1000f, 2000f, progress, 0.6f, rtl, PageCurlDrag(startX, 0.6f, x, 0.6f, reference), backward = gesture.backward)
+        return geometry.strips[geometry.stripCount - 1].destination[2] / 1000f
     }
 
     private fun animation(spec: TweenSpec<Float>, from: Float, to: Float) = TargetBasedAnimation(
