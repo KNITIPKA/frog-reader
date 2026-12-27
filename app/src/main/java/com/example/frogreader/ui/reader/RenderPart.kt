@@ -98,7 +98,7 @@ internal fun RenderPart(
     }
     val inlineWidths = remember(fittingWidths, fontSize) { fittingWidths.atFontSize(fontSize) }
     val fontSizePx = with(density) { fontSize.sp.toPx() }
-    val (vTop, vBottom) = ReaderMetrics.verticalPaddings(element, fontSize, settings.bookStyles)
+    val (vTop, vBottom) = ReaderMetrics.verticalPaddings(element, fontSize, settings)
     val boxGeometry = remember(
         publisherBoxes,
         columnWidthPx,

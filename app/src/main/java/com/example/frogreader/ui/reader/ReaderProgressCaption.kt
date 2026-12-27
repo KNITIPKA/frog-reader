@@ -1,8 +1,6 @@
 package com.example.frogreader.ui.reader
 
 import android.os.Build
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -13,8 +11,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -36,6 +32,7 @@ internal fun ReaderProgressCaptionLayer(
     colors: ReaderColors,
     blurAmount: () -> Float,
     modifier: Modifier = Modifier,
+    atOnce: Boolean = false,
 ) {
     val density = LocalDensity.current.density
     val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -52,15 +49,12 @@ internal fun ReaderProgressCaptionLayer(
         }
     }
     val blurOutsets = remember { LayerOutsets(horizontal = 4.dp, vertical = 1.dp) }
-    Text(
+    ReaderCalmText(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = FontWeight.Medium,
-            fontFeatureSettings = "tnum",
-        ),
+        style = BarCaption,
         color = colors.onChromeVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        atOnce = atOnce,
+        digits = true,
         modifier = modifier
             .graphicsLayer {
                 // Read motion here so speed/idle changes update just this layer.

@@ -17,6 +17,7 @@ import com.example.frogreader.ui.library.vaultCoverColor
 import com.example.frogreader.ui.reader.contentsRowBackground
 import com.example.frogreader.ui.reader.pdf.PdfToolbarColors
 import com.example.frogreader.ui.reader.readerColors
+import com.example.frogreader.ui.reader.verdictInk
 import com.example.frogreader.ui.reader.selectionMenuPalette
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -136,6 +137,11 @@ class ThemePaletteTest {
             val colors = readerColors(theme)
             assertEquals(1f, colors.pageCounterText.alpha)
             assertContrast("$theme page counter", colors.pageCounterText, colors.background)
+            assertContrast("$theme number on a drawn page", colors.pictureText, colors.picturePaper)
+            // The last page of a book: its stars and words lie on the tiles of the reading panels.
+            val stars = frogColorsFor(theme, colorSchemeFor(theme), dynamicColor = false).completionInk
+            assertContrast("$theme verdict", verdictInk(stars, colors), colors.tile)
+            assertContrast("$theme review hint", colors.onChromeVariant, colors.tile)
         }
     }
 
@@ -346,12 +352,19 @@ class ThemePaletteTest {
         }
         AppTheme.entries.forEach { theme ->
             val scheme = colorSchemeFor(theme)
-            assertTrue("$theme chapter", contrast(scheme.onSurface, scheme.surfaceContainerLow) >= 4.5f)
-            val group = contentsRowBackground(scheme, current = false, group = true)
-            val current = contentsRowBackground(scheme, current = true, group = false)
+            val colors = readerColors(theme, scheme)
+            assertTrue("$theme chapter", contrast(scheme.onSurface, colors.tile) >= 4.5f)
+            val group = contentsRowBackground(colors, current = false, group = true)
+            val current = contentsRowBackground(colors, current = true, group = false)
             assertTrue("$theme group", contrast(scheme.onSurface, group) >= 4.5f)
             assertTrue("$theme current", contrast(scheme.onSurface, current) >= 4.5f)
             assertTrue("$theme section label", contrast(scheme.primary, group) >= 4.5f)
+            // The tiles of the reading panel.
+            assertTrue("$theme tile hint", contrast(colors.onChromeVariant, colors.tile) >= 4.5f)
+            assertTrue("$theme tile accent", contrast(colors.accent, colors.tile) >= 4.5f)
+            assertTrue("$theme tile mark", contrast(colors.onChip, colors.chip) >= 4.5f)
+            assertTrue("$theme button accent", contrast(colors.accent, colors.controlButton.compositeOver(colors.tile)) >= 4.5f)
+            assertTrue("$theme switch frame", contrast(colors.outline, colors.tile) >= 3f)
         }
     }
 

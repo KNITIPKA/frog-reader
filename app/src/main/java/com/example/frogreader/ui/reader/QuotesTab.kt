@@ -30,8 +30,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +44,7 @@ import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.profile.EmptyQuotesAndBookmarks
 import com.example.frogreader.ui.profile.PassageOrder
 import com.example.frogreader.ui.profile.QuoteCard
@@ -98,7 +97,7 @@ internal fun QuotesTab(
         ?: stringResource(R.string.reader_chapter_n, chapterIndex + 1)
 
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         // The tools scroll away with the list: the half-open panel has little room.
@@ -106,7 +105,7 @@ internal fun QuotesTab(
             Row(Modifier.padding(start = 6.dp, end = 2.dp, top = 9.dp, bottom = 7.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 val inUse = quoteFilterColors(quotes)
                 if (inUse.isEmpty()) Text(
-                    pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, quotes.size, quotes.size), Modifier.weight(1f).padding(start = 4.dp),
+                    pluralText(R.plurals.quotes_bookmarks_quotes_count, quotes.size, quotes.size), Modifier.weight(1f).padding(start = 4.dp),
                     fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onChromeVariant,
                 ) else QuoteFilter(inUse, filter, colors, Modifier.weight(1f)) { haptics.tick(); chosen = it }
                 if (quotes.size > 1) PassageOrder(newestFirst, onNewestFirst, Modifier.padding(start = 8.dp), labelled = inUse.isEmpty(), color = colors.control)
@@ -116,9 +115,9 @@ internal fun QuotesTab(
             // A quote whose words are no longer in this file has nowhere to go, but keeps everything else.
             val anchored = quote.startItem >= 0
             QuoteCard(
-                quote, quote.chapterName(), rowShape(index == 0, index == shown.lastIndex, 24.dp), busy = false,
+                quote, quote.chapterName(), rowShape(index == 0, index == shown.lastIndex, PanelCorner), busy = false,
                 onNote = { actions.onNote(quote) }, onMore = { menuFor = quote.id }, modifier = itemMotion(moving),
-                color = colors.control.compositeOver(colors.chrome),
+                color = colors.tile,
                 problem = if (anchored) null else stringResource(R.string.quotes_bookmarks_unlinked_quote),
                 onOpen = if (anchored) ({ actions.onOpen(quote) }) else null,
             )

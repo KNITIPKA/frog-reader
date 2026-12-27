@@ -7,12 +7,10 @@ import com.example.frogreader.ui.reader.ReaderNavigationTarget
 import com.example.frogreader.ui.reader.readerVisibleChapterParents
 import com.example.frogreader.ui.reader.ReaderChapterHeading
 import com.example.frogreader.ui.reader.readerChapterHeading
-import com.example.frogreader.ui.reader.readerChaptersRemaining
-import com.example.frogreader.ui.reader.readerBookChapterStarts
+import com.example.frogreader.ui.reader.readerNamedChapterStarts
 import com.example.frogreader.ui.reader.BookPage
 import com.example.frogreader.ui.reader.ReaderChapterPreview
 import com.example.frogreader.ui.reader.resolveReaderChapterPreview
-import com.example.frogreader.ui.reader.readerChapterPagesLeft
 import com.example.frogreader.ui.reader.ReaderBottomBarHeading
 import com.example.frogreader.ui.reader.resolveReaderBottomBarHeading
 import com.example.frogreader.ui.reader.cleanChapterTitle
@@ -160,40 +158,32 @@ class ReaderChapterContextTest {
     }
 
     @Test
-    fun `remaining chapters count accurately tracks progress along chapter stops`() {
-        val stops = listOf(0.0f, 0.1f, 0.25f, 0.5f, 0.75f)
-        assertEquals(4, readerChaptersRemaining(stops, 0.0f))
-        assertEquals(3, readerChaptersRemaining(stops, 0.15f))
-        assertEquals(2, readerChaptersRemaining(stops, 0.25f))
-        assertEquals(1, readerChaptersRemaining(stops, 0.6f))
-        assertEquals(0, readerChaptersRemaining(stops, 0.75f))
-        assertEquals(0, readerChaptersRemaining(stops, 1.0f))
-    }
-
-    @Test
-    fun `book chapter starts excludes group headers and preserves distinct sorted order`() {
-        val starts = readerBookChapterStarts(
-            navigation = emptyList(),
-            starts = listOf(0, 5, 10, 20),
-            depths = listOf(0, 1, 1, 0),
-            itemCount = 25,
+    fun `every named entry is a chapter, wherever the files of the book are cut`() {
+        val navigation = listOf(
+            entry("Part One", 0, 0, 0), entry("Chapter 1", 1, 0, 0), entry("Chapter 2", 1, 25, 0),
+            entry("Part Two", 0, 50, 1), entry("Chapter 3", 1, 52, 1),
         )
-        // Group root 0 has children 1 and 2, so candidate starts exclude 0
-        assertEquals(listOf(5, 10, 20), starts)
+        assertEquals(listOf(0, 25, 50, 52), readerNamedChapterStarts(navigation, listOf(0, 50), listOf("Spine 0", null), 80))
+        assertEquals(listOf(0, 50), readerNamedChapterStarts(emptyList(), listOf(0, 50), listOf("One", "Two"), 80))
     }
 
     @Test
-    fun `chapter pages left computes remaining pages within current chapter accurately`() {
-        val starts = listOf(0, 20, 50, 100)
-        val pageCount = 200
-        // At page 0 (fraction 0f), chapter ends at page 19 -> 19 pages left
-        assertEquals(19, readerChapterPagesLeft(starts, pageCount, 0f))
-        // At page 19 (fraction 19/199f), last page of chapter 0 -> 0 pages left
-        assertEquals(0, readerChapterPagesLeft(starts, pageCount, 19f / 199f))
-        // At page 20 (fraction 20/199f), chapter ends at page 49 -> 29 pages left
-        assertEquals(29, readerChapterPagesLeft(starts, pageCount, 20f / 199f))
-        // At page 199 (fraction 1f), last page of book -> 0 pages left
-        assertEquals(0, readerChapterPagesLeft(starts, pageCount, 1f))
+    fun `bare numbers stay inside the chapter that names them`() {
+        val navigation = listOf(
+            entry("Глава 1\nМиссис Тассенбаум едет на юг", 0, 0, 0), entry("1", 1, 0, 0), entry("2", 1, 10, 0),
+            entry("3", 1, 20, 1), entry("Глава 2. Вес'-ка Ган", 0, 30, 2), entry("1", 1, 30, 2),
+        )
+        assertEquals(listOf(0, 30), readerNamedChapterStarts(navigation, listOf(0, 20, 30), listOf(null, null, null), 60))
+        val numbersOnly = listOf(entry("1", 0, 0, 0), entry("2", 0, 10, 0))
+        assertEquals(listOf(0, 10), readerNamedChapterStarts(numbersOnly, listOf(0), listOf(null), 60))
+    }
+
+    @Test
+    fun `a picture above the heading belongs to the chapter, a page with its own name does not`() {
+        val navigation = listOf(entry("Chapter 1", 0, 2, 0))
+        assertEquals(listOf(0), readerNamedChapterStarts(navigation, listOf(0), listOf("Chapter 1"), 60))
+        assertEquals(listOf(0), readerNamedChapterStarts(navigation, listOf(0), listOf(null), 60))
+        assertEquals(listOf(0, 2), readerNamedChapterStarts(navigation, listOf(0), listOf("Dedication"), 60))
     }
 
     @Test

@@ -11,6 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfPasswordException
+import com.example.frogreader.ui.reader.EarlierReading
+import com.example.frogreader.data.ReadingRestart
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.*
 import com.example.frogreader.data.model.*
@@ -77,12 +79,9 @@ internal class PdfReaderViewModel(
     val saveError = _saveError.asStateFlow()
     val pdfAnnotationError = repository.pdfAnnotationErrors.map { bookId in it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, bookId in repository.pdfAnnotationErrors.value)
-    private val _offerReread = MutableStateFlow(book.value?.let { it.hasFinishedReading || it.status == ReadingStatus.ABANDONED } == true)
-    val offerReread = _offerReread.asStateFlow()
-    private val _rereadBusy = MutableStateFlow(false)
-    val rereadBusy = _rereadBusy.asStateFlow()
-    private val _rereadError = MutableStateFlow(false)
-    val rereadError = _rereadError.asStateFlow()
+    /** Set when the document was finished or abandoned before it was opened. */
+    val earlier = EarlierReading().apply { book.value?.let { opened(it, repository.takeReadingRestart(bookId)) } }
+    private var restarting = false
     private val _navigation = MutableStateFlow<DocumentLocation.Pdf?>(null)
     val navigation = _navigation.asStateFlow()
     private val _finished = MutableStateFlow(false)
@@ -91,7 +90,6 @@ internal class PdfReaderViewModel(
         ReaderReviewDraft(book.value?.effectiveRatingHalfStars, book.value?.review.orEmpty()),
     ))
     val completionReview = _completionReview.asStateFlow()
-    private var browsing = _offerReread.value
     private var readingId = book.value?.activeReadingLogId
     private var started = false
     private var finishRequested = false
@@ -131,7 +129,7 @@ internal class PdfReaderViewModel(
                 repository.schedulePdfAnnotations(bookId)
                 if (!started) {
                     started = true
-                    if (!browsing) enqueue {
+                    if (!earlier.isEarlier) enqueue {
                         repository.markStarted(bookId)
                         readingId = repository.bookById(bookId)?.activeReadingLogId
                     }
@@ -190,7 +188,7 @@ internal class PdfReaderViewModel(
     private class OutlineSource(val file: File, val contentHash: String?, val password: String?, val pageCount: Int)
 
     fun observePosition(location: DocumentLocation.Pdf, pageOffsetFraction: Float = 0f) {
-        if (_rereadBusy.value || _navigation.value != null) return
+        if (restarting || _navigation.value != null) return
         val pageCount = (_state.value as? PdfReaderState.Ready)?.document?.pageCount ?: return
         currentLocation = PdfCapabilities.normalizeLocation(location, pageCount)
         currentPageOffsetFraction = pageOffsetFraction.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
@@ -198,7 +196,7 @@ internal class PdfReaderViewModel(
     }
 
     fun savePosition() {
-        if (browsing || _offerReread.value || _rereadBusy.value || _navigation.value != null || finishRequested) return
+        if (earlier.isEarlier || restarting || _navigation.value != null || finishRequested) return
         val document = (_state.value as? PdfReaderState.Ready)?.document ?: return
         val location = currentLocation ?: return
         val progress = ReadingProgress(
@@ -214,13 +212,24 @@ internal class PdfReaderViewModel(
 
     fun setReadingActive(active: Boolean) {
         if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
-        clock.setRunning(active && !browsing && !_offerReread.value && !_rereadBusy.value && !finishRequested)
-        if (!active) flushTime()
+        clock.setRunning(active && !restarting && !finishRequested)
+        if (!active || earlier.isEarlier) flushTime()
     }
 
     fun flushTime() {
+        if (earlier.isEarlier) {
+            when (earlier.watch(observedFraction ?: book.value?.progress?.fraction, clock.pendingSeconds())) {
+                EarlierReading.Verdict.LOOKING -> {
+                    clock.drainSeconds()
+                    intervalStart = observedFraction ?: intervalStart
+                }
+                EarlierReading.Verdict.READING -> if (earlier.kind.value == EarlierReading.Kind.ABANDONED) goOnReading()
+                EarlierReading.Verdict.MAYBE -> Unit
+            }
+            return
+        }
         val seconds = clock.drainSeconds()
-        if (seconds <= 0 || browsing || _offerReread.value || _rereadBusy.value || finishRequested) return
+        if (seconds <= 0 || restarting || finishRequested) return
         val date = LocalDate.now()
         val lastRead = System.currentTimeMillis().takeIf { clock.qualifiesAsReading }
         val end = System.currentTimeMillis()
@@ -237,40 +246,74 @@ internal class PdfReaderViewModel(
         }
     }
 
-    fun keepPreviousReading() { _offerReread.value = false }
+    /** Nothing is asked and nothing is announced: whoever reads an abandoned document on, has taken it up again. */
+    private fun goOnReading() {
+        earlier.goesOn()
+        enqueue {
+            if (repository.bookById(bookId)?.status == ReadingStatus.ABANDONED) repository.resumeReading(bookId)
+            readingId = repository.bookById(bookId)?.activeReadingLogId
+        }
+        savePosition()
+        flushTime()
+    }
 
-    fun chooseReading(resume: Boolean) {
-        if (_rereadBusy.value) return
-        _rereadBusy.value = true
-        _rereadError.value = false
+    /** From page 1, with the reading before kept in the Log. */
+    fun beginReadingAgain() = startAgain(keepPlace = false)
+
+    /** The document is being read again already: that counts from where it is, with the time it has taken so far. */
+    fun countReading() = startAgain(keepPlace = true)
+
+    private fun startAgain(keepPlace: Boolean) {
+        if (restarting || !earlier.isEarlier) return
+        change {
+            repository.beginReadingAgain(bookId, keepPlace = keepPlace)
+            readingId = repository.bookById(bookId)?.activeReadingLogId
+            _completionReview.value = ReaderCompletionReviewState()
+            earlier.goesOn(repository.takeReadingRestart(bookId))
+            restarting = false
+            if (keepPlace) savePosition() else goTo(DocumentLocation.Pdf())
+        }
+    }
+
+    /** The document goes back to the reading it had, and to its place in it. */
+    fun undoReadingAgain(restart: ReadingRestart) {
+        if (restarting) return
+        change {
+            if (!repository.undoReadingRestart(restart)) return@change
+            val book = repository.bookById(bookId) ?: return@change
+            readingId = book.activeReadingLogId
+            earlier.opened(book, null)
+            _completionReview.value = ReaderCompletionReviewState(ReaderReviewDraft(book.effectiveRatingHalfStars, book.review.orEmpty()))
+            goTo(book.progress.documentLocation as? DocumentLocation.Pdf ?: DocumentLocation.Pdf())
+        }
+    }
+
+    private fun change(write: suspend () -> Unit) {
+        restarting = true
         enqueue {
             try {
-                if (resume) repository.resumeReading(bookId) else repository.beginReadingAgain(bookId)
-                readingId = repository.bookById(bookId)?.activeReadingLogId
-                browsing = false
-                finishRequested = false
-                _finished.value = false
-                clock.reset()
-                intervalStart = null
-                observedFraction = null
-                if (!resume) {
-                    currentLocation = null
-                    currentPageOffsetFraction = 0f
-                    _completionReview.value = ReaderCompletionReviewState()
-                    _navigation.value = DocumentLocation.Pdf()
-                }
-                _offerReread.value = false
-            } catch (failure: Exception) {
-                _rereadError.value = true
-                throw failure
-            } finally { _rereadBusy.value = false }
+                write()
+            } catch (_: Exception) {
+                earlier.failed(true)
+            } finally {
+                restarting = false
+            }
         }
+    }
+
+    private fun goTo(location: DocumentLocation.Pdf) {
+        clock.reset()
+        intervalStart = null
+        observedFraction = null
+        currentLocation = null
+        currentPageOffsetFraction = 0f
+        _navigation.value = location
     }
 
     fun consumeNavigation() { _navigation.value = null }
 
     fun finishReading() {
-        if (finishRequested || browsing || _offerReread.value) return
+        if (finishRequested || earlier.isEarlier) return
         observedFraction = 1f
         setReadingActive(false)
         val document = (_state.value as? PdfReaderState.Ready)?.document ?: return
@@ -285,6 +328,15 @@ internal class PdfReaderViewModel(
         }
     }
 
+    /** The rating and the review may have been changed on the page of the book meanwhile. */
+    fun refreshCompletionReview() {
+        val state = _completionReview.value
+        val current = book.value ?: return
+        if (_finished.value && !state.saving && !state.dirty) {
+            _completionReview.value = ReaderCompletionReviewState(ReaderReviewDraft(current.effectiveRatingHalfStars, current.review.orEmpty()))
+        }
+    }
+
     fun setCompletionRating(rating: Int?) {
         if (!_completionReview.value.saving) _completionReview.value = _completionReview.value.let {
             it.copy(draft = it.draft.copy(ratingHalfStars = rating), error = false)
@@ -292,7 +344,7 @@ internal class PdfReaderViewModel(
     }
     fun setCompletionReview(text: String) {
         if (!_completionReview.value.saving) _completionReview.value = _completionReview.value.let {
-            it.copy(draft = it.draft.copy(review = text.take(20_000)), error = false)
+            it.copy(draft = it.draft.copy(review = text.take(ReaderReviewDraft.MaxLength)), error = false)
         }
     }
     fun saveCompletionReview(onSaved: () -> Unit = {}) {
@@ -321,6 +373,7 @@ internal class PdfReaderViewModel(
         )) }
     }
     fun removeBookmark(id: String) = enqueue { repository.removeBookmark(bookId, id) }
+    fun restoreBookmark(bookmark: Bookmark) = enqueue { repository.restoreBookmark(bookId, bookmark) }
     fun removeQuote(id: String) = enqueue { repository.removeQuote(bookId, id) }
     fun removeQuotes(ids: Set<String>) = enqueue { repository.removeQuotes(bookId, ids) }
     /** Note and color in one write, so that neither can be saved without the other. */

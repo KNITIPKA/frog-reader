@@ -47,7 +47,7 @@ only for changed source bytes. AndroidX PDF continues to own page viewing and in
 
 `ReaderScreen` dispatches PDF books to a separate engine surface. It reuses `ReaderColors`,
 reader bar surfaces/buttons, the selection toolbar's actions, external Search/Define/Translate
-coordinator, reread dialog and completion receipt. PDF controls offer contents, page navigation, bookmarks,
+coordinator, rules for earlier readings and last page. PDF controls offer contents, page navigation, bookmarks,
 saved quotes, notes, quote colours, search, brightness, keep-screen-on and the existing per-book
 page counter. Inapplicable reflowable typography and page-turn settings are hidden. Native
 pinch/scroll/selection gestures remain owned by AndroidX. Volume navigation follows the app
@@ -102,15 +102,16 @@ pages for its layout, so the first jump in a very large document can still take 
 
 `PdfReaderViewModel` writes through the same `BookRepository`, `StatsRepository`, reading-session
 clock and retryable ordered writes as the existing reader. Only resumed, visible reading counts
-as reading time. Loading, reader sheets, selection, search, errors and undecided rereads do not.
+as reading time. Loading, reader sheets, selection, search, errors and looking through a finished document do not.
 PDF progress is debounced while moving and flushed on pause/disposal. Bookmarks, notes and
 highlights remain in `userdata.json`; viewport position remains in `progress.json`. The library
 and profile use physical PDF page numbers and typed destinations. Replacing different source bytes
 detaches obsolete anchors while retaining passage text, notes and colours.
 
 On the final PDF page the reader exposes **Finish reading**, which saves completion and opens
-the shared rating/review receipt. Completed or abandoned books use the existing browse/resume/
-reread choice, protecting previous history from an accidental open. Page completion is explicit;
+the shared last page with rating and review. Completed or abandoned documents open without a question
+and follow the shared `EarlierReading` rules; **Read again** or **Start over** stands where **Finish
+reading** does. Page completion is explicit;
 opening the last page alone does not mark a book finished.
 
 Backup archive structure stays unchanged. Its manifest version is now 3 because the new `PDF`

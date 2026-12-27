@@ -54,7 +54,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +72,7 @@ import com.example.frogreader.data.parser.markdownBundleLinkSource
 import com.example.frogreader.data.parser.readBytesBounded
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.library.openMarkdownBundleExternalEntry
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.abs
@@ -372,8 +372,8 @@ private fun CanvasHeader(title: String, board: MarkdownCanvas?, colors: ReaderCo
             if (board != null && filled) {
                 val cards = board.nodes.count { it.type != MarkdownCanvasNodeType.GROUP }
                 val facts = listOfNotNull(
-                    pluralStringResource(R.plurals.reader_bundle_canvas_card_count, cards, cards),
-                    if (board.edges.isEmpty()) null else pluralStringResource(R.plurals.reader_bundle_canvas_edge_count, board.edges.size, board.edges.size),
+                    pluralText(R.plurals.reader_bundle_canvas_card_count, cards, cards),
+                    if (board.edges.isEmpty()) null else pluralText(R.plurals.reader_bundle_canvas_edge_count, board.edges.size, board.edges.size),
                 )
                 Text(facts.joinToString(" · "), color = palette.quietInk, fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

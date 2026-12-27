@@ -22,6 +22,9 @@ internal class ReaderReadingSession(private val nowMillis: () -> Long) {
         }
     }
 
+    /** Time that has not been drained yet, up to this moment. */
+    fun pendingSeconds(): Long = (pendingMillis + (startedAt?.let { (nowMillis() - it).coerceAtLeast(0) } ?: 0L)) / 1_000
+
     /** Keeps subsecond time across short pauses instead of rounding each session down. */
     fun drainSeconds(): Long {
         val running = startedAt != null

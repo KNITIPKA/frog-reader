@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.reader
 
+import com.example.frogreader.ui.motion.FrogMotion
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -16,12 +18,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,7 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +74,7 @@ import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.PageProgression
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.reader.selection.QuoteHighlight
 import com.example.frogreader.ui.reader.selection.ReaderHighlights
 import com.example.frogreader.ui.reader.selection.SelectionAutoAdvance
@@ -86,11 +85,11 @@ import com.example.frogreader.ui.reader.selection.rememberReaderHighlights
 import com.example.frogreader.ui.theme.LocalPageTexture
 import com.example.frogreader.ui.theme.textureOver
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 internal fun sourcePaginationSuffix(generation: Int): String =
     if (generation == 0) "" else "|source=$generation"
@@ -106,15 +105,16 @@ internal fun PagedReader(
     displayedIndex: MutableIntState,
     pagePosition: androidx.compose.runtime.MutableState<Pair<Int, Int>?>,
     renderedPageIndex: androidx.compose.runtime.MutableState<ReaderPageIndex?>,
+    /** Numbers the pages while they are being counted again. */
+    heldPages: androidx.compose.runtime.MutableState<ReaderHeldPages?>,
     livePagedProgress: androidx.compose.runtime.MutableState<ReaderPagedProgress?>,
     seekTarget: Int?,
     onSeekConsumed: () -> Unit,
     seekFraction: Float?,
     onSeekFractionConsumed: () -> Unit,
     seekPosition: ReaderReturnLocation.Main?,
-    animateSeekPosition: Boolean,
+    jump: ReaderJump,
     onSeekPositionConsumed: (ReaderReturnLocation.Main) -> Unit,
-    onChapterSeekInterrupted: (ReaderReturnLocation.Main, Boolean) -> Unit,
     onToggleChrome: () -> Unit,
     pinchHandlers: PinchHandlers,
     brightnessHandlers: BrightnessHandlers?,
@@ -125,9 +125,9 @@ internal fun PagedReader(
     selection: SelectionController,
     seekCompletion: Boolean,
     onSeekCompletionConsumed: () -> Unit,
-    completionPadding: PaddingValues,
-    onSaveReview: () -> Unit,
-    onExitReview: () -> Unit,
+    bookEnd: ReaderBookEnd,
+    completionActions: CompletionActions,
+    onBookEndReached: () -> Unit,
     onContentReady: () -> Unit,
     toggledCollapsibleIds: Set<String> = emptySet(),
     onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { _, _ -> },
@@ -140,7 +140,6 @@ internal fun PagedReader(
     }
     val liveBook by viewModel.book.collectAsStateWithLifecycle()
     val completionVisible by viewModel.completionVisible.collectAsStateWithLifecycle()
-    val reviewState by viewModel.completionReview.collectAsStateWithLifecycle()
     var pageFooterText by remember { mutableStateOf("") }
     var pageFooterVisible by remember { mutableStateOf(false) }
     // One turn is enough to express the intent to continue. It lives above
@@ -270,13 +269,30 @@ internal fun PagedReader(
         )
         val latestHolder by viewModel.pagination.collectAsStateWithLifecycle()
         var turning by remember { mutableStateOf(false) }
+        val inMotion = turning || jump.moving
         val holder = remember { PaginationOnScreen() }.current(
             latest = latestHolder?.takeIf {
                 // Laid out before the reader was opened, and for a screen that has changed since: never show it.
                 viewModel.pagesWerePresented || it.key == paginationKey || it.key == exactWindowKey
             },
-            turning = turning,
+            turning = inMotion,
+            leftBehind = { before, latest ->
+                val place = ReaderReturnLocation.Main(viewModel.currentFlatIndex, viewModel.currentCharOffset)
+                !explicitSeek && pendingForwardTurn == null && pendingBackwardTurn == null && pendingExactTurn == null &&
+                    before.key.endsWith(sourceSuffix) && latest.key.endsWith(sourceSuffix) &&
+                    before.holds(place) && !latest.holds(place)
+            },
         )
+        val waitingLayout = latestHolder.takeIf { holder != null && it !== holder && !inMotion }
+        LaunchedEffect(waitingLayout, continuousLayout, ready) {
+            if (waitingLayout == null || pagedNoteSlice != null) return@LaunchedEffect
+            // Pages turned meanwhile led out of the new layout: ask for the part the reader is in now.
+            if (continuousLayout == null) viewModel.requestWindow(viewModel.currentFlatIndex)
+            else viewModel.requestExactPageWindow(
+                continuousLayout, exactWindowKey, settings,
+                continuousLayout.index.pageAt(viewModel.currentFlatIndex, viewModel.currentCharOffset),
+            )
+        }
         LaunchedEffect(spec.key, needsGlobalIndex, layoutEnvironment, ready.book.id) {
             if (needsGlobalIndex) {
                 val cover = ready.items.firstOrNull().takeIf { ready.chapterStarts.firstOrNull() == 1 }
@@ -563,6 +579,15 @@ internal fun PagedReader(
                 return PageCounterInfo(contentPage + 1, realPageCount, chapterLastPage[contentPage] - contentPage)
             }
 
+            // A new layout begins its pages elsewhere, but the reader has not moved.
+            fun placeAt(contentPage: Int): ReaderReturnLocation.Main =
+                ReaderReturnLocation.Main(viewModel.currentFlatIndex, viewModel.currentCharOffset).takeIf {
+                    paginationContainsLocation(pages.subList(contentPage, contentPage + 1), it)
+                } ?: ReaderReturnLocation.Main(pages[contentPage].firstItemIndex, charOffset = pages[contentPage].firstCharOffset)
+
+            fun shownCounterAt(contentPage: Int): PageCounterInfo? =
+                counterAt(contentPage) ?: heldPages.value?.counter(placeAt(contentPage), ready.chapterStarts)
+
             val preparedThrough = (preparedRange?.last ?: ready.items.lastIndex)
                 .takeIf { current.rangeComplete }
             val previousOrdinal = globalPageOffset?.minus(1)?.takeIf { it >= 0 }
@@ -588,17 +613,25 @@ internal fun PagedReader(
                         else -> ordinalAt(page.coerceIn(pages.indices))
                     }.toFloat()
                 } else null
-                val itemPosition = interpolatePagePosition(position) { page ->
-                    when {
-                        page < 0 -> previousItem ?: pages.first().progressItemPosition()
-                        page >= realPageCount -> nextItem ?: pages.last().progressItemPosition()
-                        else -> pages[page].progressItemPosition()
+                val held = heldPages.value.takeIf { ordinal == null }
+                val heldOrdinal = held?.let {
+                    interpolatePagePosition(position) { page ->
+                        (held.pageAt(placeAt(page.coerceIn(pages.indices))) + page - page.coerceIn(pages.indices))
+                            .coerceIn(0, held.index.size - 1).toFloat()
                     }
                 }
-                val pagesLeft = counterAt(contentPage)?.pagesLeftInChapter ?: pagesLeftInPreparedChapter(
+                fun itemPositionAt(page: Int) = when {
+                    page < 0 -> previousItem ?: pages.first().progressItemPosition()
+                    page >= realPageCount -> nextItem ?: pages.last().progressItemPosition()
+                    else -> pages[page].progressItemPosition()
+                }
+                val turned = position - floor(position)
+                val turn = floor(position).toInt().let { ReaderPageTurn(itemPositionAt(it), itemPositionAt(it + 1), turned) }
+                val itemPosition = turn.from + (turn.to - turn.from) * turned
+                val pagesLeft = shownCounterAt(contentPage)?.pagesLeftInChapter ?: pagesLeftInPreparedChapter(
                     contentPage, chapterLastPage[contentPage], pages.lastIndex, preparedThrough, chapterEnd,
                 )
-                return ReaderPagedProgress(ordinal, itemPosition, itemIndex, pagesLeft)
+                return ReaderPagedProgress(ordinal, itemPosition, itemIndex, pagesLeft, placeAt(contentPage), heldOrdinal, turn)
             }
 
             fun showSeekPosition(page: Int) {
@@ -623,13 +656,23 @@ internal fun PagedReader(
                     }
                 }.collect { livePagedProgress.value = it }
             }
+            // The menus leave with the turn itself, not after it has come to rest.
+            LaunchedEffect(pagerState, pageWindow, completeAtBookEnd) {
+                snapshotFlow {
+                    val page = curlTouch.visualPosition ?: instantPagePosition.value
+                        ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    if (completeAtBookEnd) (page - pageWindow.afterPage + 1f).coerceIn(0f, 1f) else 0f
+                }.collect { share -> if (bookEnd.moved(share, byReader = true, ReaderBookEnd.EnoughOfTurn)) onBookEndReached() }
+            }
             LaunchedEffect(pagerState, explicitSeek, visiblePageIndex, globalPageOffset, continuousLayout, matchesLocalWindow) {
                 if (continuedPage != null && pendingForwardTurn == pendingTurn) pendingForwardTurn = null
                 if (backwardPage != null && pendingBackwardTurn == pendingBack) pendingBackwardTurn = null
                 snapshotFlow { pagerState.settledPage }.collect { settled ->
                     if (latestExplicitSeek) return@collect
-                    if (!matchesLocalWindow && activeContinuousLayout == null) return@collect
+                    if (!sourceCoordinatesMatch) return@collect
                     val contentPage = pageWindow.contentPage(settled)
+                    // This is told anew after every change of the layout and on every return from another screen.
+                    val alreadyAtEnd = viewModel.completionVisible.value
                     viewModel.observeCompletionPosition(
                         lastPage = completeAtBookEnd && contentPage == realPageCount - 1,
                         completion = completeAtBookEnd && settled == pageWindow.afterPage,
@@ -686,7 +729,7 @@ internal fun PagedReader(
                                 pendingBackwardTurn = null
                             }
                             if (indexedWindow) pendingForwardTurn?.let(::requestContinuation)
-                        } else if (completeAtBookEnd) {
+                        } else if (completeAtBookEnd && !alreadyAtEnd && !viewModel.earlier.isEarlier) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         }
                         return@collect
@@ -695,14 +738,21 @@ internal fun PagedReader(
                     pendingForwardTurn = null
                     pendingBackwardTurn = null
                     val anchor = ReaderReturnLocation.Main(viewModel.currentFlatIndex, viewModel.currentCharOffset)
-                    val keepRestoredAnchor = (reportedPage < 0 || reportedPage == contentPage) && indexedWindow && exactStartPage == null &&
-                        !current.settings.startChaptersOnNewPage && pendingTurn == null && pendingBack == null &&
-                        paginationContainsLocation(pages.subList(contentPage, contentPage + 1), anchor)
+                    // The page a new layout opened on holds the reader's place but rarely begins with it. Taking the
+                    // beginning instead would lose a little text with every change of a setting.
+                    val keepRestoredAnchor = (reportedPage < 0 || reportedPage == contentPage) &&
+                        pendingTurn == null && pendingBack == null &&
+                        pageHoldsPlace(pages, contentPage, anchor, preparedRange, current.rangeComplete)
                     reportedPage = contentPage
+                    if (!matchesLayout) {
+                        // The next chapters or a new setting are still being laid out. A page turned meanwhile is
+                        // where the new pages have to open.
+                        if (keepRestoredAnchor) return@collect
+                        val page = pages[contentPage]
+                        viewModel.observeVisiblePosition(page.firstItemIndex, 0, page.firstCharOffset, ready.sourceGeneration)
+                    }
                     val chapterPagesLeft = progressAt(contentPage.toFloat()).pagesLeftInChapter
                     if (keepRestoredAnchor) {
-                        // The locally cut page can start before the saved text. Keep its exact
-                        // source anchor until the canonical page or an actual turn is presented.
                         displayedIndex.intValue = anchor.flatItemIndex
                         val count = counterAt(contentPage, anchor)
                         if (count != null || chapterPagesLeft != null) viewModel.saveProgress(
@@ -719,7 +769,7 @@ internal fun PagedReader(
                         sourceGeneration = ready.sourceGeneration,
                         chapterPagesLeft = chapterPagesLeft,
                     )
-                    if (indexedWindow) viewModel.keepResumePages(current, contentPage, spec, layoutEnvironment)
+                    if (indexedWindow && matchesLayout) viewModel.keepResumePages(current, contentPage, spec, layoutEnvironment)
                     if (indexedWindow && settings.startChaptersOnNewPage) viewModel.requestWindow(flatIndex)
                 }
             }
@@ -881,21 +931,11 @@ internal fun PagedReader(
                     requestedExactPage?.let(current::exactPageOffset) ?: return@LaunchedEffect
                 } else ReaderNavigationPolicy.pageIndexForLocation(pages, position) ?: return@LaunchedEffect
                 val targetPage = pageWindow.pagerPage(page)
+                jump.gone()
                 curlTouch.reset(pagerState.currentPage)
-                if (pagerState.currentPage == targetPage) {
-                    showSeekPosition(page)
-                } else if (animateSeekPosition) {
-                    try {
-                        pagerState.turnReaderPage(targetPage, settings.pageTurnAnimation, readerChapterSwitchSpec())
-                    } catch (cancelled: CancellationException) {
-                        onChapterSeekInterrupted(position, viewModel.pagination.value !== current)
-                        throw cancelled
-                    }
-                } else {
-                    showSeekPosition(page)
-                    pagerState.scrollToPage(targetPage)
-                }
-                if (!animateSeekPosition) displayedIndex.intValue = pages[page].firstItemIndex
+                showSeekPosition(page)
+                if (pagerState.currentPage != targetPage) pagerState.scrollToPage(targetPage)
+                displayedIndex.intValue = pages[page].firstItemIndex
                 onSeekPositionConsumed(position)
             }
             LaunchedEffect(pagerState, pageTurnSpec, sourceCoordinatesMatch) {
@@ -949,6 +989,14 @@ internal fun PagedReader(
                 }
             }
 
+            val tapTurns = remember(pagerState, pageTurnSpec) {
+                ReaderTapTurns(pagerState, scope) { pagerState.turnReaderPage(it, settings.pageTurnAnimation, pageTurnSpec) }
+            }
+            val latestToggleChrome by rememberUpdatedState(onToggleChrome)
+            fun tapDelta(zone: ReaderTapZone): Int = if (zone == ReaderTapZone.CENTER) 0 else {
+                ReaderProgression.horizontalTapDelta(leftEdge = zone == ReaderTapZone.LEFT, ready.pageProgression)
+            }
+
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = sourceCoordinatesMatch && !paperCurl && !noAnimation,
@@ -971,6 +1019,7 @@ internal fun PagedReader(
                 ),
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(remember(jump) { jump.modifier(vertical = false) })
                     .then(if (!sourceCoordinatesMatch) {
                         Modifier
                     } else if (paperCurl) {
@@ -981,36 +1030,17 @@ internal fun PagedReader(
                         Modifier
                             .instantPageGestures(pagerState, ready.pageProgression == PageProgression.RTL, instantPagePosition)
                             .instantPageSemantics(pagerState, ready.pageProgression == PageProgression.RTL)
-                    } else Modifier)
+                    } else if (completionVisible) {
+                        Modifier
+                    } else Modifier.tapsOnMovingPages(pagerState, tapTurns) { zone, heading ->
+                        if (zone == ReaderTapZone.CENTER) latestToggleChrome()
+                        tapTurns.goTo(pageWindow.clampPagerPage(heading + tapDelta(zone)), caught = true)
+                    })
                     .readerGestures(
                         enabled = sourceCoordinatesMatch && !completionVisible,
                         tapGestureKey = pageTurnSpec,
-                        onTapLeft = {
-                            scope.launch {
-                                val delta = ReaderProgression.horizontalTapDelta(
-                                    leftEdge = true,
-                                    progression = ready.pageProgression,
-                                )
-                                pagerState.turnReaderPage(
-                                    pageWindow.clampPagerPage(pagerState.currentPage + delta),
-                                    animation = settings.pageTurnAnimation,
-                                    animationSpec = pageTurnSpec,
-                                )
-                            }
-                        },
-                        onTapRight = {
-                            scope.launch {
-                                val delta = ReaderProgression.horizontalTapDelta(
-                                    leftEdge = false,
-                                    progression = ready.pageProgression,
-                                )
-                                pagerState.turnReaderPage(
-                                    pageWindow.clampPagerPage(pagerState.currentPage + delta),
-                                    animation = settings.pageTurnAnimation,
-                                    animationSpec = pageTurnSpec,
-                                )
-                            }
-                        },
+                        onTapLeft = { tapTurns.turn(tapDelta(ReaderTapZone.LEFT)) },
+                        onTapRight = { tapTurns.turn(tapDelta(ReaderTapZone.RIGHT)) },
                         onTapCenter = onToggleChrome,
                         pinchHandlers = pinchHandlers,
                         brightnessHandlers = brightnessHandlers,
@@ -1048,7 +1078,7 @@ internal fun PagedReader(
                                 onToggleCollapsible = onToggleCollapsible,
                             )
                             SelectionHandles(selection, colors.accent, pageEpoch = highlights.epoch)
-                            val counter = if (sheetPages && settings.showPageCounter) counterAt(contentPageIndex) else null
+                            val counter = if (sheetPages && settings.showPageCounter) shownCounterAt(contentPageIndex) else null
                             if (counter != null) {
                                 // The footer belongs to this particular sheet,
                                 // so it follows the turn together with the text.
@@ -1069,23 +1099,16 @@ internal fun PagedReader(
                             ReaderLoadingNextPages(colors)
                         }
                     } else {
+                        // Back from another screen, the picture is there already.
+                        val drawn = remember { Animatable(if (viewModel.completionVisible.value) 1f else 0f) }
+                        LaunchedEffect(completionVisible) { if (completionVisible) drawn.animateTo(1f, FrogMotion.fill(.002f)) }
                         CompletionPage(
-                            book = liveBook,
+                            info = rememberCompletionInfo(viewModel, ready.book, settings),
+                            actions = completionActions,
                             colors = colors,
-                            cover = liveBook?.let(viewModel::coverFileFor),
-                            readingLogEntry = viewModel.readingLogEntry.collectAsStateWithLifecycle().value,
-                            saved = viewModel.finishSaved.collectAsStateWithLifecycle().value,
-                            reviewState = reviewState,
-                            onRatingChange = viewModel::setCompletionRating,
-                            onReviewChange = viewModel::setCompletionReview,
-                            onSaveReview = onSaveReview,
-                            onExit = onExitReview,
-                            contentPadding = completionPadding,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .textureOver(colors.background, LocalPageTexture.current)
-                                .navigationBarsPadding()
-                                .imePadding(),
+                            modifier = Modifier.fillMaxSize().textureOver(colors.background, LocalPageTexture.current),
+                            keyboard = bookEndKeyboard(bookEnd),
+                            drawn = { drawn.value },
                         )
                     }
                 }
@@ -1114,11 +1137,20 @@ internal fun PagedReader(
 
             val shownPage = pageWindow.contentPage(pagerState.currentPage)
             val settledPage = pageWindow.contentPage(pagerState.settledPage)
-            val counter = if (settings.showPageCounter && shownPage != null) counterAt(shownPage) else null
+            val counter = if (settings.showPageCounter && shownPage != null) shownCounterAt(shownPage) else null
             val footerText = if (counter != null) {
                 readerPageFooterText(counter, settings.showChapterPagesLeft, settings.showTotalPageCount)
             } else null
+            val countedPages = remember(current, visiblePageIndex, recomputing, epubOpening, pagedNoteSlice) {
+                when {
+                    epubOpening != null || !ready.globalCoordinatesReady -> null
+                    visiblePageIndex != null -> ReaderHeldPages(visiblePageIndex, ready.items.indices)
+                    !recomputing -> ReaderHeldPages.of(pages, pagedNoteSlice?.range ?: ready.items.indices)
+                    else -> null
+                }
+            }
             SideEffect {
+                if (countedPages != null) heldPages.value = countedPages
                 // Old complete pages and quick chapter pages remain renderable,
                 // but publish counts only for the complete requested layout.
                 renderedPageIndex.value = visiblePageIndex
@@ -1166,7 +1198,7 @@ private fun readerPageFooterText(
     return if (left == 0) {
         stringResource(R.string.reader_chapter_last_page)
     } else {
-        pluralStringResource(R.plurals.reader_chapter_pages_left, left, left)
+        pluralText(R.plurals.reader_chapter_pages_left, left, left)
     }
 }
 

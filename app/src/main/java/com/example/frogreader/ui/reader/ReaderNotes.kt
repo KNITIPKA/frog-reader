@@ -1,22 +1,11 @@
 package com.example.frogreader.ui.reader
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,13 +18,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,18 +41,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -74,10 +51,8 @@ import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
@@ -94,7 +69,6 @@ import com.example.frogreader.data.model.NoteDocument
 import com.example.frogreader.ui.theme.LocalPageTexture
 import com.example.frogreader.ui.theme.textureOver
 import com.example.frogreader.ui.theme.texturedBackground
-import kotlin.math.min
 
 internal data class VisibleNote(
     val key: String,
@@ -116,100 +90,6 @@ internal fun shouldReturnToPreviousNote(
     navigationBackAvailable: Boolean,
 ): Boolean = contextualReturn && navigationBackAvailable
 
-/** Explicit in-book return; visually distinct from the reader's exit arrow. */
-@Composable
-internal fun ReaderReturnAffordance(
-    visible: Boolean,
-    colors: ReaderColors,
-    onClick: () -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.AutoMirrored.Rounded.Undo,
-    containerColor: Color = colors.chrome,
-) {
-    val transition = remember { MutableTransitionState(false) }
-    transition.targetState = visible
-    AnimatedVisibility(
-        visibleState = transition,
-        modifier = modifier,
-        enter = scaleIn(
-            initialScale = 0.9f,
-            animationSpec = keyframes {
-                durationMillis = 180
-                0.9f at 0
-                1.025f at 100
-                1f at 180
-            },
-        ) + fadeIn(tween(70)),
-        exit = scaleOut(targetScale = 0.94f, animationSpec = tween(100)) + fadeOut(tween(100)),
-    ) {
-        // 12dp of space keeps the explicit blur and its offset
-        // entirely inside the animated layer instead of cutting off a
-        // platform elevation shadow whose extent depends on screen position.
-        Box(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.padding(12.dp)) {
-            ReaderReturnButton(
-                colors = colors, onClick = onClick, label = label, enabled = visible,
-                icon = icon, containerColor = containerColor,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReaderReturnButton(
-    colors: ReaderColors,
-    onClick: () -> Unit,
-    label: String,
-    enabled: Boolean,
-    icon: ImageVector,
-    containerColor: Color,
-) {
-    val shape = RoundedCornerShape(24.dp)
-    val light = colors.background.luminance() > 0.5f
-    // Even a non-clickable Material Surface installs a pointer-input barrier.
-    // Use a drawing-only Box so the exit animation cannot intercept bar taps.
-    Box(
-        modifier = Modifier
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = if (light) 5.dp else 6.dp,
-                    offset = DpOffset(0.dp, if (light) 1.dp else 2.dp),
-                    color = colors.shadow.copy(alpha = if (light) 0.10f else 0.16f),
-                ),
-            )
-            .background(containerColor, shape)
-            .clip(shape)
-            .then(
-                if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick)
-                else Modifier.clearAndSetSemantics {},
-            ),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 16.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = label,
-                color = colors.onChrome,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 /** Bottom sheet with the complete rich block stream of a tapped footnote. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -227,7 +107,7 @@ internal fun NoteSheet(
     footnotes: FootnoteHandler?,
     systemBackReturnsToPreviousNote: Boolean,
     showReturnButton: Boolean,
-    returnLabel: String,
+    returnOffer: ReaderReturnOffer,
     onReturn: () -> Unit,
     onPositionChanged: (itemIndex: Int, scrollOffset: Int) -> Unit,
     onDismiss: () -> Unit,
@@ -338,11 +218,11 @@ internal fun NoteSheet(
                         )
                     }
                 }
-                ReaderReturnAffordance(
+                ReaderReturnButton(
                     visible = showReturnButton,
                     colors = colors,
                     onClick = onReturn,
-                    label = returnLabel,
+                    offer = returnOffer,
                     modifier = Modifier
                         .align(AbsoluteAlignment.BottomRight)
                         .absolutePadding(right = returnRightPadding, bottom = 12.dp),
@@ -375,7 +255,7 @@ internal fun LinkedDocumentOverlay(
     language: String?,
     footnotes: FootnoteHandler?,
     showReturnButton: Boolean,
-    returnLabel: String,
+    returnOffer: ReaderReturnOffer,
     onReturn: () -> Unit,
     onBack: () -> Unit,
     onPositionChanged: (itemIndex: Int, scrollOffset: Int) -> Unit,
@@ -499,11 +379,11 @@ internal fun LinkedDocumentOverlay(
             }
         }
 
-        ReaderReturnAffordance(
+        ReaderReturnButton(
             visible = showReturnButton,
             colors = colors,
             onClick = onReturn,
-            label = returnLabel,
+            offer = returnOffer,
             modifier = Modifier
                 .align(AbsoluteAlignment.BottomRight)
                 .absolutePadding(

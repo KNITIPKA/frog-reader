@@ -103,6 +103,8 @@ class PaginationSpec(
             "${settings.startChaptersOnNewPage} | ${settings.hideFootnotes} | " +
             "${settings.bookStyles} | ${settings.dropCaps} | lang=$language | " +
             "embeddedFonts=$embeddedFontSignature | " +
+            // Only a changed gap enters the key, so pages counted before the setting existed stay valid.
+            (if (settings.paragraphGapDp == ReaderSettings().paragraphGapDp) "" else "paragraphGap=${settings.paragraphGapDp} | ") +
             "mdProps=$showMarkdownProperties | " +
             "mdFold=${toggledCollapsibleIds.sorted().joinToString(",")}"
 }
@@ -524,7 +526,7 @@ private suspend fun paginateLayout(
             val (top, bottom) = ReaderMetrics.verticalPaddings(
                 target.element,
                 spec.fontSize,
-                bookStyles = true,
+                spec.settings, // publisher formatting is on here
             )
             val verticalInsets = top.roundToPx() + bottom.roundToPx() +
                 geometry.topInsetPx + geometry.bottomInsetPx
@@ -602,7 +604,7 @@ private suspend fun paginateLayout(
                 val (nTop, nBottom) = ReaderMetrics.verticalPaddings(
                     next.element,
                     spec.fontSize,
-                    spec.settings.bookStyles,
+                    spec.settings,
                 )
                 val nextSemanticFrames = next.publisherBoxes.markdownSemanticFrameBoxes()
                 val nextBoxes = publisherBoxGeometry(
@@ -783,7 +785,7 @@ private suspend fun paginateLayout(
             val (vTop, vBottom) = ReaderMetrics.verticalPaddings(
                 element,
                 itemFontSize,
-                spec.settings.bookStyles,
+                spec.settings,
             )
             val baseVPaddingPx = if (item.publisherBoxes.markdownCodeBlockBox() != null) {
                 MARKDOWN_CODE_BODY_PADDING_DP.roundToPx() * 2

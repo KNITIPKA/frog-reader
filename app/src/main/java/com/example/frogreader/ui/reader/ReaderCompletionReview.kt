@@ -5,7 +5,8 @@ import kotlin.math.roundToInt
 
 internal data class ReaderReviewDraft(val ratingHalfStars: Int? = null, val review: String = "") {
     fun clean() = copy(review = review.trim())
-    val hasContent: Boolean get() = ratingHalfStars != null || review.isNotBlank()
+
+    companion object { const val MaxLength = 20_000 }
 }
 
 /** Kept by the reader ViewModel, so leaving a composed page does not discard its form. */

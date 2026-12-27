@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.reader
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
@@ -8,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.BookRepository
+import com.example.frogreader.data.ReadingRestart
 import com.example.frogreader.data.IndexedBookSession
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.SettingsRepository
@@ -23,6 +26,7 @@ import com.example.frogreader.data.model.EpubReadingAnchor
 import com.example.frogreader.data.model.LinkedDocumentTarget
 import com.example.frogreader.data.model.NoteDocument
 import com.example.frogreader.data.model.PageProgression
+import com.example.frogreader.data.model.anchorText
 import com.example.frogreader.data.model.previewText
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.frogreader.ui.reader.selection.BookSelection
 import java.io.File
 import java.util.UUID
@@ -176,6 +181,10 @@ class ReaderViewModel(
     private val initialMarkdownFragment: String? = null,
     /** Made ahead of time: nothing is written about the reader until [open] says the book is in front of them. */
     prepared: Boolean = false,
+    returnHabits: ReaderReturnHabits = ReaderReturnHabits(),
+    private val nowMillis: () -> Long = android.os.SystemClock::elapsedRealtime,
+    /** The reader comes for a certain place, or Android has brought the screen back as it was. */
+    private var keepsPlace: Boolean = false,
 ) : ViewModel() {
 
     private var opened = !prepared
@@ -264,6 +273,9 @@ class ReaderViewModel(
         internal val exactIndex: ReaderPageIndex? = null,
         internal val extraItems: Map<Int, ReaderItem> = emptyMap(),
     ) {
+        internal fun holds(place: ReaderReturnLocation.Main): Boolean =
+            preparedPagesContainLocation(pages, place, itemRange, rangeComplete)
+
         internal fun exactPageOffset(page: Int): Int? = exactStartPage?.let { start ->
             (page - start).takeIf { it in pages.indices }
         }
@@ -701,21 +713,40 @@ class ReaderViewModel(
         private set
 
     private val navigationSession = ReaderNavigationSession(
-        viewModelScope, android.os.SystemClock::elapsedRealtime,
+        viewModelScope, android.os.SystemClock::elapsedRealtime, returnHabits, ::textBetweenPlaces,
     )
-    private var returnTimeoutMillis = ReaderNavigationSession.DEFAULT_TIMEOUT_MILLIS
-    private var expirePageReturns = AppSettings().autoHideReturnButton
     /** The next return destination, also used to label the return control. */
     val navigationReturnLocation = navigationSession.returnLocation
     internal val navigationUsesSystemBack = navigationSession.usesSystemBack
+    /** False once the button has waited long enough over the same text. */
+    internal val navigationReturnOffered = navigationSession.offered
+
+    fun showReturnWithBars(shown: Boolean) = navigationSession.showBars(shown)
+
+    fun waitWithReturnAtLeast(millis: Long) = navigationSession.waitAtLeast(millis)
     private var markdownLinkedBookOrigin: ReaderReturnLocation? = null
 
     fun rememberNavigationOrigin(
         location: ReaderReturnLocation,
-        expires: Boolean = false,
+        temporary: Boolean = false,
         systemBack: Boolean = false,
+        followed: Boolean = false,
+        target: ReaderReturnLocation? = null,
     ) {
-        navigationSession.remember(location, expires, systemBack)
+        navigationSession.remember(location, temporary, systemBack, followed, target)
+    }
+
+    private fun textBetweenPlaces(from: ReaderPlace, to: ReaderPlace): Int {
+        val items = (_state.value as? ReaderState.Ready)?.items ?: return Int.MAX_VALUE
+        return textBetween(from, to) { index ->
+            val item = items.getOrNull(index)
+            when {
+                // Not loaded yet: about a paragraph.
+                item == null || item.isLoading -> 200
+                item.element is ContentElement.Image -> 120
+                else -> item.element.anchorText()?.length ?: 0
+            }
+        }
     }
 
     internal fun retainMarkdownLinkedBookOrigin(location: ReaderReturnLocation) {
@@ -729,17 +760,13 @@ class ReaderViewModel(
 
     fun clearNavigationHistory() = navigationSession.clear()
 
-    fun setReturnTimeoutMillis(timeoutMillis: Long) {
-        returnTimeoutMillis = timeoutMillis
-        navigationSession.configureExpiry(returnTimeoutMillis.takeIf { expirePageReturns })
-    }
-
     /** Updates the exact transient position without scheduling a disk write. */
     fun observeVisiblePosition(flatIndex: Int, scrollOffset: Int, charOffset: Int = 0, sourceGeneration: Int? = null) {
         if (_restartingReading.value || !hasCurrentSourceCoordinates(sourceGeneration)) return
         currentFlatIndex = flatIndex
         currentScrollOffset = scrollOffset
         currentCharOffset = charOffset
+        navigationSession.observe(flatIndex, charOffset)
     }
 
     /**
@@ -811,6 +838,8 @@ class ReaderViewModel(
         /** Pages kept from last time; they stand in for [quick] when they still fit. */
         resume: (suspend () -> List<BookPage>?)? = null,
         awaitPreviewPresentation: Boolean = false,
+        /** Whether the first pages still cover the place the reader is at; pages may have been turned meanwhile. */
+        previewFits: (List<BookPage>) -> Boolean = { true },
         contentComplete: Boolean = true,
         preparedRange: IntRange? = null,
         onWholeBookLayout: suspend (List<BookPage>) -> Unit = {},
@@ -854,10 +883,14 @@ class ReaderViewModel(
                             key, quickPages, settings, partial = true,
                             itemRange = previewRange, rangeComplete = false,
                         )
-                        withContext(Dispatchers.Main.immediate) { _pagination.value = preview }
+                        val shown = withContext(Dispatchers.Main.immediate) {
+                            previewFits(quickPages).also { fits -> if (fits) _pagination.value = preview }
+                        }
                         // Cache validation can allocate the rest of a huge book.
                         // Let the preview reach a frame before starting that work.
-                        if (awaitPreviewPresentation) presentedPagination.first { it === preview }
+                        if (shown && awaitPreviewPresentation) {
+                            withTimeoutOrNull(PreviewWaitMillis) { presentedPagination.first { it === preview } }
+                        }
                         // Keep extending the readable prefix after its first frame.
                         // Three quick pages are a head start, not a navigation wall.
                     }
@@ -1048,7 +1081,7 @@ class ReaderViewModel(
     private fun loadEpubOpeningDestination(destination: EpubSourceDestination, localFraction: Float?) {
         val opening = epubOpening ?: return
         val book = loadedBook ?: return
-        if (_offerReread.value || _restartingReading.value) return
+        if (_restartingReading.value) return
         val request = ++epubOpeningSeekRequest
         epubOpeningSeek?.cancel()
         _epubOpeningSeekPending.value = true
@@ -1291,29 +1324,29 @@ class ReaderViewModel(
     private var loadedContentComplete = true
     private var markdownNotePaths = emptyList<String>()
     private var readyBuildGeneration = 0L
-    private val _offerReread = MutableStateFlow(false)
-    val offerReread = _offerReread.asStateFlow()
+    /** Set when the book was finished or abandoned before it was opened. */
+    internal val earlier = EarlierReading()
+    /** A finished book opens on its last page: what has been read, and the way to read it again. */
+    internal var startsAtEnd by androidx.compose.runtime.mutableStateOf(false)
+    /** It has come to the last page by itself, not under the reader's hand. */
+    private var opensAtEnd = false
+    /** Where the finished book was left the last time, looking something up. */
+    private var lookedUpAt: ReaderReturnLocation.Main? = null
     private val _readingGeneration = MutableStateFlow(0)
     val readingGeneration = _readingGeneration.asStateFlow()
     private val _completionVisible = MutableStateFlow(false)
     val completionVisible = _completionVisible.asStateFlow()
     private val _lastPageVisible = MutableStateFlow(false)
     val lastPageVisible = _lastPageVisible.asStateFlow()
-    private val _rereadError = MutableStateFlow(false)
-    val rereadError = _rereadError.asStateFlow()
     private val _restartingReading = MutableStateFlow(false)
     val restartingReading = _restartingReading.asStateFlow()
-    private val _resumingReading = MutableStateFlow(false)
-    val resumingReading = _resumingReading.asStateFlow()
     private var currentReadingLogId: String? = null
-    private var viewingPreviousReading = false
     private var finishRequested = false
     private val _finishSaved = MutableStateFlow(false)
     val finishSaved = _finishSaved.asStateFlow()
     private val _completionReview = MutableStateFlow(ReaderCompletionReviewState())
     internal val completionReview = _completionReview.asStateFlow()
-    private var committedReadingChoice: Boolean? = null
-    private val readingSession = ReaderReadingSession(android.os.SystemClock::elapsedRealtime)
+    private val readingSession = ReaderReadingSession(nowMillis)
     private var readingWrite: Job? = null
     private val pendingReadingWrites = ReaderReadingWriteQueue()
     private val _readingSaveError = MutableStateFlow(false)
@@ -1372,9 +1405,12 @@ class ReaderViewModel(
                 ?.charOffset?.coerceAtLeast(0) ?: 0
             currentReadingLogId = book.activeReadingLogId
             initializeCompletionReview(book)
-            viewingPreviousReading = book.hasFinishedReading || book.status == ReadingStatus.ABANDONED
-            _finishSaved.value = viewingPreviousReading
-            _offerReread.value = viewingPreviousReading
+            earlier.opened(book, repository.takeReadingRestart(bookId) ?: earlier.restart.value)
+            _finishSaved.value = earlier.isEarlier
+            startsAtEnd = book.hasFinishedReading && !book.isMarkdownBundle && notePath == null && initialMarkdownFragment == null &&
+                (!keepsPlace || book.progress.fraction >= 1f)
+            opensAtEnd = startsAtEnd
+            lookedUpAt = null
             if (!refreshingBundle) clearNavigationHistory()
             var firstContent = true
             suspend fun acceptContent(content: BookContent, complete: Boolean) {
@@ -1397,7 +1433,7 @@ class ReaderViewModel(
                 }
                 // Guarantee the start stamp precedes every time and finish write,
                 // while keeping its fsync off the reader's first rendered frame.
-                if (first && !viewingPreviousReading) onceOpened {
+                if (first && !earlier.isEarlier) onceOpened {
                     enqueueReadingWrite {
                         repository.markStarted(bookId)
                         currentReadingLogId = repository.bookById(bookId)?.activeReadingLogId
@@ -1413,6 +1449,9 @@ class ReaderViewModel(
                 } finally {
                     trace.endStage("prepare_reader", readyStarted, readyCount, detail = readyDetail)
                 }
+                // The place of the last search is one tap away from there.
+                lookedUpAt?.let { rememberNavigationOrigin(it, temporary = true) }
+                lookedUpAt = null
                 // Only now. It is fire-and-forget on a scope that outlives
                 // this screen, but starting it first put a full index
                 // rewrite — fsync, .bak copy, widget rebuild — onto the IO
@@ -1478,6 +1517,7 @@ class ReaderViewModel(
                     locateBundleOpening(session.index.linkTargets) { session.index.chapters.getOrNull(it)?.startElement }
                         ?.let { useBundleOpening(it + coverCount) }
                         ?: savedEpubAnchor(book)?.resolve(session.index)?.let { currentFlatIndex = it + coverCount }
+                    goToLastPage(session.index.totalElements + coverCount)
                     val target = (currentFlatIndex - coverCount).coerceIn(0, session.index.totalElements - 1)
                     val windowStage = if (session.startedFromEpubSource) "epub_targeted_window" else "opening_window"
                     val windowStarted = trace.beginStage("opening_window", "Opening chapters")
@@ -1511,7 +1551,7 @@ class ReaderViewModel(
                     }
                     closeIndexedSession()
                 } else if (session != null) repository.closeIndexedContent(session)
-                if (!viewingPreviousReading && (currentFlatIndex == 0 || savedEpubAnchor(book) != null)) {
+                if (!earlier.isEarlier && (currentFlatIndex == 0 || savedEpubAnchor(book) != null)) {
                     val openingStarted = trace.beginStage("opening_window", "Opening chapters")
                     var openingCount = 0
                     var openingDetail: String? = "canceled"
@@ -1593,6 +1633,7 @@ class ReaderViewModel(
                     savedEpubAnchor(book)?.resolve(content)?.let { item ->
                         currentFlatIndex = item + if (repository.coverFileFor(book) == null) 0 else 1
                     }
+                    goToLastPage(content.totalElements + if (repository.coverFileFor(book) == null) 0 else 1)
                     acceptContent(content, complete = true)
                 }
                 .onFailure { error ->
@@ -1601,6 +1642,14 @@ class ReaderViewModel(
                     _state.value = ReaderState.Error
                 }
         }
+    }
+
+    private fun goToLastPage(itemCount: Int) {
+        if (!startsAtEnd || itemCount <= 0) return
+        if (currentFlatIndex < itemCount - 1) lookedUpAt = ReaderReturnLocation.Main(currentFlatIndex, currentCharOffset)
+        currentFlatIndex = itemCount - 1
+        currentCharOffset = 0
+        currentScrollOffset = 0
     }
 
     /**
@@ -1693,8 +1742,8 @@ class ReaderViewModel(
         chapterPagesLeft: Int? = null,
     ) {
         // The old reader can still emit a frame while a new reading is being saved.
-        // Do not let that frame overwrite the reset position or the undecided one.
-        if (_offerReread.value || _restartingReading.value || !hasCurrentSourceCoordinates(sourceGeneration)) return
+        // Do not let that frame overwrite the reset position. On the last page the book is at its end.
+        if (_restartingReading.value || _completionVisible.value || !hasCurrentSourceCoordinates(sourceGeneration)) return
         val ready = _state.value as? ReaderState.Ready ?: return
         if (itemAt(ready, firstVisibleIndex) == null) return
         observeVisiblePosition(firstVisibleIndex, scrollOffset, charOffset, sourceGeneration)
@@ -1812,72 +1861,111 @@ class ReaderViewModel(
 
     fun coverFileFor(book: Book): File? = repository.coverFileFor(book)
 
-    /** Looking at an old completion or a saved passage never changes that reading. */
-    fun keepPreviousReading(): Boolean {
-        if (_restartingReading.value || committedReadingChoice != null) return false
-        _rereadError.value = false
-        _offerReread.value = false
-        return true
-    }
+    /** From page 1, with the reading before kept in the Log. */
+    fun beginReadingAgain() = startAgain(keepPlace = false)
 
-    fun beginReadingAgain() = chooseReading(resume = false)
+    /** The book is being read again already: that counts from where it is, with the time it has taken so far. */
+    fun countReading() = startAgain(keepPlace = true)
 
-    fun resumeReading() = chooseReading(resume = true)
-
-    private fun chooseReading(resume: Boolean) {
-        if (_restartingReading.value || !_offerReread.value) return
+    private fun startAgain(keepPlace: Boolean) {
+        if (_restartingReading.value || !earlier.isEarlier) return
         _restartingReading.value = true
-        val continuePrevious = committedReadingChoice ?: resume
-        _resumingReading.value = continuePrevious
+        keepsPlace = !_completionVisible.value
         viewModelScope.launch {
-            _rereadError.value = false
-            runCatching {
-                if (committedReadingChoice == null) {
-                    readingWrite?.join()
-                    pendingReadingWrites.drain()
-                    _readingSaveError.value = false
-                    if (continuePrevious) repository.resumeReading(bookId)
-                    else repository.beginReadingAgain(bookId, addToLog = true)
-                    // A later rendering failure retries only rendering, not this write.
-                    committedReadingChoice = continuePrevious
-                    loadedBook = repository.bookById(bookId)
-                    currentReadingLogId = loadedBook?.activeReadingLogId
-                    loadedBook?.let(::initializeCompletionReview)
-                    if (!continuePrevious) {
-                        currentFlatIndex = 0
-                        currentCharOffset = 0
-                        currentScrollOffset = 0
-                    }
-                    clearNavigationHistory()
-                    readingSession.reset()
-                    intervalStart = null
-                    observedFraction = null
-                    finishRequested = false
-                    _finishSaved.value = false
-                    viewingPreviousReading = false
-                    _completionVisible.value = false
-                    _lastPageVisible.value = false
-                }
-                if (!continuePrevious) {
-                    val session = indexedSession
-                    if (session != null) {
-                        windowJob?.cancel()
-                        windowGeneration++
-                        requestedWindowChapter = null
-                        loadedWindow = session.loadWindow(0) ?: throw java.io.IOException("Cannot load first chapter")
-                        windowCenterChapter = session.index.chapters.indexOfFirst { it.elementCount > 0 }
-                    }
-                    paginationJob?.cancel()
-                    paginationKeyInFlight = null
-                    _pagination.value = null
-                }
-                rebuildReady()
-                _readingGeneration.value += 1
-                _offerReread.value = false
-                committedReadingChoice = null
-            }.onFailure { _rereadError.value = true }
+            try {
+                finishPendingWrites()
+                repository.beginReadingAgain(bookId, keepPlace = keepPlace)
+                loadedBook = repository.bookById(bookId)
+                currentReadingLogId = loadedBook?.activeReadingLogId
+                loadedBook?.let(::initializeCompletionReview)
+                forgetReadingState(keepTime = keepPlace)
+                earlier.goesOn(repository.takeReadingRestart(bookId))
+                if (!keepPlace) showFromTheStart()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                earlier.failed(true)
+            }
             _restartingReading.value = false
         }
+    }
+
+    private suspend fun showFromTheStart() {
+        currentFlatIndex = 0
+        currentCharOffset = 0
+        currentScrollOffset = 0
+        clearNavigationHistory()
+        val session = indexedSession
+        val window = session?.loadWindow(0)
+        if (session != null && window == null) return loadAnew()
+        if (session != null) {
+            windowJob?.cancel()
+            windowGeneration++
+            requestedWindowChapter = null
+            loadedWindow = window
+            windowCenterChapter = session.index.chapters.indexOfFirst { it.elementCount > 0 }
+        }
+        paginationJob?.cancel()
+        paginationKeyInFlight = null
+        _pagination.value = null
+        rebuildReady()
+        _readingGeneration.value += 1
+    }
+
+    private suspend fun loadAnew() {
+        load()
+        _readingGeneration.value += 1
+        loadJob?.join()
+    }
+
+    /** The book goes back to the reading it had, and to its place in it. */
+    internal fun undoReadingAgain(restart: ReadingRestart) {
+        if (_restartingReading.value) return
+        _restartingReading.value = true
+        viewModelScope.launch {
+            try {
+                finishPendingWrites()
+                if (repository.undoReadingRestart(restart)) {
+                    forgetReadingState(keepTime = false)
+                    loadAnew()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                earlier.failed(true)
+            }
+            _restartingReading.value = false
+        }
+    }
+
+    private suspend fun finishPendingWrites() {
+        readingWrite?.join()
+        pendingReadingWrites.drain()
+        _readingSaveError.value = false
+    }
+
+    private fun forgetReadingState(keepTime: Boolean) {
+        if (!keepTime) {
+            readingSession.reset()
+            intervalStart = null
+            observedFraction = null
+        }
+        finishRequested = false
+        _finishSaved.value = false
+        _completionVisible.value = false
+        _lastPageVisible.value = false
+        startsAtEnd = false
+    }
+
+    /** Nothing is asked and nothing is announced: whoever reads an abandoned book on, has taken it up again. */
+    private fun goOnReading() {
+        earlier.goesOn()
+        _finishSaved.value = false
+        enqueueReadingWrite {
+            if (repository.bookById(bookId)?.status == ReadingStatus.ABANDONED) repository.resumeReading(bookId)
+            currentReadingLogId = repository.bookById(bookId)?.activeReadingLogId
+        }
+        flushReadingTime()
     }
 
     fun observeCompletionPosition(lastPage: Boolean, completion: Boolean) {
@@ -1887,8 +1975,14 @@ class ReaderViewModel(
             return
         }
         _lastPageVisible.value = lastPage
+        val arrived = completion && !_completionVisible.value
         _completionVisible.value = completion
         if (completion) markFinished()
+        val byItself = opensAtEnd
+        if (completion || lastPage) opensAtEnd = false
+        if (arrived && !byItself && earlier.kind.value == EarlierReading.Kind.FINISHED && book.value?.progress?.fraction != 1f) {
+            (_state.value as? ReaderState.Ready)?.let { writeReadingProgress(endOf(it), serialize = false) }
+        }
     }
 
     private var intervalStart: Float? = null
@@ -1896,11 +1990,22 @@ class ReaderViewModel(
 
     fun setReadingActive(active: Boolean) {
         if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
-        readingSession.setRunning(active && !viewingPreviousReading && !_offerReread.value && !finishRequested)
-        if (!active) flushReadingTime()
+        readingSession.setRunning(active && !finishRequested)
+        if (!active || earlier.isEarlier) flushReadingTime()
     }
 
     fun flushReadingTime() {
+        if (earlier.isEarlier) {
+            when (earlier.watch(observedFraction ?: book.value?.progress?.fraction, readingSession.pendingSeconds())) {
+                EarlierReading.Verdict.LOOKING -> {
+                    readingSession.drainSeconds()
+                    intervalStart = observedFraction ?: intervalStart
+                }
+                EarlierReading.Verdict.READING -> if (earlier.kind.value == EarlierReading.Kind.ABANDONED) goOnReading()
+                EarlierReading.Verdict.MAYBE -> Unit
+            }
+            return
+        }
         val seconds = readingSession.drainSeconds()
         if (seconds > 0) addReadingTime(seconds)
     }
@@ -1933,6 +2038,12 @@ class ReaderViewModel(
         _completionReview.value = ReaderCompletionReviewState(draft)
     }
 
+    /** The rating and the review may have been changed on the page of the book meanwhile. */
+    internal fun refreshCompletionReview() {
+        val state = _completionReview.value
+        if (_completionVisible.value && !state.saving && !state.dirty) book.value?.let(::initializeCompletionReview)
+    }
+
     internal fun setCompletionRating(ratingHalfStars: Int?) {
         require(ratingHalfStars == null || ratingHalfStars in 2..10)
         val state = _completionReview.value
@@ -1944,7 +2055,7 @@ class ReaderViewModel(
     internal fun setCompletionReview(review: String) {
         val state = _completionReview.value
         if (!state.saving) _completionReview.value = state.copy(
-            draft = state.draft.copy(review = review.take(20_000)), error = false,
+            draft = state.draft.copy(review = review.take(ReaderReviewDraft.MaxLength)), error = false,
         )
     }
 
@@ -1985,7 +2096,10 @@ class ReaderViewModel(
     }
 
     fun markFinished() {
-        if (viewingPreviousReading || _offerReread.value || finishRequested) return
+        if (finishRequested) return
+        // An abandoned book read to its end is finished. Merely looking at its end changes nothing.
+        if (earlier.kind.value == EarlierReading.Kind.ABANDONED && readingSession.pendingSeconds() >= 10) goOnReading()
+        if (earlier.isEarlier) return
         finishRequested = true
         observedFraction = 1f
         readingSession.setRunning(false)
@@ -1993,22 +2107,24 @@ class ReaderViewModel(
         enqueueReadingWrite {
             val ready = _state.value as? ReaderState.Ready
             if (ready != null) {
-                repository.saveProgressForReading(bookId, ReadingProgress(
-                    chapterIndex = (ready.chapterStarts.size - 1).coerceAtLeast(0),
-                    elementIndex = (ready.items.size - 1).coerceAtLeast(0),
-                    fraction = 1f,
-                    pagesLeftInChapter = 0,
-                    totalPages = pagination.value?.takeIf { !it.partial }?.pages?.size ?: 0,
-                ), currentReadingLogId)
+                repository.saveProgressForReading(bookId, endOf(ready), currentReadingLogId)
             }
             repository.markFinishedForReading(bookId, currentReadingLogId)
             _finishSaved.value = true
         }
     }
 
+    private fun endOf(ready: ReaderState.Ready) = ReadingProgress(
+        chapterIndex = (ready.chapterStarts.size - 1).coerceAtLeast(0),
+        elementIndex = (ready.items.size - 1).coerceAtLeast(0),
+        fraction = 1f,
+        pagesLeftInChapter = 0,
+        totalPages = pagination.value?.takeIf { !it.partial }?.pages?.size ?: 0,
+    )
+
     /** Adds a finished reading session to the daily and per-book counters. */
     fun addReadingTime(seconds: Long) {
-        if (viewingPreviousReading || _offerReread.value || _restartingReading.value) return
+        if (earlier.isEarlier || _restartingReading.value) return
         if (seconds < 1 || seconds > 24 * 60 * 60) return
         val date = java.time.LocalDate.now()
         // Capture the actual reading time before a delayed/retried disk write.
@@ -2028,35 +2144,26 @@ class ReaderViewModel(
 
     // ------------------------------------------------------------- bookmarks
 
-    /** How close (in elements) a bookmark must be to count as "current". */
-    val bookmarkWindow = 4
-
-    fun bookmarkNear(flatIndex: Int): Bookmark? =
-        book.value?.bookmarks?.takeIf { (_state.value as? ReaderState.Ready)?.epubOpening == null }?.firstOrNull {
-            it.flatIndex in flatIndex..(flatIndex + bookmarkWindow)
-        }
-
     /** Adds a bookmark at [flatIndex], or removes the one already there. */
     fun toggleBookmarkAt(flatIndex: Int) {
         val ready = _state.value as? ReaderState.Ready ?: return
         if (ready.epubOpening != null) return
-        val existing = bookmarkNear(flatIndex)
         viewModelScope.launch {
-            if (existing != null) {
-                repository.removeBookmark(bookId, existing.id)
-            } else {
-                repository.toggleBookmark(
-                    bookId,
-                    Bookmark(
-                        id = UUID.randomUUID().toString(),
-                        flatIndex = flatIndex,
-                        chapterIndex = ready.chapterAt(flatIndex),
-                        preview = previewAt(ready, flatIndex),
-                        createdAtMillis = System.currentTimeMillis(),
-                    ),
-                )
-            }
+            repository.toggleBookmark(
+                bookId,
+                Bookmark(
+                    id = UUID.randomUUID().toString(),
+                    flatIndex = flatIndex,
+                    chapterIndex = ready.chapterAt(flatIndex),
+                    preview = previewAt(ready, flatIndex),
+                    createdAtMillis = System.currentTimeMillis(),
+                ),
+            )
         }
+    }
+
+    fun restoreBookmark(bookmark: Bookmark) {
+        viewModelScope.launch { repository.restoreBookmark(bookId, bookmark) }
     }
 
     fun removeBookmark(bookmarkId: String) {
@@ -2160,10 +2267,7 @@ class ReaderViewModel(
         load()
         viewModelScope.launch {
             settingsRepository.appSettings.map { it.autoHideReturnButton }.distinctUntilChanged()
-                .collect { enabled ->
-                    expirePageReturns = enabled
-                    navigationSession.configureExpiry(returnTimeoutMillis.takeIf { enabled })
-                }
+                .collect(navigationSession::forgetAfterReading)
         }
         // Font choices are resolved at measurement/drawing time; only footnote
         // visibility rewrites the shared source text.
@@ -2177,11 +2281,13 @@ class ReaderViewModel(
 
     companion object {
         /** Takes over a reader prepared for this book, when there is one for a plain opening. */
-        fun factory(bookId: String, initialNotePath: String? = null, initialMarkdownFragment: String? = null) = viewModelFactory {
+        fun factory(
+            bookId: String, initialNotePath: String? = null, initialMarkdownFragment: String? = null, keepsPlace: Boolean = false,
+        ) = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FrogReaderApp
-                val plain = initialNotePath == null && initialMarkdownFragment == null
-                (if (plain) app.readerWarmup.take(bookId) else null) ?: create(app, bookId, initialNotePath, initialMarkdownFragment)
+                val plain = initialNotePath == null && initialMarkdownFragment == null && !keepsPlace
+                (if (plain) app.readerWarmup.take(bookId) else null) ?: create(app, bookId, initialNotePath, initialMarkdownFragment, keepsPlace)
             }
         }
 
@@ -2189,7 +2295,7 @@ class ReaderViewModel(
             initializer { create(this[APPLICATION_KEY] as FrogReaderApp, bookId) }
         }
 
-        private fun create(app: FrogReaderApp, bookId: String, notePath: String? = null, fragment: String? = null) = ReaderViewModel(
+        private fun create(app: FrogReaderApp, bookId: String, notePath: String? = null, fragment: String? = null, keepsPlace: Boolean = false) = ReaderViewModel(
             repository = app.bookRepository,
             settingsRepository = app.settingsRepository,
             statsRepository = app.statsRepository,
@@ -2198,6 +2304,8 @@ class ReaderViewModel(
             initialNotePath = notePath,
             initialMarkdownFragment = fragment,
             prepared = true,
+            returnHabits = ReaderReturnHabits.of(app),
+            keepsPlace = keepsPlace,
         )
     }
 }
@@ -2217,3 +2325,6 @@ internal fun matchesPresentedWindowKey(holderKey: String?, specKey: String, envi
 /** True only when the publication has something in its sequential surface. */
 internal fun BookContent.hasSequentialContent(): Boolean =
     chapters.any { it.elements.isNotEmpty() }
+
+/** First pages that never reach the screen must not keep the rest of the book waiting. */
+private const val PreviewWaitMillis = 3_000L

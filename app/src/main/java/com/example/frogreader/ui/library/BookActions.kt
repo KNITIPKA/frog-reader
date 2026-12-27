@@ -33,6 +33,12 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.sheetControl
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Shape
+import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.theme.highlightSurface
+import com.example.frogreader.ui.theme.onHighlightSurface
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -58,17 +64,35 @@ internal fun BookHeading(book: Book, cover: File?) {
 }
 
 @Composable
-private fun ReadAction(book: Book, note: String?, onClick: () -> Unit) {
+private fun ReadAction(book: Book, note: String?, onAgain: () -> Unit, onClick: () -> Unit) {
     val percent = book.libraryReadPercent
     if (book.isMarkdownBundle) return SheetPrimary(
         stringResource(if (book.lastOpenedAtMillis == null) R.string.library_start_reading else R.string.fr_resume), note, onClick)
+    // A finished book is opened to look something up as often as to be read once more: these are two different wishes.
+    if (book.hasFinishedReading) return Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        ReadHalf(R.drawable.ic_fr_book_open, stringResource(R.string.library_open_book), RoundedCornerShape(22.dp, 6.dp, 6.dp, 6.dp), onClick)
+        ReadHalf(R.drawable.ic_fr_rotate_ccw, stringResource(R.string.library_read_again), RoundedCornerShape(6.dp, 22.dp, 6.dp, 6.dp), onAgain)
+    }
     val title = when {
-        book.hasFinishedReading -> R.string.library_read_again
         percent > 0 -> R.string.fr_resume
         else -> R.string.library_start_reading
     }
     SheetPrimary(stringResource(title), chapterLine(book).takeIf { percent in 1..99 }, onClick,
         value = "$percent%".takeIf { percent > 0 })
+}
+
+@Composable
+private fun RowScope.ReadHalf(@DrawableRes icon: Int, label: String, shape: Shape, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val touch = remember { MutableInteractionSource() }
+    Surface(onClick, Modifier.weight(1f).fillMaxHeight().pressScale(touch), interactionSource = touch, shape = shape,
+        color = colors.highlightSurface, contentColor = colors.onHighlightSurface) {
+        Row(Modifier.heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Icon(frogIcon(icon), null, Modifier.size(19.dp))
+            Text(label, Modifier.weight(1f, fill = false), fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-.25).sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable
@@ -98,7 +122,9 @@ internal fun BookActions(book: Book, read: (() -> Unit)?, onInfo: (() -> Unit)? 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         // From the library a vault opens as a folder, from its own page at the note being read.
         if (read != null && book.isMarkdownBundle && onInfo != null) SheetPrimary(stringResource(R.string.markdown_bundle_open), null, read)
-        else if (read != null) ReadAction(book, note, read)
+        else if (read != null) ReadAction(book, note,
+            // Said once, it is not asked again: the book opens on page 1, and there it can be taken back.
+            onAgain = { if (repo != null) write(done = { haptics.confirm(); read() }) { repo.beginReadingAgain(book.id) } }, onClick = read)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val count = if (onInfo == null) 2 else 3
             for (i in 0 until count) {

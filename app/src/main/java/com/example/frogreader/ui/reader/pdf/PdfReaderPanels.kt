@@ -12,10 +12,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,15 +36,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
+import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.profile.EmptyQuotesAndBookmarks
 import com.example.frogreader.ui.profile.QuoteCard
 import com.example.frogreader.ui.profile.SavedPassageSheet
+import com.example.frogreader.ui.profile.itemMotion
+import com.example.frogreader.ui.profile.rememberMoving
 import com.example.frogreader.ui.profile.rowShape
 import com.example.frogreader.ui.profile.sortedQuotes
+import com.example.frogreader.ui.reader.BookmarkCard
+import com.example.frogreader.ui.reader.BookmarkHere
+import com.example.frogreader.ui.reader.PanelCorner
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
@@ -114,7 +117,7 @@ internal fun PdfReaderPanels(
     colors: ReaderColors,
     onNavigate: (DocumentLocation.Pdf) -> Unit,
     onBookmark: () -> Unit,
-    onRemoveBookmark: (String) -> Unit,
+    onRemoveBookmark: (Bookmark) -> Unit,
     onRemoveQuote: (String) -> Unit,
     onCopy: (String) -> Unit,
     onQuoteNote: (Quote) -> Unit = {},
@@ -205,7 +208,7 @@ internal fun PdfSavedPanel(
     colors: ReaderColors,
     onNavigate: (DocumentLocation.Pdf) -> Unit,
     onBookmark: () -> Unit,
-    onRemoveBookmark: (String) -> Unit,
+    onRemoveBookmark: (Bookmark) -> Unit,
     onRemoveQuote: (String) -> Unit,
     onCopy: (String) -> Unit,
     onQuoteNote: (Quote) -> Unit = {},
@@ -243,46 +246,26 @@ internal fun PdfSavedPanel(
                         onOpen = location?.let { { onNavigate(it) } })
                 }
             }
-            else -> LazyColumn(
-                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item("bookmark-current-action") {
-                    val bookmarked = book.bookmarks.any {
-                        (bookmarkDocumentLocation(book, it) as? DocumentLocation.Pdf)?.pageIndex == currentPage
-                    }
-                    Surface(onClick = onBookmark, color = colors.control, contentColor = colors.onChrome,
-                        shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                null, tint = colors.accent)
-                            Spacer(Modifier.width(12.dp))
-                            Text(stringResource(if (bookmarked) R.string.reader_bookmark_remove_here else R.string.reader_bookmark_here),
-                                style = MaterialTheme.typography.titleSmall)
+            else -> {
+                fun pageOf(bookmark: Bookmark) = (bookmarkDocumentLocation(book, bookmark) as? DocumentLocation.Pdf)?.takeIf { it.pageIndex in 0 until pageCount }
+                val here = book.bookmarks.firstOrNull { pageOf(it)?.pageIndex == currentPage }
+                val moving = rememberMoving(book.bookmarks.map { it.id })
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    BookmarkHere(here != null, colors, Modifier.padding(top = 4.dp), onBookmark)
+                    LazyColumn(contentPadding = PaddingValues(top = 9.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (book.bookmarks.isEmpty()) item("empty") {
+                            EmptyQuotesAndBookmarks(itemMotion(moving), "", R.drawable.ic_fr_bookmark, R.string.quotes_bookmarks_empty_book_bookmarks,
+                                R.string.reader_bookmarks_empty) {}
                         }
-                    }
-                }
-                if (book.bookmarks.isEmpty()) item("empty") { PdfEmptyHint(R.string.reader_bookmarks_empty, colors) }
-                items(book.bookmarks, key = { "bookmark:${it.id}" }) { bookmark ->
-                    val location = (bookmarkDocumentLocation(book, bookmark) as? DocumentLocation.Pdf)
-                        ?.takeIf { it.pageIndex in 0 until pageCount }
-                    Surface(color = colors.controlButton, shape = RoundedCornerShape(20.dp)) {
-                        Row(Modifier.fillMaxWidth().clickable(enabled = location != null) { location?.let(onNavigate) }
-                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.BookmarkBorder, null, tint = colors.onChromeVariant)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                PdfLocationLabel(location, colors, colors.onChrome, prominent = true)
-                                if (bookmark.preview.isNotBlank()) Text(bookmark.preview,
-                                    color = colors.onChromeVariant, style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (location != null) Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, null,
-                                tint = colors.onChromeVariant, modifier = Modifier.size(16.dp))
-                            IconButton(onClick = { onRemoveBookmark(bookmark.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.reader_remove), tint = colors.onChromeVariant)
-                            }
+                        itemsIndexed(book.bookmarks, key = { _, bookmark -> "bookmark:${bookmark.id}" }) { index, bookmark ->
+                            val location = pageOf(bookmark)
+                            BookmarkCard(
+                                place = if (location != null) stringResource(R.string.saved_passage_pdf_page, location.pageIndex + 1)
+                                    else stringResource(R.string.saved_passage_location_unavailable),
+                                number = null, preview = bookmark.preview, current = bookmark.id == here?.id,
+                                shape = rowShape(index == 0, index == book.bookmarks.lastIndex, PanelCorner), colors = colors,
+                                onOpen = location?.let { { onNavigate(it) } }, onRemove = { onRemoveBookmark(bookmark) }, modifier = itemMotion(moving),
+                            )
                         }
                     }
                 }
@@ -441,15 +424,6 @@ private fun PdfOutlineRow(
         if (page != null) Text(stringResource(R.string.saved_passage_pdf_page, page + 1),
             color = captionColor, style = MaterialTheme.typography.labelMedium)
     }
-}
-
-@Composable
-private fun PdfLocationLabel(location: DocumentLocation.Pdf?, colors: ReaderColors,
-    ink: androidx.compose.ui.graphics.Color = colors.accent, prominent: Boolean = false) {
-    Text(if (location != null) stringResource(R.string.saved_passage_pdf_page, location.pageIndex + 1)
-        else stringResource(R.string.saved_passage_location_unavailable),
-        color = if (location != null) ink else colors.onChromeVariant,
-        style = if (prominent) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge)
 }
 
 @Composable

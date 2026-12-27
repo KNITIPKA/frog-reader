@@ -1,15 +1,14 @@
 package com.example.frogreader.ui.reader
 
-import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 
-/** Shared by the current row, section headings and their contrast checks. */
-internal fun contentsRowBackground(scheme: ColorScheme, current: Boolean, group: Boolean): Color =
+/** Rows are tiles of the panel; the one being read and the headings of sections are tinted on top of that. */
+internal fun contentsRowBackground(colors: ReaderColors, current: Boolean, group: Boolean): Color =
     when {
-        current -> scheme.primary.copy(alpha = 0.16f).compositeOver(scheme.surfaceContainerLow)
-        group -> scheme.primary.copy(alpha = 0.06f).compositeOver(scheme.surfaceContainerLow)
-        else -> Color.Transparent
+        current -> lerp(colors.tile, colors.accent, 0.2f)
+        group -> lerp(colors.tile, colors.accent, 0.05f)
+        else -> colors.tile
     }
 
 /** Split an explicit section prefix, retaining the author's spelling and acronyms. */

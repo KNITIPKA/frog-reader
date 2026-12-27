@@ -53,7 +53,7 @@ TXT is read whole by `rust/frogreader-core/src/txt`: `decode.rs` finds the encod
 - `Pagination.kt` measures pages in the background and `PaginationCache.kt` keeps the result. Raise its format version when page geometry changes, or readers will see old page breaks.
 - PDF uses the forked viewer. A separate `:pdf_text` process does text work, so a malformed file cannot take the app down. See [docs/pdf-support.md](docs/pdf-support.md).
 
-`ui/reader/ReaderScreen.kt` connects the pieces: `PagedReader.kt` and `ScrollReader.kt` are the two reading modes, `RenderPart.kt` draws one element, `ReaderBars.kt` holds the controls, `ReaderNotes.kt` handles footnotes.
+`ui/reader/ReaderScreen.kt` connects the pieces: `PagedReader.kt` and `ScrollReader.kt` are the two reading modes, `RenderPart.kt` draws one element, `ReaderBars.kt` is the bottom bar with its panel (`ReaderSettingsControls.kt` for settings, `ReaderSheets.kt` for contents), `ReaderTopBar.kt` the top one, `ReaderNotes.kt` handles footnotes.
 
 ## Backup
 

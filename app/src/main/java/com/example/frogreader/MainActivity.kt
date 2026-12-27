@@ -149,6 +149,9 @@ import com.example.frogreader.ui.nav.UpdatesRoute
 import com.example.frogreader.ui.nav.hasDock
 import com.example.frogreader.ui.nav.isTopLevel
 import com.example.frogreader.ui.nav.open
+import com.example.frogreader.ui.nav.openBook
+import com.example.frogreader.ui.nav.openPassages
+import com.example.frogreader.ui.nav.passagesBook
 import com.example.frogreader.ui.nav.reportsReaderScreen
 import com.example.frogreader.ui.onboarding.WelcomeScreen
 import com.example.frogreader.ui.profile.ProfileScreen
@@ -1077,8 +1080,7 @@ class MainActivity : ComponentActivity() {
                                 onBookInfo = { navController.open(BookInfoRoute(it.id)) },
                                 onMyReading = { navController.open(BookInfoRoute(it.id, readingTab = true)) },
                                 onPassages = {
-                                    navController.open(QuotesAndBookmarksRoute)
-                                    navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", it.id)
+                                    navController.openPassages(it.id)
                                 },
                                 settingsHasBadge = settingsHasBadge,
                                 updateBanner = libraryUpdateBanner,
@@ -1118,11 +1120,10 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPassages = {
-                            navController.open(QuotesAndBookmarksRoute)
-                            navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", id)
+                            navController.openPassages(id)
                         },
-                        onOpenBook = { navController.open(ReaderRoute(id)) },
-                        onOpenMarkdownNote = { path -> navController.open(ReaderRoute(id, notePath = path)) },
+                        onOpenBook = { navController.openBook(ReaderRoute(id)) },
+                        onOpenMarkdownNote = { path -> navController.openBook(ReaderRoute(id, notePath = path)) },
                         onEditReadingLog = { logId ->
                             if (info.passId == null || !navController.popBackStack(ReadingLogRoute, inclusive = false)) {
                                 navController.open(ReadingLogRoute)
@@ -1150,16 +1151,14 @@ class MainActivity : ComponentActivity() {
                             if (hit.hasBookFile) {
                                 navController.open(ReaderRoute(hit.bookId, quoteId = hit.quoteId))
                             } else {
-                                navController.open(QuotesAndBookmarksRoute)
-                                navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", hit.bookId)
+                                navController.openPassages(hit.bookId)
                             }
                         },
                         onOpenBookmark = { hit ->
                             if (hit.hasBookFile) {
                                 navController.open(ReaderRoute(hit.bookId, bookmarkId = hit.bookmarkId))
                             } else {
-                                navController.open(QuotesAndBookmarksRoute)
-                                navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", hit.bookId)
+                                navController.openPassages(hit.bookId)
                             }
                         },
                         onOpenReadingQueue = {
@@ -1172,11 +1171,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 page<QuotesAndBookmarksRoute> { entry ->
+                    val opened = remember(entry) { entry.passagesBook() }
                     com.example.frogreader.ui.profile.QuotesAndBookmarksScreen(
-                        initialBookId = remember(entry) { entry.savedStateHandle.remove<String>("showPassages") },
+                        initialBookId = opened?.first,
+                        alone = opened?.second == true,
                         onBack = { navController.popBackStack() },
                         onOpenQuoteOrBookmark = { bookId, quoteId, bookmarkId ->
-                            navController.open(ReaderRoute(bookId, quoteId, bookmarkId))
+                            navController.openBook(ReaderRoute(bookId, quoteId, bookmarkId))
                         },
                         onBookInfo = { navController.open(BookInfoRoute(it)) },
                     )
@@ -1317,6 +1318,8 @@ class MainActivity : ComponentActivity() {
                             onOpenLinkedBook = { id, fragment ->
                                 navController.navigate(ReaderRoute(id, markdownFragment = fragment))
                             },
+                            onOpenReading = { id, reading -> navController.open(BookInfoRoute(id, readingTab = true, passId = reading)) },
+                            onOpenPassages = { navController.openPassages(it, alone = true) },
                             onBack = {
                                 if (!navController.popBackStack()) openLibrary()
                             },
@@ -1388,8 +1391,7 @@ class MainActivity : ComponentActivity() {
                         onDismissUpdateBanner = { settingsMinimizedAssetId = null },
                         onOpenReading = { navController.open(BookInfoRoute(it, readingTab = true)) },
                         onOpenPassages = {
-                            navController.open(QuotesAndBookmarksRoute)
-                            navController.currentBackStackEntry?.savedStateHandle?.set("showPassages", it)
+                            navController.openPassages(it)
                         },
                     )
                 }

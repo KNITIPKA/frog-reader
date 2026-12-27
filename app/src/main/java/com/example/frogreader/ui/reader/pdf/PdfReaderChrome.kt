@@ -26,11 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Toc
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,14 +75,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.reader.ReaderBookHeader
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.ReaderPanelHandle
@@ -176,7 +176,7 @@ internal fun PdfBookHeader(
             onSearch = onBookmark,
             chromeStyle = ReaderChromeStyle.REGULAR,
             modifier = Modifier.windowInsetsPadding(safeInsets),
-            actionIcon = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            actionIcon = frogIcon(if (bookmarked) R.drawable.ic_fr_bookmark_check else R.drawable.ic_fr_bookmark),
             actionDescription = stringResource(
                 if (bookmarked) R.string.pdf_bookmark_page_remove else R.string.pdf_bookmark_page,
             ),
@@ -198,8 +198,9 @@ internal fun PdfBottomBar(
     pageCount: Int,
     showCollapsedHandle: Boolean,
     expandOnSwipe: Boolean,
-    showFinish: Boolean,
-    onFinish: () -> Unit,
+    /** Finishing the document on its last page, or reading it again. */
+    offer: String?,
+    onOffer: () -> Unit,
     onPageIndicator: () -> Unit,
     onSearch: () -> Unit,
     onPanelOpenChange: (Boolean) -> Unit,
@@ -311,9 +312,9 @@ internal fun PdfBottomBar(
             .fillMaxWidth()
             .then(if (searchVisible || scrubbing) Modifier else panelDrag),
     ) {
-        if (showFinish && !panelOpen && !scrubbing && !searchVisible) {
+        if (offer != null && !panelOpen && !scrubbing && !searchVisible) {
             TextButton(
-                onClick = onFinish,
+                onClick = onOffer,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(bottom = 8.dp),
@@ -321,7 +322,7 @@ internal fun PdfBottomBar(
                     contentColor = colors.accent,
                     containerColor = colors.chrome,
                 ),
-            ) { Text(stringResource(R.string.pdf_finish_reading)) }
+            ) { Text(offer) }
         }
         if (scrubbing) {
             Row(

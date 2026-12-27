@@ -3,6 +3,7 @@ package com.example.frogreader.ui.reader
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.magnifier
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -91,7 +88,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.frogreader.MainActivity
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
+import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.ReadingRestart
 import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.Book
@@ -99,6 +98,7 @@ import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.LinkedDocumentTarget
 import com.example.frogreader.data.model.NoteDocument
+import com.example.frogreader.data.model.PageProgression
 import com.example.frogreader.data.parser.markdownBundleLinkSource
 import com.example.frogreader.data.translation.ExternalTextAction
 import com.example.frogreader.ui.components.FrogSnackbarHost
@@ -117,6 +117,7 @@ import com.example.frogreader.ui.reader.selection.quoteUnder
 import com.example.frogreader.ui.reader.selection.range
 import com.example.frogreader.ui.theme.LocalPageTexture
 import com.example.frogreader.ui.theme.appColorSchemeFor
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.rememberTexture
 import com.example.frogreader.ui.theme.texturedBackground
@@ -127,6 +128,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
@@ -142,6 +144,9 @@ internal fun ReaderScreen(
     initialMarkdownFragment: String? = null,
     initialReturnCanvasTarget: String? = null,
     onOpenLinkedBook: ((String, String) -> Unit)? = null,
+    /** From the last page: the statistics of a reading, and what was saved from the book. */
+    onOpenReading: ((bookId: String, readingId: String) -> Unit)? = null,
+    onOpenPassages: ((String) -> Unit)? = null,
     contentMotion: Modifier = Modifier,
     updateNotice: ReaderUpdateNotice? = null,
 ) {
@@ -149,25 +154,22 @@ internal fun ReaderScreen(
     if (readerApp.bookRepository.bookById(bookId)?.format == com.example.frogreader.data.model.BookFormat.PDF) {
         com.example.frogreader.ui.reader.pdf.PdfReaderScreen(
             bookId, initialQuoteId, initialBookmarkId, onBack, onExitToLibrary, contentMotion, updateNotice,
+            onOpenReading, onOpenPassages,
         )
         return
     }
+    // Brought back by Android after a while in the background, the book is where it was.
+    var opened by rememberSaveable(bookId) { mutableStateOf(false) }
     val viewModel: ReaderViewModel =
-        viewModel(key = "reader-$bookId", factory = ReaderViewModel.factory(bookId, initialNotePath, initialMarkdownFragment))
+        viewModel(key = "reader-$bookId", factory = ReaderViewModel.factory(
+            bookId, initialNotePath, initialMarkdownFragment, keepsPlace = opened || initialQuoteId != null || initialBookmarkId != null,
+        ))
+    SideEffect { opened = true }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val offerReread by viewModel.offerReread.collectAsStateWithLifecycle()
-    val completionVisible by viewModel.completionVisible.collectAsStateWithLifecycle()
     val readingGeneration by viewModel.readingGeneration.collectAsStateWithLifecycle()
-    val restartingReading by viewModel.restartingReading.collectAsStateWithLifecycle()
-    val resumingReading by viewModel.resumingReading.collectAsStateWithLifecycle()
-    val rereadError by viewModel.rereadError.collectAsStateWithLifecycle()
     val readingSaveError by viewModel.readingSaveError.collectAsStateWithLifecycle()
-    var rereadChoiceHandled by rememberSaveable(bookId) { mutableStateOf(false) }
-    LaunchedEffect(initialQuoteId, initialBookmarkId, offerReread, rereadChoiceHandled) {
-        if (initialQuoteId != null || initialBookmarkId != null || rereadChoiceHandled) viewModel.keepPreviousReading()
-    }
 
     // A book opens onto its text, not onto its menus.
     //
@@ -185,7 +187,7 @@ internal fun ReaderScreen(
     val held by LocalBookArrival.current.let { way -> remember(way) { derivedStateOf { way.held() } } }
     val cameraBand = rememberCameraBand(appSettings.hideCamera)
     // Under a book still in the hand the library is on the screen, with its own status bar.
-    SystemBarsEffect(readerTheme, chromeVisible || completionVisible || held, blackTop = cameraBand.top > 0 && !held)
+    SystemBarsEffect(readerTheme, chromeVisible || held, blackTop = cameraBand.top > 0 && !held)
     val arrival = LocalBookArrival.current
     val opening = rememberReaderOpeningMotion(
         bookId, pageAtHand = remember(viewModel) {
@@ -202,6 +204,20 @@ internal fun ReaderScreen(
     LifecycleResumeEffect(viewModel) {
         viewModel.open()
         onPauseOrDispose { }
+    }
+
+    // Reading again, the last page gives way to the first one: the text melts on the same paper and comes back.
+    val leaf = remember(viewModel) { Animatable(1f) }
+    val leafScope = rememberCoroutineScope()
+    var shownGeneration by remember(viewModel) { mutableIntStateOf(viewModel.readingGeneration.value) }
+    fun turnOver(change: () -> Unit) {
+        leafScope.launch {
+            leaf.animateTo(0f, FrogMotion.quick(.004f))
+            change()
+            viewModel.restartingReading.first { !it }
+            withTimeoutOrNull(3_000) { snapshotFlow { shownGeneration }.first { it == viewModel.readingGeneration.value } }
+            leaf.animateTo(1f, FrogMotion.move(.004f))
+        }
     }
 
     val notice = updateNotice.takeIf { state is ReaderState.Ready }
@@ -232,7 +248,7 @@ internal fun ReaderScreen(
     }
     ReaderUpdateLayout(notice, colors, readerAppSettings.readerChromeStyle, cameraBand = cameraBand) {
         // The paper is there before the text.
-        if (!composed) Box(Modifier.fillMaxSize().background(colors.background))
+        if (!composed || leaf.value < 1f) Box(Modifier.fillMaxSize().background(colors.background))
         when (val current = state) {
             ReaderState.Loading -> Unit
 
@@ -274,11 +290,17 @@ internal fun ReaderScreen(
                         chromeVisible = chromeVisible,
                         onToggleChrome = { chromeVisible = !chromeVisible },
                         onShowChrome = { chromeVisible = true },
+                        onHideChrome = { chromeVisible = false },
                         onBack = effectiveOnBack,
                         onOpenLinkedBook = onOpenLinkedBook,
                         onExitToLibrary = onExitToLibrary,
+                        onOpenReading = onOpenReading,
+                        onOpenPassages = onOpenPassages,
                         opening = opening,
-                        contentMotion = contentMotion,
+                        contentMotion = if (leaf.value < 1f) contentMotion.graphicsLayer { alpha = leaf.value } else contentMotion,
+                        onShown = { shownGeneration = readingGeneration },
+                        onReadAgain = { turnOver(viewModel::beginReadingAgain) },
+                        onUndoReadAgain = { restart -> turnOver { viewModel.undoReadingAgain(restart) } },
                         // ReaderUpdateLayout is an overlay and never shrinks the reader viewport.
                         hasUpdateNotice = false,
                         pendingBundleNotePath = pendingBundleNotePath,
@@ -332,22 +354,6 @@ internal fun ReaderScreen(
                 },
             )
         }
-        ReaderRereadDialog(
-            visible = offerReread && !rereadChoiceHandled && opening.finished && landed &&
-                initialQuoteId == null && initialBookmarkId == null,
-            book = ready.book,
-            cover = viewModel.coverFileFor(ready.book),
-            busy = restartingReading,
-            resuming = resumingReading,
-            error = rereadError,
-            onBrowse = {
-                if (viewModel.keepPreviousReading()) {
-                    rereadChoiceHandled = true
-                }
-            },
-            onReadAgain = viewModel::beginReadingAgain,
-            onResume = viewModel::resumeReading,
-        )
     }
     if (readingSaveError) {
         AlertDialog(
@@ -379,14 +385,20 @@ private fun ReaderContent(
     chromeVisible: Boolean,
     onToggleChrome: () -> Unit,
     onShowChrome: () -> Unit,
+    onHideChrome: () -> Unit,
     onBack: () -> Unit,
     onOpenLinkedBook: ((String, String) -> Unit)?,
     onExitToLibrary: () -> Unit,
+    onOpenReading: ((bookId: String, readingId: String) -> Unit)?,
+    onOpenPassages: ((String) -> Unit)?,
     opening: ReaderOpeningMotion,
     contentMotion: Modifier,
     hasUpdateNotice: Boolean,
     pendingBundleNotePath: String? = null,
     onConsumePendingBundleNote: () -> Unit = {},
+    onShown: () -> Unit,
+    onReadAgain: () -> Unit,
+    onUndoReadAgain: (ReadingRestart) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val clipboard = LocalClipboard.current
@@ -414,13 +426,23 @@ private fun ReaderContent(
     // page even when the paragraph spans several pages.
     var seekPosition by remember(ready.sourceGeneration) { mutableStateOf<ReaderReturnLocation.Main?>(null) }
     var chapterSeek by remember(ready.sourceGeneration) { mutableStateOf(false) }
+    // A jump of any kind: the bar names its place at once, not when the page has come.
+    var jumpSeek by remember(ready.sourceGeneration) { mutableStateOf<ReaderReturnLocation.Main?>(null) }
+    // A page chosen on the line of the bottom bar: the knob waits for it where it was let go.
+    var lineSeek by remember(ready.sourceGeneration) { mutableStateOf<ReaderReturnLocation.Main?>(null) }
     val latestReadingMode by rememberUpdatedState(settings.readingMode)
+    // The motion of a jump. It outlives the pages: they are laid out anew in the middle of it.
+    val jumpScope = rememberCoroutineScope()
+    val jump = remember(jumpScope) { ReaderJump(jumpScope) }
+    // Whatever ends a jump, the page comes back.
+    LaunchedEffect(seekPosition) { if (seekPosition == null) jump.arrive() }
     var initialQuoteOrBookmarkConsumed by rememberSaveable(ready.book.id, initialQuoteId, initialBookmarkId) {
         mutableStateOf(false)
     }
     fun consumePositionSeek(consumed: ReaderReturnLocation.Main) {
         // A completed animation must not clear a newer tap awaiting its frame.
         if (seekPosition != consumed) return
+        jump.arrive()
         if (chapterSeek && latestReadingMode == ReadingMode.PAGES) {
             displayedIndex.intValue = consumed.flatItemIndex
         }
@@ -428,24 +450,13 @@ private fun ReaderContent(
         chapterSeek = false
         initialQuoteOrBookmarkConsumed = true
     }
-    fun interruptChapterSeek(
-        interrupted: ReaderReturnLocation.Main,
-        layoutChanged: Boolean,
-    ) {
-        if (seekPosition != interrupted || !chapterSeek) return
-        // Layout/mode rebuilds must retry the anchor in the new reader. A
-        // gesture interrupting the same reader instead takes over immediately.
-        if (layoutChanged || latestReadingMode != ReadingMode.PAGES) return
-        seekPosition = null
-        chapterSeek = false
-    }
 
     // Parsing finishes before pagination and saved-anchor restoration. The
     // screen's persistent loader waits for both before handing over to text.
     var readingSurfaceReady by remember(ready.book.id) { mutableStateOf(false) }
     val openingPositionReady = readingSurfaceReady &&
         (initialQuoteId == null && initialBookmarkId == null || initialQuoteOrBookmarkConsumed) &&
-        seekTarget == null && seekFraction == null && seekPosition == null
+        seekTarget == null && seekFraction == null && seekPosition == null && !viewModel.startsAtEnd
     val canPrepareBook = openingPositionReady || (readingSurfaceReady && ready.epubOpening != null)
     val arrival = LocalBookArrival.current
     LaunchedEffect(canPrepareBook) {
@@ -457,6 +468,7 @@ private fun ReaderContent(
         if (openingPositionReady) {
             opening.onContentReady()
             arrival.shown()
+            onShown()
         }
     }
     // EPUB spine `linear="no"` content is a transient linked surface. It is
@@ -492,6 +504,7 @@ private fun ReaderContent(
     // (current page, total pages) — set by paged mode for true page progress.
     val pagePosition = remember(ready.sourceGeneration) { mutableStateOf<Pair<Int, Int>?>(null) }
     val renderedPageIndex = remember(ready.sourceGeneration) { mutableStateOf<ReaderPageIndex?>(null) }
+    val heldPages = remember(ready.sourceGeneration) { mutableStateOf<ReaderHeldPages?>(null) }
     // Keep the rendered page and its source position together during a turn.
     val livePagedProgress = remember(ready.sourceGeneration) { mutableStateOf<ReaderPagedProgress?>(null) }
     val liveScrollProgress = remember(ready.sourceGeneration) { mutableStateOf<ScrollProgressSample?>(null) }
@@ -560,11 +573,14 @@ private fun ReaderContent(
     // flow. A flow (not a state read by a LaunchedEffect key) so consuming an
     // event never restarts the effect and cancels the scroll it just started.
     val turnEvents = remember { MutableSharedFlow<Boolean>(extraBufferCapacity = 4) }
+    val bookEnd = remember(ready.sourceGeneration) { ReaderBookEnd() }
     val mainActivity = activity as? MainActivity
-    DisposableEffect(mainActivity) {
+    DisposableEffect(mainActivity, bookEnd) {
         val handler: (Boolean) -> Boolean = handler@{ forward ->
             if (!viewModel.appSettings.value.volumeKeyPaging) return@handler false
-            if (viewModel.completionVisible.value) return@handler false
+            if (bookEnd.typing) return@handler false
+            // There is nothing after the last page, and a key that turned pages must not change the volume now.
+            if (viewModel.completionVisible.value && forward) return@handler true
             if (searchVisible) return@handler false // search overlay is up
             if (linkedDocumentId != null) return@handler false // never turn the hidden main book
             turnEvents.tryEmit(forward)
@@ -611,25 +627,30 @@ private fun ReaderContent(
     }
     val completionVisible by viewModel.completionVisible.collectAsStateWithLifecycle()
     val lastPageVisible by viewModel.lastPageVisible.collectAsStateWithLifecycle()
-    val offerReread by viewModel.offerReread.collectAsStateWithLifecycle()
+    val earlierReading by viewModel.earlier.kind.collectAsStateWithLifecycle()
+    val readAnew by viewModel.earlier.readAnew.collectAsStateWithLifecycle()
     val readingSaveError by viewModel.readingSaveError.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    var seekCompletion by remember(ready.sourceGeneration) { mutableStateOf(false) }
+    // The reader may have gone from the last page to the statistics: it opens there again.
+    // A finished book opens there too, unless a certain passage was asked for.
+    var seekCompletion by remember(ready.sourceGeneration) {
+        mutableStateOf(viewModel.completionVisible.value || viewModel.startsAtEnd && initialQuoteId == null && initialBookmarkId == null)
+    }
+    LaunchedEffect(seekCompletion) { if (!seekCompletion) viewModel.startsAtEnd = false }
+    LaunchedEffect(viewModel) { viewModel.refreshCompletionReview() }
     val reviewKeyboardVisible = completionVisible && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var topChromeHeight by remember { mutableIntStateOf(0) }
-    val completionPadding = WindowInsets.systemBarsIgnoringVisibility.only(
-        WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
-    ).asPaddingValues()
     val reviewKeyboard = LocalSoftwareKeyboardController.current
     val reviewFocus = LocalFocusManager.current
-    fun saveReviewAndExit() {
+    fun saveReviewAnd(leave: () -> Unit) {
         reviewFocus.clearFocus()
         reviewKeyboard?.hide()
-        viewModel.saveCompletionReview(onExitToLibrary)
+        viewModel.saveCompletionReview(leave)
     }
+    fun saveReviewAndExit() = saveReviewAnd(onExitToLibrary)
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -650,7 +671,7 @@ private fun ReaderContent(
         }
     }
     val panelClosed by remember(panelFraction) { derivedStateOf { panelFraction.floatValue <= 0.01f } }
-    val readingActive = opening.finished && resumed && !completionVisible && !offerReread && !seekCompletion && !readingSaveError &&
+    val readingActive = opening.finished && resumed && !completionVisible && !seekCompletion && !readingSaveError &&
         !searchVisible && noteToShow == null && missingBundleNote == null && panelClosed
     LaunchedEffect(readingActive) {
         viewModel.setReadingActive(readingActive)
@@ -668,9 +689,22 @@ private fun ReaderContent(
         seekCompletion = true
         viewModel.setReadingActive(false)
     }
+    val readAgain by rememberUpdatedState(onReadAgain)
+    // A book that has only just been finished asks for a look back, not for another reading.
+    val offersAgain = earlierReading == EarlierReading.Kind.FINISHED && !ready.book.isMarkdownBundle
+    val completionActions = remember(viewModel, bookEnd, offersAgain) {
+        CompletionActions(
+            onRate = viewModel::setCompletionRating, onReview = viewModel::setCompletionReview,
+            onLeave = { saveReviewAndExit() }, onWriting = { bookEnd.writing = it },
+            onReading = onOpenReading?.let { open -> { id -> saveReviewAnd { open(ready.book.id, id) } } },
+            onQuotes = onOpenPassages?.let { open -> { saveReviewAnd { open(ready.book.id) } } },
+            onAgain = if (offersAgain) { { haptics.performHapticFeedback(HapticFeedbackType.Confirm); saveReviewAnd { readAgain() } } } else null,
+        )
+    }
     var wasCompletionVisible by remember { mutableStateOf(false) }
     LaunchedEffect(completionVisible) {
         if (completionVisible) {
+            onHideChrome()
             selection.clear()
             searchVisible = false
             noteToShow = null
@@ -687,13 +721,13 @@ private fun ReaderContent(
         } else saveReviewAndExit()
     }
     val navigationReturnLocation by viewModel.navigationReturnLocation.collectAsStateWithLifecycle()
-    val returnTimeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
-        originalTimeoutMillis = ReaderNavigationSession.DEFAULT_TIMEOUT_MILLIS,
-        containsIcons = true,
-        containsText = true,
-        containsControls = true,
-    ) ?: ReaderNavigationSession.DEFAULT_TIMEOUT_MILLIS
-    LaunchedEffect(returnTimeout) { viewModel.setReturnTimeoutMillis(returnTimeout) }
+    val navigationReturnOffered by viewModel.navigationReturnOffered.collectAsStateWithLifecycle()
+    LaunchedEffect(chromeVisible) { viewModel.showReturnWithBars(chromeVisible) }
+    // Android can be told to give more time to act.
+    val returnPatience = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        ReaderReturnHabits.Usual, containsIcons = true, containsText = true, containsControls = true,
+    )?.takeIf { it > ReaderReturnHabits.Usual } ?: 0L
+    LaunchedEffect(returnPatience) { viewModel.waitWithReturnAtLeast(returnPatience) }
     val navigationBackAvailable = navigationReturnLocation != null
     val snackbar = remember { SnackbarHostState() }
     var noteDraft by rememberSaveable(ready.book.id, stateSaver = QuoteNoteDraft.Saver) { mutableStateOf<QuoteNoteDraft?>(null) }
@@ -846,15 +880,25 @@ private fun ReaderContent(
         origin?.let {
             val page = renderedPageIndex.value?.pageAt(it.flatItemIndex, it.charOffset ?: 0)
                 ?: pages?.let { fullPages -> ReaderNavigationPolicy.pageIndexForLocation(fullPages, origin) }
+                ?: heldPages.value?.pageAt(it)
             page?.plus(1)
         }
     } else null
-    val currentReturnLabel = returnPageNumber?.let { stringResource(R.string.reader_return_page, it) }
-        ?: stringResource(R.string.reader_return)
+    // Scroll has no pages, so the way back is told by the part of the book.
+    val returnPercent = (navigationReturnLocation as? ReaderReturnLocation.Main)?.takeIf {
+        settings.readingMode == ReadingMode.SCROLL && ready.globalCoordinatesReady && ready.epubOpening == null && !ready.book.isMarkdownBundle
+    }?.let { (scrollProgressModel.fractionForGlobalItem(it.flatItemIndex) * 100).roundToInt() }
+    val currentReturnOffer = when {
+        returnPageNumber != null -> ReaderReturnOffer(stringResource(R.string.reader_return_page, returnPageNumber), "$returnPageNumber")
+        returnPercent != null -> ReaderReturnOffer(
+            stringResource(R.string.reader_return_percent, returnPercent), stringResource(R.string.reader_book_percent_position, returnPercent),
+        )
+        else -> ReaderReturnOffer(stringResource(R.string.reader_return))
+    }
     // The final pop clears the destination before AnimatedVisibility finishes
     // its exit. Keep the last real label until that button leaves the screen.
-    var returnLabel by remember { mutableStateOf(currentReturnLabel) }
-    if (navigationBackAvailable) returnLabel = currentReturnLabel
+    var returnOffer by remember { mutableStateOf(currentReturnOffer) }
+    if (navigationBackAvailable) returnOffer = currentReturnOffer
     val readerDensity = LocalDensity.current
     val readingTopReferencePx = with(readerDensity) {
         (WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
@@ -960,7 +1004,19 @@ private fun ReaderContent(
         }
     }
 
-    fun navigateWithHistory(target: ReaderReturnLocation, systemBack: Boolean = false) {
+    /** Pages without a turning animation change at once, chapters too. */
+    fun jumpTo(target: ReaderReturnLocation, origin: ReaderReturnLocation) {
+        val from = seekPosition ?: origin as? ReaderReturnLocation.Main
+        restoreReturnLocation(target)
+        val to = seekPosition
+        jumpSeek = to
+        val paged = settings.readingMode == ReadingMode.PAGES
+        if (from == null || to == null || !opening.finished || paged && settings.pageTurnAnimation == PageTurnAnimation.NONE) return
+        jump.leave(readerJumpSide(from, to, reversed = paged && ready.pageProgression == PageProgression.RTL))
+    }
+
+    /** [followed]: through a link in the text, whose place is always worth returning to. */
+    fun navigateWithHistory(target: ReaderReturnLocation, systemBack: Boolean = false, followed: Boolean = false) {
         val origin = currentReturnLocation()
         if (origin == target) {
             if (seekPosition != null) restoreReturnLocation(target)
@@ -968,17 +1024,20 @@ private fun ReaderContent(
         }
         viewModel.rememberNavigationOrigin(
             origin,
-            expires = !systemBack && origin is ReaderReturnLocation.Main && target is ReaderReturnLocation.Main,
+            temporary = !systemBack && origin is ReaderReturnLocation.Main && target is ReaderReturnLocation.Main,
             systemBack = systemBack,
+            followed = followed,
+            target = target,
         )
-        restoreReturnLocation(target)
+        jumpTo(target, origin)
         if (target is ReaderReturnLocation.Main && !systemBack) onShowChrome()
     }
 
     fun navigateBackInBook() {
+        val origin = currentReturnLocation()
         val target = viewModel.takeNavigationOrigin() ?: return
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        restoreReturnLocation(target)
+        jumpTo(target, origin)
         if (target is ReaderReturnLocation.Main && !ready.book.isMarkdownBundle) onShowChrome()
     }
 
@@ -1011,7 +1070,7 @@ private fun ReaderContent(
                 snackbar.showMessage(resources.getString(R.string.quotes_bookmarks_target_unavailable), MessageTone.NOTE, duration = SnackbarDuration.Long)
             } else {
                 val origin = currentReturnLocation()
-                if (origin != target) viewModel.rememberNavigationOrigin(origin, expires = true)
+                if (origin != target) viewModel.rememberNavigationOrigin(origin, temporary = true, target = target)
                 restoreReturnLocation(target)
                 onShowChrome()
             }
@@ -1070,7 +1129,7 @@ private fun ReaderContent(
     }
     val latestOnNavigate = rememberUpdatedState<(Int) -> Unit> { itemIndex ->
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        navigateWithHistory(ReaderReturnLocation.Main(itemIndex), systemBack = ready.book.isMarkdownBundle)
+        navigateWithHistory(ReaderReturnLocation.Main(itemIndex), systemBack = ready.book.isMarkdownBundle, followed = true)
     }
     val latestOnNavigateLinked = rememberUpdatedState<(LinkedDocumentTarget) -> Unit> { target ->
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -1241,6 +1300,7 @@ private fun ReaderContent(
                     seekFraction = seekFraction,
                     onSeekFractionConsumed = { seekFraction = null },
                     seekPosition = seekPosition,
+                    jump = jump,
                     onSeekPositionConsumed = ::consumePositionSeek,
                     onToggleChrome = {
                         if (!openTappedNote()) {
@@ -1257,9 +1317,9 @@ private fun ReaderContent(
                     selection = selection,
                     seekCompletion = seekCompletion,
                     onSeekCompletionConsumed = { seekCompletion = false },
-                    completionPadding = completionPadding,
-                    onSaveReview = ::saveReviewAndExit,
-                    onExitReview = ::saveReviewAndExit,
+                    bookEnd = bookEnd,
+                    completionActions = completionActions,
+                    onBookEndReached = onHideChrome,
                     onContentReady = { readingSurfaceReady = true },
                     toggledCollapsibleIds = toggledCollapsibleIds,
                     onToggleCollapsible = onToggleCollapsible,
@@ -1274,15 +1334,15 @@ private fun ReaderContent(
                     displayedIndex = displayedIndex,
                     pagePosition = pagePosition,
                     renderedPageIndex = renderedPageIndex,
+                    heldPages = heldPages,
                     livePagedProgress = livePagedProgress,
                     seekTarget = seekTarget,
                     onSeekConsumed = { seekTarget = null },
                     seekFraction = seekFraction,
                     onSeekFractionConsumed = { seekFraction = null },
                     seekPosition = seekPosition,
-                    animateSeekPosition = chapterSeek,
+                    jump = jump,
                     onSeekPositionConsumed = ::consumePositionSeek,
-                    onChapterSeekInterrupted = ::interruptChapterSeek,
                     onToggleChrome = {
                         if (!openTappedNote()) {
                             onToggleChrome()
@@ -1298,9 +1358,9 @@ private fun ReaderContent(
                     selection = selection,
                     seekCompletion = seekCompletion,
                     onSeekCompletionConsumed = { seekCompletion = false },
-                    completionPadding = completionPadding,
-                    onSaveReview = ::saveReviewAndExit,
-                    onExitReview = ::saveReviewAndExit,
+                    bookEnd = bookEnd,
+                    completionActions = completionActions,
+                    onBookEndReached = onHideChrome,
                     onContentReady = { readingSurfaceReady = true },
                     toggledCollapsibleIds = toggledCollapsibleIds,
                     onToggleCollapsible = onToggleCollapsible,
@@ -1455,7 +1515,7 @@ private fun ReaderContent(
 
         // The menu and heading acknowledge the chosen destination on the tap,
         // while actual reading progress still follows the rendered page.
-        val pendingChapter = seekPosition?.takeIf { chapterSeek }
+        val pendingChapter = seekPosition?.takeIf { chapterSeek || it == jumpSeek }
         val epubOpening = ready.epubOpening
 
         fun commitProgressSeek(changed: Boolean, seek: () -> Unit): Boolean {
@@ -1463,19 +1523,43 @@ private fun ReaderContent(
             // Capture the exact reading origin immediately before the jump is
             // committed. Starting or cancelling a thumb gesture must not add
             // a phantom browser-history entry.
-            if (epubOpening == null) viewModel.rememberNavigationOrigin(currentReturnLocation(), expires = true)
+            if (epubOpening == null) viewModel.rememberNavigationOrigin(currentReturnLocation(), temporary = true)
             seek()
             return true
         }
 
+        val offersReturn = navigationBackAvailable && navigationReturnOffered
+        // Once the last page looks out from below there is no need to point at it. In a book finished before, the review
+        // is already behind: the way back to the place it was left at matters more.
+        val offersReview = lastPageVisible && !(settings.readingMode == ReadingMode.SCROLL && bookEnd.seen) &&
+            !(offersReturn && earlierReading != null)
+        // The way to another reading is at hand with the menus, and never in the way without them.
+        val offersEarlier = earlierReading.takeIf { !offersReturn && !offersReview && !ready.book.isMarkdownBundle }
+        val showsReturn = !completionVisible && !bookEnd.reached && (offersReturn || offersReview || offersEarlier != null) &&
+            linkedDocumentId == null && noteToShow == null && !searchVisible && !selection.active
+        val offer = when {
+            offersReview -> ReaderReturnOffer(stringResource(R.string.reading_log_reader_review), look = ReaderReturnLook.REVIEW)
+            offersEarlier != null -> ReaderReturnOffer(earlierReadingLabel(offersEarlier), look = ReaderReturnLook.AGAIN)
+            else -> returnOffer
+        }
+        // A button on its way out keeps the words it had.
+        val shownOffer = remember { arrayOf(offer) }
+        if (showsReturn) shownOffer[0] = offer
         ReaderBottomBar(
             visible = chromeVisible && !completionVisible && !seekCompletion,
             chromeMorph = chromeMorph,
-            showReturnButton = !completionVisible && (navigationBackAvailable || lastPageVisible) &&
-                linkedDocumentId == null && noteToShow == null && !searchVisible && !selection.active,
-            returnLabel = if (lastPageVisible) stringResource(R.string.reading_log_reader_review) else returnLabel,
-            returnIcon = if (lastPageVisible) Icons.Rounded.Star else Icons.AutoMirrored.Rounded.Undo,
-            onReturn = { if (lastPageVisible) openReview() else navigateBackInBook() },
+            showReturnButton = showsReturn,
+            returnOffer = shownOffer[0],
+            onReturn = {
+                when {
+                    offersReview -> openReview()
+                    offersEarlier == null -> navigateBackInBook()
+                    else -> {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        if (readAnew) viewModel.countReading() else { onHideChrome(); onReadAgain() }
+                    }
+                }
+            },
             // The pull-up panel is physically above the selection toolbar.
             // Its later-composed BackHandler must therefore close the panel
             // first; a second Back can clear the still-valid selection.
@@ -1492,15 +1576,16 @@ private fun ReaderContent(
             liveScrollProgress = liveScrollProgress,
             scrollUserActive = scrollUserActive,
             renderedPageIndex = renderedPageIndex,
+            heldPages = heldPages,
             pendingChapter = pendingChapter,
-            bookmarkWindow = viewModel.bookmarkWindow,
             epubOpeningFraction = viewModel::epubOpeningFraction,
             epubOpeningFractionForLocal = viewModel::epubOpeningFractionForLocal,
             progressValuesReady = epubOpening != null || ready.globalCoordinatesReady,
             ready = ready,
             book = liveBook,
-            seekPending = seekTarget != null || seekFraction != null || openingSourceSeekPending,
-            externalSeekActive = seekPosition != null || seekCompletion,
+            seekPending = seekTarget != null || seekFraction != null || openingSourceSeekPending ||
+                seekPosition != null && seekPosition == lineSeek,
+            externalSeekActive = seekPosition != null && seekPosition != lineSeek || seekCompletion,
             onSeekBook = { f ->
                 if (settings.readingMode == ReadingMode.SCROLL) {
                     val currentFraction = when {
@@ -1531,9 +1616,11 @@ private fun ReaderContent(
                     val currentDisplayed = displayedIndex.intValue
                     val pageInfo = pagePosition.value
                     val pagedProgress = livePagedProgress.value
-                    val indexedPages = renderedPageIndex.value
-                    val hasChapterStartPages = indexedPages != null ||
-                        pagination?.takeIf { !it.partial }?.pages?.isNotEmpty() == true
+                    val completePages = pagination?.takeIf { !it.partial }?.pages?.isNotEmpty() == true
+                    // While pages are counted again the line still stands for the last count.
+                    val held = heldPages.value.takeIf { renderedPageIndex.value == null && (pageInfo == null || !completePages) }
+                    val indexedPages = renderedPageIndex.value ?: held?.index
+                    val hasChapterStartPages = indexedPages != null || completePages
                     val usePages = pageInfo != null && hasChapterStartPages && indexedPages == null
                     val activeNoteSlice = resolveMarkdownNoteSlice(
                         isMarkdownBundle = ready.book.isMarkdownBundle,
@@ -1555,6 +1642,18 @@ private fun ReaderContent(
                         commitProgressSeek(targetFraction != null) {
                             selection.clear()
                             viewModel.seekEpubOpening(checkNotNull(targetFraction))
+                        }
+                    } else if (ready.globalCoordinatesReady && indexedPages != null && !ready.book.isMarkdownBundle) {
+                        val targetPage = ReaderNavigationPolicy.progressTargetIndex(f, 0, indexedPages.size - 1)
+                        val currentPage = held?.pageAt(pagedProgress?.place ?: ReaderReturnLocation.Main(currentDisplayed))
+                            ?: pagedProgress?.ordinal?.roundToInt() ?: indexedPages.pageAt(currentDisplayed)
+                        commitProgressSeek(targetPage != currentPage) {
+                            val location = ReaderReturnLocation.Main(indexedPages.itemAt(targetPage), charOffset = indexedPages.charAt(targetPage))
+                            lineSeek = location
+                            seekPosition = location
+                            seekFraction = null
+                            seekTarget = null
+                            chapterSeek = false
                         }
                     } else if (!ready.globalCoordinatesReady || !usePages && ready.windowRange == null) {
                         // A preview has local item/page coordinates. Retain the
@@ -1603,7 +1702,7 @@ private fun ReaderContent(
             onUpdateApp = { transform -> viewModel.updateAppSettings(transform) },
             onBrightnessChange = setBrightness,
             onChapterClick = { target ->
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 when (target) {
                     is ReaderNavigationTarget.ReadingOrder -> {
                         val location = ReaderReturnLocation.Main(target.flatItemIndex)
@@ -1626,12 +1725,21 @@ private fun ReaderContent(
                     }
                 }
             },
-            onBookmarkClick = bookmarkClick@{ flatIndex ->
-                if (ready.epubOpening != null) return@bookmarkClick
+            onOpenBookmark = openBookmark@{ bookmark ->
+                if (ready.epubOpening != null) return@openBookmark
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                navigateWithHistory(ReaderReturnLocation.Main(flatIndex))
+                navigateWithHistory(ReaderReturnLocation.Main(bookmark.flatIndex))
             },
-            onRemoveBookmark = { viewModel.removeBookmark(it) },
+            onRemoveBookmark = { bookmark ->
+                viewModel.removeBookmark(bookmark.id)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                clipboardScope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val undo = snackbar.showMessage(resources.getString(R.string.quotes_bookmarks_bookmark_deleted), MessageTone.REMOVED,
+                        resources.getString(R.string.quotes_bookmarks_undo))
+                    if (undo) viewModel.restoreBookmark(bookmark)
+                }
+            },
             quoteActions = QuoteActions(
                 onOpen = openQuote@{ quote ->
                     if (ready.epubOpening != null) return@openQuote
@@ -1661,16 +1769,10 @@ private fun ReaderContent(
                     }
                 },
             ),
-            onToggleBookmark = toggleBookmark@{
+            onToggleBookmark = toggleBookmark@{ here ->
                 if (ready.epubOpening != null) return@toggleBookmark
-                val currentDisplayed = displayedIndex.intValue
-                val currentBookmarked = liveBook?.bookmarks?.any {
-                    it.flatIndex in currentDisplayed..(currentDisplayed + viewModel.bookmarkWindow)
-                } == true
-                haptics.performHapticFeedback(
-                    if (currentBookmarked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
-                )
-                viewModel.toggleBookmarkAt(currentDisplayed)
+                haptics.performHapticFeedback(if (here != null) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                if (here != null) viewModel.removeBookmark(here.id) else viewModel.toggleBookmarkAt(displayedIndex.intValue)
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -1682,6 +1784,10 @@ private fun ReaderContent(
             label = "readerOverlayChromeShift",
         )
 
+        EarlierReadingMessages(
+            viewModel.earlier, snackbar, visible = opening.finished && openingPositionReady,
+            onCount = viewModel::countReading, onUndo = onUndoReadAgain,
+        )
         FrogSnackbarHost(
             snackbar,
             Modifier
@@ -1731,7 +1837,7 @@ private fun ReaderContent(
                     language = ready.language,
                     footnotes = footnotes,
                     showReturnButton = navigationBackAvailable,
-                    returnLabel = returnLabel,
+                    returnOffer = returnOffer,
                     onReturn = ::navigateBackInBook,
                     onBack = {
                         if (navigationBackAvailable) {
@@ -1771,7 +1877,7 @@ private fun ReaderContent(
             footnotes = footnotes,
             systemBackReturnsToPreviousNote = returnToPreviousNote,
             showReturnButton = note.contextualReturn && navigationBackAvailable,
-            returnLabel = returnLabel,
+            returnOffer = returnOffer,
             onReturn = ::navigateBackInBook,
             onPositionChanged = { item, offset ->
                 noteToShow = noteToShow?.let { current ->

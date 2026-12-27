@@ -8,6 +8,12 @@ internal data class ReaderPagedProgress(
     val itemPosition: Float,
     val itemIndex: Int,
     val pagesLeftInChapter: Int?,
+    /** Where the reader is, to the character. */
+    val place: ReaderReturnLocation.Main,
+    /** The same by the last complete count, while the pages have no numbers of their own. */
+    val heldOrdinal: Float? = null,
+    /** The turn in progress, in positions of items. */
+    val turn: ReaderPageTurn = ReaderPageTurn(itemPosition, itemPosition, 0f),
 )
 
 /** Between page starts, keep the progress marker in step with the rendered turn. */

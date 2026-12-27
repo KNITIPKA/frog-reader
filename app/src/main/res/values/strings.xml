@@ -59,6 +59,7 @@
     <string name="library_book_cover">Cover of “%1$s”</string>
     <string name="library_start_reading">Start Reading</string>
     <string name="library_read_again">Read again</string>
+    <string name="library_open_book">Open book</string>
     <string name="view_mode_grid">Grid view</string>
     <string name="view_mode_list">List view</string>
     <!-- Redesigned library screen -->
@@ -189,6 +190,7 @@
     <string name="reader_back">Back</string>
     <string name="reader_return">Previous location</string>
     <string name="reader_return_page">Back to page %1$d</string>
+    <string name="reader_return_percent">Back to %1$d%%</string>
     <string name="reader_expand_section">Expand section</string>
     <string name="reader_collapse_section">Collapse section</string>
     <string name="reader_vault">Vault</string>
@@ -197,19 +199,17 @@
     <string name="reader_open_vault">Open Vault</string>
     <string name="reader_settings">Reading settings</string>
     <string name="reader_chapter_n">Chapter %1$d</string>
-    <string name="reader_font_size">Font size</string>
+    <string name="reader_font_size">Text size</string>
     <string name="reader_line_height">Line spacing</string>
-    <string name="reader_font">Font</string>
     <string name="reader_font_literata">Literata</string>
     <string name="reader_font_sans">Sans</string>
     <string name="reader_justify">Justify text</string>
-    <string name="reader_mode">Reading mode</string>
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
     <string name="reader_hyphenation">Hyphenation</string>
     <string name="reader_bookmarks">Bookmarks</string>
     <string name="reader_quotes">Quotes</string>
-    <string name="reader_bookmarks_empty">No bookmarks yet. Tap “Bookmark this page” above to save your place.</string>
+    <string name="reader_bookmarks_empty">Tap “Bookmark this page” above to save your place.</string>
     <string name="reader_bookmark_here">Bookmark this page</string>
     <string name="reader_bookmark_remove_here">Remove bookmark from this page</string>
     <string name="reader_search">Search</string>
@@ -222,22 +222,16 @@
     <string name="reader_search_of_pages">of %1$d in this book</string>
     <string name="reader_search_clear">Clear</string>
     <string name="reader_quotes_empty">Press and hold text while reading, then tap a color. You can add your own note to any quote.</string>
-    <string name="reader_remove">Remove</string>
     <string name="reader_bookmark_orphaned">Not found in this file</string>
     <string name="reader_note_title">Note</string>
-    <string name="reader_hide_footnotes">Hide footnotes</string>
-    <string name="reader_hide_footnotes_subtitle">Remove [1]-style markers from the text</string>
-    <string name="reader_section_book_design">Book design</string>
+    <string name="reader_hide_footnotes">Hide footnote marks</string>
     <string name="reader_set_by_book">Set by the book</string>
-    <string name="reader_font_from_book">Publisher\'s formatting</string>
     <string name="reader_fonts_in_book">Fonts inside this book</string>
     <string name="reader_drop_caps">Decorated initials</string>
-    <string name="reader_drop_caps_subtitle">Large opening letters where the book draws them</string>
-    <string name="reader_invert_images">Auto-invert pictures</string>
-    <string name="reader_invert_images_subtitle">Invert scans automatically in dark themes</string>
+    <string name="reader_invert_images">Invert pictures in dark themes</string>
     <string name="reader_show_note_properties">Show note properties</string>
     <string name="reader_book_styles">Publisher\'s formatting</string>
-    <string name="reader_book_styles_subtitle">Fonts, alignment and spacing as designed in the book</string>
+    <string name="reader_book_styles_subtitle">Font, alignment and spacing from the book</string>
     <string name="selection_copy">Copy</string>
     <plurals name="selection_delete_quotes">
         <item quantity="one">Delete quote</item>
@@ -282,30 +276,28 @@
     <string name="reader_track_book">Book</string>
     <string name="reader_brightness">Brightness</string>
     <string name="reader_brightness_auto">Auto</string>
-    <string name="reader_font_size_pt">%1$d pt</string>
-    <string name="reader_section_page_anim">Page-turn animation</string>
-    <string name="reader_font_custom">Custom</string>
     <string name="reader_fonts_title">Custom fonts</string>
     <string name="reader_font_add">Add font</string>
     <string name="reader_font_delete">Delete</string>
     <string name="reader_fonts_empty">Fonts you add will appear here and stay available for every book.</string>
-    <string name="reader_section_text_layout">Text &amp; layout</string>
-    <string name="reader_section_pages_nav">Pages &amp; navigation</string>
     <string name="reader_section_device">Device</string>
-    <string name="reader_section_margins">Side margins</string>
-    <string name="reader_margins_dp">%1$d dp</string>
+    <string name="reader_section_margins">Margins</string>
     <string name="reader_decrease_side_margins">Widen text (decrease side margins)</string>
     <string name="reader_increase_side_margins">Narrow text (increase side margins)</string>
     <string name="reader_decrease_line_spacing">Decrease line spacing</string>
     <string name="reader_increase_line_spacing">Increase line spacing</string>
+    <string name="reader_paragraph_spacing">Paragraph spacing</string>
+    <string name="reader_decrease_paragraph_spacing">Decrease paragraph spacing</string>
+    <string name="reader_increase_paragraph_spacing">Increase paragraph spacing</string>
+    <string name="reader_more_fonts">More fonts</string>
+    <string name="reader_section_formatting">Formatting</string>
+    <string name="reader_section_screen">Screen</string>
     <string name="reader_decrease_font_size">Decrease font size</string>
     <string name="reader_increase_font_size">Increase font size</string>
     <string name="reader_anim_slide">Slide</string>
     <string name="reader_anim_cascade">Stack</string>
     <string name="reader_anim_curl">Curl</string>
     <string name="reader_anim_none">None</string>
-    <string name="reader_haptics">Haptic feedback</string>
-    <string name="reader_volume_keys">Turn pages with volume keys</string>
     <!-- Theme picker sheet. The stored AppTheme enum names never change. -->
     <string name="theme_sheet_title">Theme</string>
     <string name="theme_light">Light</string>
@@ -356,14 +348,15 @@
     <string name="backup_schedule_weekly">Every week</string>
 
     <!-- Reader: chapter pages / completion -->
-    <string name="reader_chapter_new_page">Chapters start on a new page</string>
-    <string name="reader_show_page_counter">Show page counter on the page</string>
+    <string name="reader_chapter_new_page">Start chapters on a new page</string>
     <string name="reader_page_number">%1$d</string>
     <string name="reader_chapter_last_page">Last page of the chapter</string>
-    <string name="completion_one_day">Finished in a single day</string>
+    <string name="completion_reading">of reading</string>
+    <string name="completion_under_minute">&lt;1 min</string>
+    <string name="completion_how_was_it">How was it?</string>
+    <string name="completion_review_hint">What stayed with you?</string>
     <string name="duration_h_m">%1$d h %2$d min</string>
     <string name="duration_m">%1$d min</string>
-    <string name="duration_less_min">less than a minute</string>
 
     <!-- Stats screen -->
     <string name="stats_day">Day</string>
@@ -478,7 +471,7 @@
     <string name="settings_selected_text_section">Selected text</string>
     <string name="settings_screen_startup_section">Screen and startup</string>
     <string name="settings_auto_hide_return">Auto-hide the return button</string>
-    <string name="settings_auto_hide_return_subtitle">Forget the previous page 15 seconds after a jump, even with controls hidden. Accessibility settings may extend this time.</string>
+    <string name="settings_auto_hide_return_subtitle">It leaves a few seconds after you stop on a page. While you flip around, it stays.</string>
     <string name="settings_startup_title">On opening the app</string>
     <string name="settings_startup_subtitle">Where FrogReader starts</string>
     <string name="settings_startup_last_book">Last book</string>
@@ -1096,6 +1089,5 @@
     <string name="settings_texture">Background texture</string>
     <string name="settings_texture_hint">Subtle grain matched to your theme</string>
     <string name="reader_page_texture">Page texture</string>
-    <string name="reader_page_texture_hint">Subtle paper grain under the text</string>
     <string name="reader_page_texture_black">Not used in this theme, black stays pure black</string>
 </resources>

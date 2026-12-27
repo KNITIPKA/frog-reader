@@ -25,13 +25,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.reader.selection.PillSide
 import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHitRules
@@ -246,7 +246,7 @@ fun SelectionToolbar(
                 noteLabel = stringResource(if (saved?.note.isNullOrBlank()) R.string.quote_note_add else R.string.quote_note_edit),
                 onNote = { onNote(saved) },
                 deleteLabel = selectedQuotes.size.takeIf { it > 0 }
-                    ?.let { pluralStringResource(R.plurals.selection_delete_quotes, it, it) },
+                    ?.let { pluralText(R.plurals.selection_delete_quotes, it, it) },
                 onDelete = { onRemoveQuotes(selectedQuotes) },
             )
         }

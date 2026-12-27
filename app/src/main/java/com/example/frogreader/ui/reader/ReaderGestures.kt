@@ -63,11 +63,10 @@ internal fun Modifier.readerGestures(
     return this
         .pointerInput(tapGestureKey) {
             detectTapGestures { offset ->
-                val width = size.width.toFloat()
-                when {
-                    offset.x < width * 0.22f -> onTapLeft()
-                    offset.x > width * 0.78f -> onTapRight()
-                    else -> onTapCenter()
+                when (readerTapZone(offset.x, size.width.toFloat())) {
+                    ReaderTapZone.LEFT -> onTapLeft()
+                    ReaderTapZone.RIGHT -> onTapRight()
+                    ReaderTapZone.CENTER -> onTapCenter()
                 }
             }
         }

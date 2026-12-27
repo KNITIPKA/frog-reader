@@ -2,41 +2,62 @@ package com.example.frogreader.ui.reader
 
 import java.util.Locale
 
-/** Count destinations, not their enclosing volumes/parts or out-of-flow notes. */
-internal fun readerBookChapterStarts(
+/**
+ * Where the chapters begin that the bottom bar names. An entry of the contents is a chapter of its own, unless it is
+ * only a number inside a named one: "15" in "Chapter 1: Mrs. Tassenbaum" still belongs to that chapter.
+ */
+internal fun readerNamedChapterStarts(
     navigation: List<ReaderNavigationEntry>,
-    starts: List<Int>,
-    depths: List<Int>,
+    chapterStarts: List<Int>,
+    chapterTitles: List<String?>,
     itemCount: Int,
 ): List<Int> {
-    val entries = navigation.filter { (it.target as? ReaderNavigationTarget.ReadingOrder)?.flatItemIndex in 0 until itemCount }
-    val candidates = if (entries.isNotEmpty()) {
-        val tree = ReaderContentsTree(entries.map { it.depth })
-        entries.mapIndexedNotNull { index, entry ->
-            (entry.target as ReaderNavigationTarget.ReadingOrder).flatItemIndex.takeUnless { tree.isGroup[index] }
-        }
-    } else {
-        val tree = ReaderContentsTree(starts.indices.map { depths.getOrElse(it) { 0 } })
-        starts.filterIndexed { index, _ -> !tree.isGroup[index] }
+    val tree = ReaderContentsTree(navigation.map { it.depth })
+    fun ownerOf(entry: Int): Int {
+        if (!isIndexWithoutTitle(cleanChapterTitle(navigation[entry].title.orEmpty()))) return entry
+        val parent = tree.ancestorsOf(entry).firstOrNull { !navigation[it].title.isNullOrBlank() } ?: return entry
+        return if (readerChapterHeading(navigation[parent].title.orEmpty()).label != null) parent else entry
     }
-    return candidates.filter { it in 0 until itemCount }.distinct().sorted()
+    val entries = navigation.indices.mapNotNull { index ->
+        (navigation[index].target as? ReaderNavigationTarget.ReadingOrder)?.let { it.chapterIndex to (it.flatItemIndex to index) }
+    }.groupBy({ it.first }, { it.second })
+    val starts = sortedSetOf<Int>()
+    var owner = -1
+    chapterStarts.forEachIndexed { chapter, start ->
+        val end = chapterStarts.getOrNull(chapter + 1) ?: itemCount
+        // Parent and child often share an anchor: the deepest entry names it, as in the bar.
+        val named = entries[chapter].orEmpty().filter { it.first in start until end }.groupBy { it.first }
+            .map { (item, same) -> item to same.maxWith(compareBy({ navigation[it.second].depth }, { it.second })).second }
+            .sortedBy { it.first }
+        val first = named.firstOrNull()
+        val title = chapterTitles.getOrNull(chapter)?.let(::cleanChapterTitle).orEmpty()
+        // A picture or an ornament above the first heading is a part of the same chapter.
+        val ownBeginning = first == null || first.first > start && title.isNotEmpty() &&
+            title != cleanChapterTitle(navigation[first.second].title.orEmpty())
+        if (ownBeginning) {
+            starts += start
+            owner = -1
+        }
+        named.forEachIndexed { index, (item, entry) ->
+            val next = ownerOf(entry)
+            if (next != owner) starts += if (index == 0 && !ownBeginning) start else item
+            owner = next
+        }
+    }
+    return starts.filter { it in 0 until itemCount.coerceAtLeast(1) }
 }
 
-internal fun readerChaptersRemaining(stops: List<Float>, fraction: Float): Int =
-    stops.count { it > fraction.coerceIn(0f, 1f) + 0.000001f }
-
-/** Discrete pages left in the current chapter according to the given whole-book fraction. */
-internal fun readerChapterPagesLeft(
-    chapterStartPages: List<Int>?,
-    bookPageCount: Int?,
-    fraction: Float,
-): Int? {
-    if (chapterStartPages.isNullOrEmpty() || bookPageCount == null || bookPageCount <= 0) return null
-    val targetPage = ReaderNavigationPolicy.progressTargetIndex(fraction, 0, bookPageCount - 1)
-    val chapterIndex = chapterStartPages.indexOfLast { it <= targetPage }.coerceAtLeast(0)
-    val nextStart = chapterStartPages.drop(chapterIndex + 1).firstOrNull { it > chapterStartPages[chapterIndex] }
-    val chapterEndPage = if (nextStart != null) (nextStart - 1).coerceAtLeast(chapterStartPages[chapterIndex]) else (bookPageCount - 1)
-    return (chapterEndPage - targetPage).coerceAtLeast(0)
+/** How deep in the contents the chapters lie that begin at [starts]. Those the contents do not name are the deepest. */
+internal fun readerChapterLevels(navigation: List<ReaderNavigationEntry>, starts: List<Int>): Map<Int, Int> {
+    val levels = HashMap<Int, Int>()
+    for (entry in navigation) {
+        val item = (entry.target as? ReaderNavigationTarget.ReadingOrder)?.flatItemIndex ?: continue
+        // A picture above the heading belongs to the chapter, so the chapter may begin a little before its entry.
+        val found = starts.binarySearch(item)
+        val start = starts.getOrNull(if (found >= 0) found else -found - 2) ?: continue
+        levels[start] = minOf(entry.depth, levels[start] ?: Int.MAX_VALUE)
+    }
+    return levels
 }
 
 internal data class ReaderChapterHeading(val label: String?, val title: String)
@@ -83,7 +104,7 @@ private fun isIndexWithoutTitle(text: String): Boolean {
  * - No raw newlines or unnormalized whitespace cause premature line truncation
  * - Subchapters like "15" or "Раздел 1" inside "Глава 1: Миссис Тассенбаум..." promote the real chapter name
  *   to the title line while showing chapter and section numbers in the context line
- * - Long titles stay strictly single-line and adapt font size rather than expanding bottom bar height
+ * A title too long for one line is fitted by the bar itself, see ReaderBarChapter.
  */
 internal fun resolveReaderBottomBarHeading(
     activeLabel: String,

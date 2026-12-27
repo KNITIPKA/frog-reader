@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -49,6 +48,7 @@ import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.nav.InnerPages
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.sheetControl
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.theme.dockSurface
@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun QuotesAndBookmarksScreen(
     initialBookId: String? = null,
+    /** Only [initialBookId] is shown, and Back leaves the screen. */
+    alone: Boolean = false,
     onBack: () -> Unit,
     onOpenQuoteOrBookmark: (bookId: String, quoteId: String?, bookmarkId: String?) -> Unit,
     onBookInfo: (String) -> Unit,
@@ -96,7 +98,7 @@ fun QuotesAndBookmarksScreen(
         }
     }
     QuotesAndBookmarksContent(
-        books = books, initialBookId = initialBookId, coverOf = model::coverFor, editor = editor, busy = busy, snackbar = snackbar,
+        books = books, initialBookId = initialBookId, alone = alone, coverOf = model::coverFor, editor = editor, busy = busy, snackbar = snackbar,
         onBack = onBack, onOpenQuoteOrBookmark = onOpenQuoteOrBookmark, onBookInfo = onBookInfo,
         onEdit = model::edit, onThoughtChange = model::changeThought,
         onSaveThought = model::saveThought, onDiscardThought = model::discardThought,
@@ -142,6 +144,7 @@ internal fun QuotesAndBookmarksContent(
     busy: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     initialBookId: String? = null,
+    alone: Boolean = false,
     initialTab: Int? = null,
     onBack: () -> Unit = {},
     onOpenQuoteOrBookmark: (String, String?, String?) -> Unit = { _, _, _ -> },
@@ -204,9 +207,11 @@ internal fun QuotesAndBookmarksContent(
     Box(Modifier.fillMaxSize()) {
         // The book comes over once its passages are known, never as an empty page.
         val shownBookId = displayedAnnotations?.book?.id
-        InnerPages(remember(shownBookId) { listOfNotNull(Shelf, shownBookId) }, onBack = { leaveEditor { selectBook(null) } },
-            arrival = initialBookId) { page ->
-            if (page == Shelf) PassagesFrame(
+        val leaveBook = { leaveEditor { if (alone) onBack() else selectBook(null) } }
+        val way = remember(shownBookId, alone) { if (alone) listOf(shownBookId ?: Shelf) else listOfNotNull(Shelf, shownBookId) }
+        InnerPages(way, onBack = leaveBook, arrival = initialBookId) { page ->
+            if (page == Shelf && alone) Box(Modifier.fillMaxSize().texturedBackground(MaterialTheme.colorScheme.surface))
+            else if (page == Shelf) PassagesFrame(
                 title = stringResource(R.string.profile_quotes_bookmarks), query = libraryQuery.takeIf { librarySearchVisible },
                 hint = stringResource(R.string.quotes_bookmarks_search_hint), onQuery = ::changeLibraryQuery,
                 onToggleSearch = { leaveEditor { toggleLibrarySearch() } },
@@ -248,7 +253,7 @@ internal fun QuotesAndBookmarksContent(
                             card.offset = 0f
                         }
                     },
-                    onBack = { leaveEditor { selectBook(null) } },
+                    onBack = leaveBook,
                 ) {
                     val book = annotations.book
                     SavedPassagesPage(
@@ -371,7 +376,7 @@ private fun SavedCount(@DrawableRes icon: Int, @PluralsRes words: Int, count: In
     if (count == 0) return
     val colors = MaterialTheme.colorScheme
     val number = count.toString()
-    val text = pluralStringResource(words, count, count)
+    val text = pluralText(words, count, count)
     Row(Modifier.background(colors.sheetControl, CircleShape).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(frogIcon(icon), null, Modifier.size(12.dp), tint = colors.primary)

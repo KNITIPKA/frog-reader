@@ -167,6 +167,15 @@ class BookRepositoryUserDataTest {
     }
 
     @Test
+    fun `a bookmark that lost its place is not taken for a new one`() = runTest {
+        StoreFixture.seed(testDir, listOf(book("a")))
+        val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))
+        repository.toggleBookmark("a", Bookmark("lost", 10, 0, "preview", 1000, orphaned = true))
+        repository.toggleBookmark("a", Bookmark("new", 10, 0, "other words", 2000))
+        assertEquals(setOf("lost", "new"), repository.bookById("a")!!.bookmarks.map { it.id }.toSet())
+    }
+
+    @Test
     fun `clearing thoughts preserves the quote and its location after restart`() = runTest {
         StoreFixture.seed(testDir, listOf(book("a")))
         val repository = BookRepository(filesRootOverride = testWorkspace("test_files"))

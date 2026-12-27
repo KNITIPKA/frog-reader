@@ -37,15 +37,20 @@ internal class HeldPagerWindow {
 }
 
 /**
- * The pages on screen. A longer layout of the same text waits for the finger and the turn it started: replacing
- * the pager under them would cut the turn short.
+ * The pages on screen. A new layout waits for the finger and the turn it started: replacing the pager under them
+ * would cut the turn short. It also waits when the reader has already left the part it covers ([leftBehind]):
+ * it would open at its own edge, the beginning or the end of a chapter.
  */
 internal class PaginationOnScreen {
     private var shown: ReaderViewModel.PaginationHolder? = null
 
-    fun current(latest: ReaderViewModel.PaginationHolder?, turning: Boolean): ReaderViewModel.PaginationHolder? {
+    fun current(
+        latest: ReaderViewModel.PaginationHolder?,
+        turning: Boolean,
+        leftBehind: (before: ReaderViewModel.PaginationHolder, latest: ReaderViewModel.PaginationHolder) -> Boolean = { _, _ -> false },
+    ): ReaderViewModel.PaginationHolder? {
         val before = shown
-        if (turning && before != null && latest != null && before.settings == latest.settings) return before
+        if (before != null && latest != null && before !== latest && (turning || leftBehind(before, latest))) return before
         shown = latest
         return latest
     }
@@ -59,6 +64,12 @@ internal fun preparedPagesContainLocation(
     rangeComplete: Boolean,
 ): Boolean = paginationContainsLocation(pages, location) ||
     rangeComplete && sourceRange?.contains(location.flatItemIndex) == true
+
+/** Whether [place] is on this very page, which may begin before it. */
+internal fun pageHoldsPlace(
+    pages: List<BookPage>, page: Int, place: ReaderReturnLocation.Main, sourceRange: IntRange?, rangeComplete: Boolean,
+): Boolean = preparedPagesContainLocation(pages, place, sourceRange, rangeComplete) &&
+    ReaderNavigationPolicy.pageIndexForLocation(pages, place) == page
 
 internal fun ReaderPageIndex.seekPage(
     lastItem: Int,

@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -60,6 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.texturedBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -304,7 +304,7 @@ fun ReaderSearchOverlay(
                             val count = if (current.totalCount == 1) {
                                 stringResource(R.string.reader_search_one_match)
                             } else {
-                                pluralStringResource(R.plurals.reader_search_matches, current.totalCount, current.totalCount)
+                                pluralText(R.plurals.reader_search_matches, current.totalCount, current.totalCount)
                             }
                             val label = if (current.truncated) {
                                 "$count · " + stringResource(
@@ -403,7 +403,7 @@ private fun GoToPageCard(
                     )
                 } else {
                     Text(
-                        text = pluralStringResource(R.plurals.reader_search_pages_range, totalPages, totalPages),
+                        text = pluralText(R.plurals.reader_search_pages_range, totalPages, totalPages),
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.secondaryText,
                     )

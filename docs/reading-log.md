@@ -13,26 +13,33 @@ a book file or library book does not remove the history or its retained cover.
   page is also an intentional completion action.
 - The current active reading time is saved before completion. Time on the
   completion page or review screen does not count as reading.
-- Leaving the completion page with Back, **Back to library** or **Save and exit**
-  saves any rating and review changes automatically, without confirmation.
-  Completion is saved in statistics and Reading Log even when both are empty.
-- Reopening a finished reading offers **Just browse** or **Start a new reading**.
-  Only explicit completion (including a manual **Finished** label) triggers
-  this choice; a last-page/100% position alone does not.
-  Opening a saved quote or bookmark goes directly to that passage.
-- Reopening an **Abandoned** reading offers **Continue reading** or
-  **Start a new reading**. Continuing retains its entry, position, start date,
-  date precision, time, rating and review, clears the old ending date and
-  changes the library and Log status to **In progress**. Starting over keeps
-  the abandoned entry and creates a separate reading from page 1.
-- **Just browse**, Back and closing the dialog keep the current position and
-  leave the previous Log entry unchanged. Browsing does not add time or
-  invent dates, even when manual completion has unknown or partial dates.
-- **Start a new reading** opens page 1 and starts a separate **In progress**
-  record with new dates and a fresh timer. The previous reading, including its
-  dates, time, rating and review, stays intact. Reopening the ongoing reread
-  resumes it without another prompt. The choice appears after the book opens,
-  with animated entrance/exit, press feedback and a visible saving state.
+- The completion page has one button: **Back to library**, which reads **Save and
+  exit** while there are unsaved changes. The button and Back both save the
+  rating and review without confirmation. Completion is saved in statistics and
+  Reading Log even when both are empty.
+- Opening a book never asks anything, whatever its status. What the reader does
+  next decides (`EarlierReading`):
+  - A finished book always opens on its last page, wherever it was closed: what
+    has been read, and the way to read it again. A place it was left at in the
+    text is one tap away in the return button. Looking through it adds no time,
+    invents no dates and leaves its Log entry unchanged. A PDF opens at its place
+    with the menus shown.
+  - **Read again** starts from page 1 at once. It stands on the last page beside
+    **Back to library**, over the bottom bar while the menus are open, and beside
+    **Open book** in the library sheet and on the page of the book. A message with
+    **Undo** follows. Undo removes the new entry and restores the place, dates,
+    time, rating and review.
+  - A finished book that is plainly being read from the beginning (a minute there,
+    moving forward) is noticed: the reader asks "Reading this book again?". On **Yes** the place is kept
+    and that time belongs to the new reading.
+  - An abandoned book goes on with the same entry by itself after a minute of
+    reading, including that minute. It becomes **In progress**, keeping its start
+    date, time, rating and review. **Start over**, over the bottom bar, begins a
+    separate reading from page 1.
+  - Opening a saved quote or bookmark goes directly to that passage.
+- A new reading is a separate **In progress** record with new dates and a fresh
+  timer. The previous one, including its dates, time, rating and review, stays
+  intact. Statistics add up the time of both, and each finish counts once.
 - Each record can be marked **Finished**, **In progress** or **Abandoned**,
   with a visible status label and icon. Editing the active record updates its library
   status; editing an older record leaves the active reading untouched.
@@ -236,7 +243,7 @@ decoding legacy entries without them.
 CLI verification: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew test :app:assembleDebug --no-configuration-cache --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.incremental=false`.
 The Log synchronization and sorting updates were verified on 2026-10-06: 1,149 tests passed, 5 were skipped,
 with no failures or errors, and debug assembly succeeded. `ReaderRereadTest`
-covers finished/abandoned prompts, unchanged history while browsing, manual
+covers opening finished/abandoned books, taking another reading back, unchanged history while browsing, manual
 completion without dates, progress reset, repeated taps, reopening a reread,
 abandoned continuation, retry after a failed save, delayed writes after deletion
 and the first position save while a fresh reading id is being created.

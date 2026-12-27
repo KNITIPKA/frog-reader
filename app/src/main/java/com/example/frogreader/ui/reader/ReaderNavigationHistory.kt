@@ -34,75 +34,35 @@ sealed interface ReaderReturnLocation {
  * parsers: FB2, EPUB, MOBI6 and KF8 links all arrive at the same typed reader
  * destinations and therefore get identical Back behaviour.
  */
-internal class ReaderNavigationHistory(
-    private val maxEntries: Int = 32,
-    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
-) {
-    private data class Entry(
-        val location: ReaderReturnLocation,
-        val expires: Boolean,
-        val systemBack: Boolean,
-        val createdAtMillis: Long,
-    )
+internal class ReaderNavigationHistory(private val maxEntries: Int = 32) {
+    private data class Entry(val location: ReaderReturnLocation, val temporary: Boolean, val systemBack: Boolean)
 
     private val entries = ArrayDeque<Entry>()
-    private var expiryTimeoutMillis: Long? = null
 
     init {
         require(maxEntries > 0)
     }
 
-    val canGoBack: Boolean get() = peek() != null
-    val size: Int
-        get() {
-            removeExpired()
-            return entries.size
-        }
+    val canGoBack: Boolean get() = entries.isNotEmpty()
+    val size: Int get() = entries.size
+    val lastIsTemporary: Boolean get() = entries.lastOrNull()?.temporary == true
 
-    fun peek(): ReaderReturnLocation? {
-        removeExpired()
-        return entries.lastOrNull()?.location
-    }
+    fun peek(): ReaderReturnLocation? = entries.lastOrNull()?.location
 
-    fun usesSystemBack(): Boolean {
-        removeExpired()
-        return entries.lastOrNull()?.systemBack == true
-    }
+    fun usesSystemBack(): Boolean = entries.lastOrNull()?.systemBack == true
 
-    fun push(location: ReaderReturnLocation, expires: Boolean = false, systemBack: Boolean = false) {
-        removeExpired()
-        val previous = entries.lastOrNull()
-        if (previous?.location == location && previous.expires == expires && previous.systemBack == systemBack) {
-            entries.removeLast()
-        }
+    fun push(location: ReaderReturnLocation, temporary: Boolean = false, systemBack: Boolean = false) {
+        val entry = Entry(location, temporary, systemBack)
+        if (entries.lastOrNull() == entry) return
         if (entries.size == maxEntries) entries.removeFirst()
-        entries.addLast(Entry(location, expires, systemBack, nowMillis()))
+        entries.addLast(entry)
     }
 
-    fun pop(): ReaderReturnLocation? {
-        removeExpired()
-        return entries.removeLastOrNull()?.location
-    }
+    fun pop(): ReaderReturnLocation? = entries.removeLastOrNull()?.location
 
-    fun configureExpiry(timeoutMillis: Long?) {
-        expiryTimeoutMillis = timeoutMillis?.takeUnless { it == Long.MAX_VALUE }?.coerceAtLeast(0L)
-        removeExpired()
-    }
-
-    fun nextExpiryDelayMillis(): Long? {
-        removeExpired()
-        val timeout = expiryTimeoutMillis ?: return null
-        val now = nowMillis()
-        return entries.filter { it.expires }
-            .minOfOrNull { (timeout - (now - it.createdAtMillis).coerceAtLeast(0L)).coerceAtLeast(0L) }
-    }
-
-    private fun removeExpired() {
-        val timeout = expiryTimeoutMillis ?: return
-        val now = nowMillis()
-        // Remove stale older origins too: popping a newer return must not
-        // resurrect a page the reader stopped caring about minutes ago.
-        entries.removeAll { it.expires && now - it.createdAtMillis >= timeout }
+    /** All at once: using a newer way back must not bring up a place that was left long before. */
+    fun dropTemporary() {
+        entries.removeAll { it.temporary }
     }
 
     fun clear() = entries.clear()

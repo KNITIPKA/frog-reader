@@ -1,211 +1,157 @@
 package com.example.frogreader.reader
 
-import com.example.frogreader.ui.reader.ReaderProgressChapters
-import com.example.frogreader.ui.reader.ReaderProgressLayout
-import com.example.frogreader.ui.reader.ReaderProgressTransition
-import com.example.frogreader.ui.reader.readerProgressBoundaryGap
-import com.example.frogreader.ui.reader.readerProgressSegmentDetail
+import com.example.frogreader.ui.reader.ReaderBookChapters
+import com.example.frogreader.ui.reader.ReaderLinePlace
+import com.example.frogreader.ui.reader.ReaderProgressRail
+import com.example.frogreader.ui.reader.readerLineJumps
+import com.example.frogreader.ui.reader.ReaderPageTurn
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderProgressGeometryTest {
-    @Test
-    fun `two page interlude keeps its true span between two long chapters`() {
-        val chapters = ReaderProgressChapters(listOf(0f, 100f / 202, 102f / 202))
-        val short = chapters.at(101f / 202)
-        assertEquals(3, chapters.size)
-        assertEquals(100f / 202, short.start, 0.00001f)
-        assertEquals(102f / 202, short.end, 0.00001f)
-        assertEquals(300f * 2 / 202, short.span * 300, 0.0001f)
-        val gap = readerProgressBoundaryGap(150f, short.span * 300, 1.6f)
-        assertTrue(short.span * 300 - gap >= short.span * 300 * 0.74f - 0.00001f)
-    }
+    /** One item on every page. */
+    private fun pages(count: Int, vararg starts: Int) = ReaderBookChapters.ofPages(starts.toList(), count) { it }
 
     @Test
-    fun `chapter starting on final page owns the endpoint`() {
-        val chapters = ReaderProgressChapters(listOf(0f, 0.6f, 1f))
-        assertEquals(0.6f, chapters.at(0.999f).start, 0f)
-        val last = chapters.at(1f)
-        assertEquals(1f, last.start, 0f)
-        assertEquals(0f, last.span, 0f)
-    }
-
-    @Test
-    fun `invalid and repeated chapter anchors cannot make invalid spans`() {
-        val chapters = ReaderProgressChapters(listOf(Float.NaN, Float.POSITIVE_INFINITY, -1f, 0.7f, 0.3f, 0.3f, 2f))
-        assertEquals(3, chapters.size)
-        assertEquals(0f, chapters.at(Float.NaN).start, 0f)
-        assertEquals(0.3f, chapters.at(0.3f).start, 0f)
-        assertEquals(0.7f, chapters.at(1f).start, 0f)
-        assertEquals(1f, chapters.at(1f).end, 0f)
-    }
-
-    @Test
-    fun `dense chapter list becomes continuous without losing destinations`() {
-        val chapters = ReaderProgressChapters(List(200) { it / 200f })
-        assertEquals(0f, readerProgressSegmentDetail(chapters.size, 300f), 0f)
-        assertEquals(200, chapters.size)
-        assertEquals(0.555f, chapters.at(0.558f).start, 0.00001f)
-        assertEquals(0.56f, chapters.at(0.558f).end, 0.00001f)
-        assertEquals(1f, readerProgressSegmentDetail(13, 300f), 0f)
-    }
-
-    @Test
-    fun `regular style uses fallback even for a small chapter list on a wide screen`() {
-        val stops = listOf(0f, 0.2f, 0.5f, 0.9f, 1f)
-        for (width in listOf(232f, 305f, 720f)) {
-            assertTrue(ReaderProgressLayout(stops, width, positionCount = 101).segmented)
-            val layout = ReaderProgressLayout(stops, width, positionCount = 101, forceContinuous = true)
-            assertFalse(layout.segmented)
-            assertEquals(listOf(0.2f, 0.5f, 0.9f), layout.segmentPlan.fallbackTicks)
-            assertEquals(5, layout.chapters.size)
-            for (fraction in listOf(0f, 0.17f, 0.6f, 0.93f, 1f)) {
-                assertEquals(fraction, layout.trackFraction(fraction), 0f)
-                assertEquals(fraction, layout.bookFraction(fraction), 0.00001f)
-                assertSame(layout, layout.focused(fraction, expanded = true))
-            }
-            assertEquals(0.34f, layout.bookFraction(0.337f), 0.00001f)
-            assertEquals(4, layout.chapters.indexAt(1f))
-        }
-    }
-
-    @Test
-    fun `style morph moves chapter bounds and cursor on the same seek scale`() {
-        val stops = listOf(0.15f, 0.45f, 0.8f)
-        val bookmark = 0.27f
-        val classic = ReaderProgressLayout(stops, 332f, forceContinuous = true)
-        val floating = ReaderProgressLayout(stops, 300f).restingFocused(bookmark)
-        assertSame(classic, floating.morphFromContinuous(classic, 0f))
-        assertSame(floating, floating.morphFromContinuous(classic, 1f))
-
-        for (progress in listOf(0.01f, 0.25f, 0.5f, 0.75f, 0.99f)) {
-            val layout = floating.morphFromContinuous(classic, progress)
-            assertEquals(floating.detail * progress, layout.detail, 0.00001f)
-            for (index in classic.boundaries.indices) {
-                val start = classic.boundaries[index]
-                assertEquals(start + (floating.boundaries[index] - start) * progress, layout.boundaries[index], 0.00001f)
-            }
-            val expectedCursor = bookmark + (floating.trackFraction(bookmark) - bookmark) * progress
-            assertEquals(expectedCursor, layout.trackFraction(bookmark), 0.00001f)
-            assertEquals(bookmark, layout.bookFraction(layout.trackFraction(bookmark)), 0.00001f)
-        }
-    }
-
-    @Test
-    fun `fallback begins when the available width cannot support readable segments`() {
-        for (count in listOf(38, 100, 200, 1000)) {
-            val stops = List(count) { it / count.toFloat() }
-            assertFalse(ReaderProgressLayout(stops, count * 8f - 0.1f).segmented)
-            assertTrue(ReaderProgressLayout(stops, count * 20f).segmented)
-        }
-        assertFalse(ReaderProgressLayout(List(38) { it / 38f }, 305f).segmented)
-        assertTrue(ReaderProgressLayout(List(38) { it / 38f }, 600f).segmented)
-        for (width in listOf(240f, 300f, 720f)) {
-            assertFalse(ReaderProgressLayout(List(100) { it / 100f }, width).segmented)
-        }
-        for (width in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
-            assertFalse(ReaderProgressLayout(listOf(0f, 0.5f), width).segmented)
-        }
-    }
-
-    @Test
-    fun `thirty chapters fall back on a phone but remain segmented on a wide screen`() {
-        val stops = List(30) { it / 30f }
-        assertFalse(ReaderProgressLayout(stops, 305f).segmented)
-        assertTrue(ReaderProgressLayout(stops, 720f).segmented)
-    }
-
-    @Test
-    fun `a cluster of narrow chapters falls back even when most chapters are wide`() {
-        val clustered = listOf(30, 30) + List(6) { 1 } + List(5) { 30 }
-        assertFalse(ReaderProgressLayout(stopsFor(clustered), 305f).segmented)
-        // The same chapter count with isolated short interludes stays useful.
-        val lastWish = listOf(1565, 52588, 10252, 52673, 8504, 68713, 8156, 73682, 11809, 73725, 11696, 96014, 15406)
-        assertTrue(ReaderProgressLayout(stopsFor(lastWish), 305f).segmented)
-    }
-
-    @Test
-    fun `mostly narrow chapters fall back even without a consecutive cluster`() {
-        val mostlyShort = List(10) { listOf(1, 1, 30) }.flatten()
-        assertFalse(ReaderProgressLayout(stopsFor(mostlyShort), 500f).segmented)
-        assertTrue(ReaderProgressLayout(List(30) { it / 30f }, 500f).segmented)
-    }
-
-    @Test
-    fun `readability includes the space reserved by an expanded chapter`() {
-        // Resting bodies would exceed 12 dp in both cases. Focus compression
-        // makes the 21-chapter rail too tight, before the first drag happens.
-        assertTrue(ReaderProgressLayout(List(20) { it / 20f }, 305f).segmented)
-        assertFalse(ReaderProgressLayout(List(21) { it / 21f }, 305f).segmented)
-    }
-
-    @Test
-    fun `focus and interrupted animation frames reuse the book readability plan`() {
-        val base = ReaderProgressLayout(List(38) { it / 38f }, 600f)
-        assertTrue(base.segmented)
-        var visible = base
-        for (chapter in 0 until base.chapters.size) {
-            val target = base.focused(chapter / 38f, expanded = true)
-            assertSame(base.segmentPlan, target.segmentPlan)
-            val transition = ReaderProgressTransition(visible, target)
-            for (phase in listOf(0f, 0.25f, 0.75f, 1f)) {
-                val frame = transition.frame(phase)
-                assertSame(base.segmentPlan, frame.segmentPlan)
-                assertTrue(frame.segmented)
-            }
-            visible = transition.frame(0.5f)
-        }
-    }
-
-    @Test
-    fun `fallback ticks keep real boundaries and collapse a tight cluster without changing book positions`() {
-        val stops = listOf(0f, 0.05f, 0.051f, 0.052f, 0.053f, 0.054f, 0.055f, 0.2f, 0.5f, 0.9f, 1f)
-        val base = ReaderProgressLayout(stops, 305f)
-        assertFalse(base.segmented)
-        assertEquals(listOf(0.05f, 0.2f, 0.5f, 0.9f), base.segmentPlan.fallbackTicks)
-        for (fraction in listOf(0f, 0.051f, 0.3f, 0.9f, 1f)) {
-            assertEquals(fraction, base.trackFraction(fraction), 0f)
-            assertEquals(fraction, base.bookFraction(fraction), 0f)
-            assertSame(base, base.focused(fraction, expanded = true))
-        }
-    }
-
-    @Test
-    fun `dense fallback ticks remain sparse and inside the rail at every screen width`() {
-        for (width in listOf(232f, 305f, 720f)) {
-            for (count in listOf(30, 38, 100, 200, 1000)) {
-                val stops = List(count) { it / count.toFloat() } + 1f
-                val base = ReaderProgressLayout(stops, width)
-                val ticks = base.segmentPlan.fallbackTicks
-                if (base.segmented) {
-                    assertTrue(ticks.isEmpty())
-                    continue
-                }
-                assertTrue(ticks.isNotEmpty())
-                assertTrue(ticks.all { it in stops && it * width >= 4f && it * width <= width - 4f })
-                // Leave ample breathing room even with a thousand chapter boundaries.
-                assertTrue(ticks.zipWithNext().all { (left, right) -> (right - left) * width >= 8f })
-                assertTrue(ticks.size <= width.toInt() / 8)
+    fun `the line of a chapter is empty on its first page and full on its last`() {
+        val chapters = pages(202, 0, 100, 111)
+        for ((index, first, last) in listOf(Triple(0, 0, 99), Triple(1, 100, 110), Triple(2, 111, 201))) {
+            for (page in first..last) {
+                val fraction = page / 201f
+                assertEquals(index, chapters.indexAt(fraction))
+                assertEquals((page - first).toFloat() / (last - first), chapters.within(index, fraction), 0.0001f)
+                assertEquals(last - page, chapters.pagesLeft(index, fraction))
             }
         }
-        for (width in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
-            assertTrue(ReaderProgressLayout(listOf(0f, 0.5f, 1f), width).segmentPlan.fallbackTicks.isEmpty())
-        }
-        assertTrue(ReaderProgressLayout(emptyList(), 305f).segmentPlan.fallbackTicks.isEmpty())
     }
 
     @Test
-    fun `unknown chapter structure remains a single full book rail`() {
-        val chapters = ReaderProgressChapters(emptyList())
-        assertEquals(1, chapters.size)
-        assertEquals(0f, chapters.at(0.5f).start, 0f)
-        assertEquals(1f, chapters.at(0.5f).end, 0f)
-        assertEquals(0f, readerProgressSegmentDetail(chapters.size, 300f), 0f)
+    fun `every place on the line of a chapter stays in that chapter`() {
+        for (chapters in listOf(pages(900, 0, 7, 8, 300, 899), ReaderBookChapters.ofFractions(listOf(0, 3, 4, 90)) { it / 100f })) {
+            for (index in 0 until chapters.size) for (step in 0..100) {
+                val place = chapters.inBook(index, step / 100f)
+                assertEquals(index, chapters.indexAt(place))
+                if (chapters.end(index) > chapters.start(index)) assertEquals(step / 100f, chapters.within(index, place), 0.002f)
+            }
+        }
     }
 
-    private fun stopsFor(volumes: List<Int>): List<Float> = volumes.runningFold(0, Int::plus).dropLast(1)
-        .map { it.toFloat() / volumes.sum() }
+    @Test
+    fun `a chapter of one page has been seen whole`() {
+        val chapters = pages(10, 0, 4, 5)
+        assertEquals(1f, chapters.within(1, 4 / 9f), 0f)
+        assertEquals(0, chapters.pagesLeft(1, 4 / 9f))
+        assertEquals(1f, pages(1, 0).within(0, 0f), 0f)
+    }
+
+    @Test
+    fun `half a turn into the next chapter the line changes together with the name`() {
+        val chapters = pages(101, 0, 50)
+        assertEquals(0, chapters.indexAt(49.49f / 100))
+        assertEquals(1f, chapters.within(0, 49.49f / 100), 0f)
+        assertEquals(1, chapters.indexAt(49.51f / 100))
+        assertEquals(0f, chapters.within(1, 49.51f / 100), 0f)
+    }
+
+    @Test
+    fun `chapters sharing a page give it to the last of them`() {
+        val chapters = ReaderBookChapters.ofPages(listOf(0, 10, 11, 12, 40), 5) { item -> listOf(0, 9, 12, 20, 30).indexOfFirst { it >= item } }
+        assertEquals(2, chapters.size)
+        assertEquals(12, chapters.item(1))
+        assertEquals(12, chapters.item(chapters.indexOfItem(35)))
+        assertEquals(1, chapters.pagesLeft(0, 0f))
+    }
+
+    @Test
+    fun `broken anchors and a book without chapters are one line`() {
+        val broken = ReaderBookChapters.ofFractions(listOf(0, 1, 2, 3, 4)) { listOf(Float.NaN, .7f, .3f, .3f, 2f)[it] }
+        assertEquals(2, broken.size)
+        assertEquals(0f, broken.start(0), 0f)
+        assertEquals(1f, broken.end(1), 0f)
+        assertEquals(0, broken.indexAt(Float.NaN))
+        val none = ReaderBookChapters.ofFractions(emptyList()) { 0f }
+        assertEquals(1, none.size)
+        assertEquals(.4f, none.within(0, .4f), 0f)
+        assertNull(none.pagesLeft(0, .4f))
+    }
+
+    @Test
+    fun `the knob stays on the line and nothing sticks out beside it at the ends`() {
+        val start = ReaderProgressRail.of(300f, 0f)
+        assertEquals(2f, start.knob, 0f)
+        assertEquals(start.knob, start.lineStart, 0f)
+        assertEquals(300f, start.lineEnd, 0f)
+        val end = ReaderProgressRail.of(300f, 1f)
+        assertEquals(298f, end.knob, 0f)
+        assertEquals(end.knob, end.lineEnd, 0f)
+        assertEquals(0f, end.lineStart, 0f)
+    }
+
+    @Test
+    fun `the knob never moves backwards`() {
+        var previous = -1f
+        for (step in 0..10_000) {
+            val knob = ReaderProgressRail.of(379f, step / 10_000f).knob
+            assertTrue(knob > previous)
+            previous = knob
+        }
+    }
+
+    @Test
+    fun `the line goes along with every page of a chapter and gives way to the line of the next one`() {
+        val chapters = pages(21, 0, 10, 15, 16)
+        fun line(place: Float) = chapters.alongTurn(chapters.turnAt(place / 20f)!!)
+        fun assertLine(part: Float, place: Float) = line(place).let {
+            assertEquals(part, it.part, .001f)
+            assertEquals(0f, it.change, 0f)
+        }
+        assertLine(0f, 0f)
+        assertLine(.5f, 4.5f)
+        assertLine(1f, 9f)
+        assertLine(0f, 10f)
+        val between = line(9.25f)
+        assertEquals(1f, between.part, .001f)
+        assertEquals(0f, between.next, .001f)
+        assertEquals(.25f, between.change, .001f)
+        assertEquals(1f, between.shown, .001f)
+        assertEquals(0f, line(9.75f).shown, .001f)
+        // A chapter of one page is full like the end of the one before it: nothing changes.
+        assertLine(1f, 14.5f)
+        assertLine(1f, 20f)
+        for (page in 0..20) assertEquals("page $page", 0f, line(page.toFloat()).change, 0f)
+    }
+
+    @Test
+    fun `a page is never taken for a turn in a very long book`() {
+        val chapters = pages(20_000, 0, 9_000)
+        for (page in 0 until 20_000) assertEquals("page $page", 0f, chapters.turnAt(page / 19_999f)!!.turned, 0f)
+    }
+
+    @Test
+    fun `before pages are counted the line follows the places of the text`() {
+        val chapters = ReaderBookChapters.ofFractions(listOf(0, 50)) { it / 100f }
+        assertNull(chapters.turnAt(.3f))
+        assertEquals(.4f, chapters.alongTurn(ReaderPageTurn(.1f, .3f, .5f)).part, .01f)
+        val between = chapters.alongTurn(ReaderPageTurn(.4f, .5f, .5f))
+        assertEquals(0f, between.next, .001f)
+        assertEquals(.5f, between.change, 0f)
+    }
+
+    @Test
+    fun `turning a page is not a jump, however short the chapter`() {
+        val chapters = pages(30, 0, 5, 10)
+        fun at(place: Float, seeking: Boolean = false, wholeBook: Boolean = false, held: Boolean = false) = ReaderLinePlace(
+            chapters, wholeBook, chapters.indexAt(place / 29f), place / 29f, chapters.alongTurn(chapters.turnAt(place / 29f)!!).shown, true, held, seeking,
+        )
+        assertFalse(readerLineJumps(at(2f), at(2.3f)))
+        assertFalse(readerLineJumps(at(4.4f), at(4.7f)))
+        assertTrue(readerLineJumps(at(2f), at(3f)))
+        assertTrue(readerLineJumps(at(2f), at(5f, seeking = true)))
+        assertTrue(readerLineJumps(at(5f, seeking = true), at(4.8f)))
+        assertTrue(readerLineJumps(at(2f), at(2f, wholeBook = true)))
+        assertTrue(readerLineJumps(at(2.3f, held = true), at(2f)))
+    }
 }

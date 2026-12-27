@@ -1,12 +1,13 @@
 package com.example.frogreader.ui.reader
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -27,16 +29,29 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.ui.motion.FrogMotion
 import kotlinx.coroutines.delay
 
-/** Repetition belongs to the press, never to the value being recomposed. */
+/** A tap pushes the icons and lets them spring back. A new tap takes over from wherever they are. */
+internal class ReaderPush {
+    private val amount = Animatable(0f, visibilityThreshold = .002f)
+    val value: Float get() = amount.value
+
+    suspend fun kick(way: Float) {
+        amount.animateTo(way, FrogMotion.fade(.05f))
+        amount.animateTo(0f, FrogMotion.pop(.002f))
+    }
+}
+
+/** Half of a stepper's plate. Repetition belongs to the press, never to the value being recomposed. */
 @Composable
 internal fun ReaderStepperButton(
     colors: ReaderColors,
     enabled: Boolean,
-    description: String?,
-    repeatOnHold: Boolean,
+    description: String,
+    shape: Shape,
     onStep: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -64,35 +79,32 @@ internal fun ReaderStepperButton(
         currentStep()
     }
 
+    val fill by animateColorAsState(if (pressed && enabled) colors.chip else colors.chip.copy(alpha = 0f), FrogMotion.fade(), label = "stepper")
     // Keep Foundation's scroll cancellation, accessibility click and release
     // suppression, with a shorter hold threshold scoped to this button only.
-    CompositionLocalProvider(
-        LocalViewConfiguration provides if (repeatOnHold) quickHoldConfiguration else platformConfiguration,
-    ) {
+    CompositionLocalProvider(LocalViewConfiguration provides quickHoldConfiguration) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(colors.controlButton)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-                .semantics { description?.let { contentDescription = it } }
+            modifier = modifier
+                .heightIn(min = 40.dp)
+                .clip(shape)
+                .background(fill)
+                .semantics { contentDescription = description }
                 .combinedClickable(
                     interactionSource = interaction,
-                    indication = androidx.compose.material3.ripple(),
+                    indication = null,
                     enabled = enabled,
                     role = Role.Button,
                     hapticFeedbackEnabled = false,
                     // Foundation cancels a held press when scrolling takes over,
                     // and suppresses the normal release click after a long press.
-                    onLongClick = if (repeatOnHold) {
-                        {
-                            singleStep()
-                            repeating = true
-                        }
-                    } else null,
+                    onLongClick = {
+                        singleStep()
+                        repeating = true
+                    },
                     onClick = ::singleStep,
-                ),
+                )
+                .graphicsLayer { alpha = if (enabled) 1f else 0.38f },
         ) { content() }
     }
 }

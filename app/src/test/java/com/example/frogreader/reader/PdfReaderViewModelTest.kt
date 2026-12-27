@@ -12,6 +12,7 @@ import androidx.pdf.content.PageMatchBounds
 import com.example.frogreader.data.*
 import com.example.frogreader.data.model.*
 import com.example.frogreader.ui.reader.pdf.PdfDocumentSession
+import com.example.frogreader.ui.reader.EarlierReading
 import com.example.frogreader.ui.reader.pdf.PdfReaderState
 import com.example.frogreader.ui.reader.pdf.PdfReaderViewModel
 import com.example.frogreader.ui.reader.pdf.PdfOutlineState
@@ -218,8 +219,7 @@ class PdfReaderViewModelTest {
         val stats = StatsRepository(context)
         val model = model(repository, stats = stats)
         assertTrue(model.state.first { it !is PdfReaderState.Loading } is PdfReaderState.Ready)
-        assertTrue(model.offerReread.value)
-        model.keepPreviousReading()
+        assertEquals(EarlierReading.Kind.FINISHED, model.earlier.kind.value)
         model.observePosition(DocumentLocation.Pdf(0, 50f, 50f))
         model.savePosition()
         model.setReadingActive(true)
@@ -230,6 +230,39 @@ class PdfReaderViewModelTest {
         assertEquals(previous.progress, repository.bookById("book")!!.progress)
         assertEquals(60, repository.bookById("book")!!.readingSeconds)
         assertTrue(stats.stats.value.dailySeconds.isEmpty())
+    }
+
+    @Test fun `a finished PDF read again from the beginning is offered to be counted, and counted with its time`() = runTest(dispatcher) {
+        val repository = repository(book().copy(
+            status = ReadingStatus.FINISHED, startedAtMillis = 1, finishedAtMillis = 2,
+            readingSeconds = 60, progress = ReadingProgress(fraction = 1f, documentLocation = DocumentLocation.Pdf(9)),
+        ))
+        val stats = StatsRepository(context)
+        val model = model(repository, stats = stats)
+        assertTrue(model.state.first { it !is PdfReaderState.Loading } is PdfReaderState.Ready)
+        // Looking for something first.
+        model.observePosition(DocumentLocation.Pdf(6))
+        model.setReadingActive(true)
+        now = 100_000
+        model.flushTime()
+        assertFalse(model.earlier.readAnew.value)
+        model.observePosition(DocumentLocation.Pdf(0))
+        model.flushTime()
+        now = 170_000
+        model.observePosition(DocumentLocation.Pdf(0, 0f, 0f), .5f)
+        model.flushTime()
+        assertTrue(model.earlier.readAnew.value)
+        assertEquals(1, repository.readingLog.value.size)
+        model.countReading()
+        awaitBooks(repository) { (it.single().progress.documentLocation as? DocumentLocation.Pdf)?.pageIndex == 0 }
+        model.setReadingActive(false)
+        awaitBooks(repository) { it.single().readingSeconds == 70L }
+        assertEquals(listOf(60L, 70L), repository.readingLog.value.map { it.readingSeconds })
+        // And back again.
+        model.undoReadingAgain(checkNotNull(model.earlier.restart.value))
+        awaitBooks(repository) { it.single().readingSeconds == 60L }
+        assertEquals(DocumentLocation.Pdf(9), model.navigation.value)
+        assertEquals(1, repository.readingLog.value.size)
     }
 
     @Test fun `password retry opens only after successful unlock and session closes with the view model`() = runTest(dispatcher) {

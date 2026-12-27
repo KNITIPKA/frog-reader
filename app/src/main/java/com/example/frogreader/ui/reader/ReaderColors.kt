@@ -17,9 +17,9 @@ import com.example.frogreader.ui.theme.colorSchemeFor
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.markdownReaderPaletteFor
+import com.example.frogreader.ui.theme.quoteInk
 import com.example.frogreader.ui.theme.readingPageBackground
 import com.example.frogreader.ui.theme.readingPageText
-import com.example.frogreader.ui.theme.quoteInk
 
 /** Colors of the reading surface and its controls. */
 @Immutable
@@ -47,6 +47,11 @@ data class ReaderColors(
     /** Distinct button faces within an inset stepper group. */
     val controlButton: Color,
     val track: Color,
+    /** Tiles of the reading panel, the small marks on them, and the frame of a switch that is off. */
+    val tile: Color,
+    val chip: Color,
+    val onChip: Color,
+    val outline: Color,
     /** Background of text saved as a quote. */
     val quoteHighlight: Color,
     /** Background of the text being selected right now, and its handles. */
@@ -86,6 +91,18 @@ data class ReaderColors(
     /** Board, cards, groups, edges and the six preset colors of an Obsidian canvas. */
     val canvasPalette: MarkdownCanvasPalette,
 ) {
+    /**
+     * The small pages drawn in settings. In dark themes they are lighter than the tile under them: in the real color
+     * of the page, black in Midnight, they looked like holes in the panel.
+     */
+    val picturePaper: Color get() = if (background.luminance() > .5f) background else lerp(tile, onChrome, .13f)
+
+    /** Lines of text on those pages, and the back of a page. */
+    val pictureLine: Color get() = if (background.luminance() > .5f) lerp(background, text, .28f) else lerp(picturePaper, onChrome, .36f)
+
+    /** The number printed on them. */
+    val pictureText: Color get() = if (background.luminance() > .5f) pageCounterText else lerp(picturePaper, onChrome, .85f)
+
     /** Quiet, opaque ink for the counter printed on the reading page. */
     val pageCounterText: Color get() = lerp(secondaryText, background, 0.12f)
 
@@ -155,11 +172,16 @@ fun readerColors(
     val control = if (beige) chromeScheme.surfaceContainerHigh
         else if (!theme.isDark()) chromeScheme.surfaceContainer
         else chromeScheme.onSurface.copy(alpha = 0.06f)
+    val chrome = if (beige) theme.readingPageBackground else chromeScheme.floatingSurface
     val quoteInks = QuoteColor.entries.associateWith { chromeScheme.quoteInk(it) }
     val quoteHighlights = quoteInks.mapValues { (_, ink) ->
         readableHighlight(ink, if (theme.isDark()) 0.62f else 0.34f, theme.readingPageBackground, pageText)
     }
     val markdown = markdownReaderPaletteFor(theme, chromeScheme)
+    val tile = if (beige) chromeScheme.surfaceVariant
+        else if (!theme.isDark()) lerp(chrome, chromeScheme.primaryContainer, 0.62f)
+        else control.compositeOver(chrome)
+    val loudContainer = theme.isDark() && chromeScheme.primaryContainer.luminance() > 0.3f
     return ReaderColors(
         // Paper remains independent of app surfaces and Material You.
         // Light is pure white so white-backed book illustrations blend in.
@@ -170,7 +192,7 @@ fun readerColors(
         // interactive colour can follow Material You like the rest of the app.
         // Beige panels extend the paper in both styles and every drawer state.
         // Raised buttons and inset groups provide the surface hierarchy.
-        chrome = if (beige) theme.readingPageBackground else chromeScheme.floatingSurface,
+        chrome = chrome,
         onChrome = chromeScheme.onSurface,
         onChromeVariant = chromeScheme.onSurfaceVariant,
         accent = chromeScheme.primary,
@@ -188,9 +210,16 @@ fun readerColors(
         controlButton = if (beige) theme.readingPageBackground
             else if (!theme.isDark()) chromeScheme.surfaceContainerLowest
             else chromeScheme.onSurface.copy(alpha = 0.08f),
+        // On white the tiles take the green of the app: a plain gray looked dirty beside it.
         track = if (beige) chromeScheme.surfaceContainerHighest
-            else if (!theme.isDark()) chromeScheme.outlineVariant
-            else chromeScheme.onSurfaceVariant.copy(alpha = 0.25f),
+            else if (!theme.isDark()) lerp(chromeScheme.primaryContainer, chromeScheme.primary, 0.15f)
+            else chromeScheme.onSurfaceVariant.copy(alpha = 0.3f).compositeOver(chrome),
+        tile = tile,
+        // Midnight fills its containers with the accent itself: a column of such marks would outshine the page.
+        chip = if (loudContainer) lerp(tile, chromeScheme.primary, 0.2f) else chromeScheme.primaryContainer,
+        onChip = if (loudContainer) lerp(chromeScheme.primary, chromeScheme.onSurface, 0.35f) else chromeScheme.onPrimaryContainer,
+        // The frame of a switch that is off has to be seen on a tile.
+        outline = if (loudContainer) lerp(chromeScheme.outline, chromeScheme.onSurfaceVariant, 0.5f) else chromeScheme.outline,
         // Search matches: the accent, so that they are not taken for saved quotes.
         quoteHighlight = readableHighlight(chromeScheme.primary, if (theme.isDark()) 0.50f else 0.22f,
             theme.readingPageBackground, pageText),

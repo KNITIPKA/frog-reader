@@ -115,6 +115,8 @@ data class ReaderSettings(
     val pageMargins: PageMargins = PageMargins.WIDE,
     /** Horizontal inset in dp; null preserves the saved legacy preset. */
     val pageMarginDp: Int? = null,
+    /** Gap between paragraphs in steps of [PARAGRAPH_SPACING_STEP_DP]; the default is the gap the reader always had. */
+    val paragraphSpacing: Int = DEFAULT_PARAGRAPH_SPACING,
     val readingMode: ReadingMode = ReadingMode.PAGES,
     /** Every chapter begins on a fresh page (paged mode). */
     val startChaptersOnNewPage: Boolean = true,
@@ -160,6 +162,10 @@ data class ReaderSettings(
             PageMargins.NORMAL -> 20
             PageMargins.WIDE -> 34
         }).coerceIn(MIN_SIDE_MARGIN_DP, MAX_SIDE_MARGIN_DP)
+
+    /** The whole gap between two paragraphs, bounded like the margins. */
+    val paragraphGapDp: Int
+        get() = paragraphSpacing.coerceIn(0, MAX_PARAGRAPH_SPACING) * PARAGRAPH_SPACING_STEP_DP
 
     /** Converts absolute custom font paths inside [fontsDir] into portable `fonts/<name>` entries. */
     fun relativizeCustomFontPaths(fontsDir: File?): ReaderSettings {
@@ -207,7 +213,11 @@ data class ReaderSettings(
     companion object {
         const val MIN_SIDE_MARGIN_DP = 0
         const val MAX_SIDE_MARGIN_DP = 48
-        const val SIDE_MARGIN_STEP_DP = 2
+        /** The panel counts margins in these steps: 0 to 12. */
+        const val SIDE_MARGIN_STEP_DP = 4
+        const val DEFAULT_PARAGRAPH_SPACING = 2
+        const val MAX_PARAGRAPH_SPACING = 8
+        const val PARAGRAPH_SPACING_STEP_DP = 3
 
         /** Default reading settings for [format], before the book saves its own. */
         fun defaultFor(format: BookFormat?): ReaderSettings = when (format) {
@@ -248,6 +258,8 @@ data class AppSettings(
     val expandReaderPanelsOnSwipe: Boolean = false,
     /** Order of the Quotes tab inside a book; book order until the reader asks for the newest. */
     val readerQuotesNewestFirst: Boolean = false,
+    /** The same for its Bookmarks tab. */
+    val readerBookmarksNewestFirst: Boolean = false,
     val brightnessSwipeEnabled: Boolean = false,
     val autoHideReturnButton: Boolean = true,
     val showReaderLoadHud: Boolean = false,
@@ -494,6 +506,7 @@ class SettingsRepository(
         val bookStyles = booleanPreferencesKey("book_styles")
         val pageMargins = stringPreferencesKey("page_margins")
         val pageMarginDp = intPreferencesKey("page_margin_dp")
+        val paragraphSpacing = intPreferencesKey("paragraph_spacing")
         val readingMode = stringPreferencesKey("reading_mode")
         val chapterNewPage = booleanPreferencesKey("chapter_new_page")
         val chapterPagesLeft = booleanPreferencesKey("chapter_pages_left")
@@ -527,6 +540,7 @@ class SettingsRepository(
         val showCollapsedReaderHandle = booleanPreferencesKey("show_collapsed_reader_handle")
         val expandReaderPanelsOnSwipe = booleanPreferencesKey("expand_reader_panels_on_swipe")
         val readerQuotesNewestFirst = booleanPreferencesKey("reader_quotes_newest_first")
+        val readerBookmarksNewestFirst = booleanPreferencesKey("reader_bookmarks_newest_first")
         val brightnessSwipeEnabled = booleanPreferencesKey("brightness_swipe_enabled")
         val autoHideReturnButton = booleanPreferencesKey("auto_hide_return_button")
         val showReaderLoadHud = booleanPreferencesKey("show_reader_load_hud")
@@ -710,6 +724,7 @@ class SettingsRepository(
         updated.pageMarginDp
             ?.let { prefs[Keys.pageMarginDp] = updated.sideMarginDp }
             ?: prefs.remove(Keys.pageMarginDp)
+        prefs[Keys.paragraphSpacing] = updated.paragraphSpacing.coerceIn(0, ReaderSettings.MAX_PARAGRAPH_SPACING)
         prefs[Keys.readingMode] = updated.readingMode.name
         prefs[Keys.chapterNewPage] = updated.startChaptersOnNewPage
         prefs[Keys.chapterPagesLeft] = updated.showChapterPagesLeft
@@ -746,6 +761,7 @@ class SettingsRepository(
         prefs[Keys.showCollapsedReaderHandle] = updated.showCollapsedReaderHandle
         prefs[Keys.expandReaderPanelsOnSwipe] = updated.expandReaderPanelsOnSwipe
         prefs[Keys.readerQuotesNewestFirst] = updated.readerQuotesNewestFirst
+        prefs[Keys.readerBookmarksNewestFirst] = updated.readerBookmarksNewestFirst
         prefs[Keys.brightnessSwipeEnabled] = updated.brightnessSwipeEnabled
         prefs[Keys.autoHideReturnButton] = updated.autoHideReturnButton
         prefs[Keys.showReaderLoadHud] = updated.showReaderLoadHud
@@ -808,6 +824,8 @@ class SettingsRepository(
                 ReaderSettings.MIN_SIDE_MARGIN_DP,
                 ReaderSettings.MAX_SIDE_MARGIN_DP,
             ),
+            paragraphSpacing = (this[Keys.paragraphSpacing] ?: defaults.paragraphSpacing)
+                .coerceIn(0, ReaderSettings.MAX_PARAGRAPH_SPACING),
             readingMode = enumOrDefault(this[Keys.readingMode], defaults.readingMode),
             startChaptersOnNewPage = this[Keys.chapterNewPage] ?: defaults.startChaptersOnNewPage,
             showChapterPagesLeft = this[Keys.chapterPagesLeft] ?: defaults.showChapterPagesLeft,
@@ -855,6 +873,7 @@ class SettingsRepository(
             showCollapsedReaderHandle = this[Keys.showCollapsedReaderHandle] ?: defaults.showCollapsedReaderHandle,
             expandReaderPanelsOnSwipe = this[Keys.expandReaderPanelsOnSwipe] ?: defaults.expandReaderPanelsOnSwipe,
             readerQuotesNewestFirst = this[Keys.readerQuotesNewestFirst] ?: defaults.readerQuotesNewestFirst,
+            readerBookmarksNewestFirst = this[Keys.readerBookmarksNewestFirst] ?: defaults.readerBookmarksNewestFirst,
             brightnessSwipeEnabled = this[Keys.brightnessSwipeEnabled] ?: defaults.brightnessSwipeEnabled,
             autoHideReturnButton = this[Keys.autoHideReturnButton] ?: defaults.autoHideReturnButton,
             showReaderLoadHud = this[Keys.showReaderLoadHud] ?: defaults.showReaderLoadHud,

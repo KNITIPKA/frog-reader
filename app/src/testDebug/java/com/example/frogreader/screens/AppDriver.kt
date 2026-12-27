@@ -6,6 +6,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.Shadows.shadowOf
+import androidx.core.view.children
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -76,6 +79,15 @@ internal class AppDriver(private val output: File) : AutoCloseable {
                 .build(),
         )
         settle()
+    }
+
+    /** Gives the window a keyboard [height] pixels tall, or takes it away: this machine never shows one. */
+    fun keyboard(height: Int) {
+        val type = android.view.WindowInsets.Type.ime()
+        roots().first().dispatchApplyWindowInsets(
+            android.view.WindowInsets.Builder().setInsets(type, android.graphics.Insets.of(0, 0, 0, height)).setVisible(type, height > 0).build(),
+        )
+        settle(1_200)
     }
 
     /** Replaces the app with a component, for states the sample library does not reach. */
@@ -268,6 +280,16 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         view is RootForTest -> listOf(view)
         view is ViewGroup -> (0 until view.childCount).flatMap { composeRoots(view.getChildAt(it)) }
         else -> emptyList()
+    }
+
+    /** The last vibration since [forgetVibration], or null if there was none. */
+    fun vibrated(): Int? = everyView().map { shadowOf(it).lastHapticFeedbackPerformed() }.firstOrNull { it != -1 }
+
+    fun forgetVibration() = everyView().forEach { ReflectionHelpers.setField(shadowOf(it), "hapticFeedbackPerformed", -1) }
+
+    private fun everyView(): List<View> {
+        fun below(view: View): List<View> = listOf(view) + ((view as? ViewGroup)?.children?.flatMap(::below)?.toList().orEmpty())
+        return roots().flatMap(::below)
     }
 
     private fun roots(): List<View> = android.view.inspector.WindowInspector.getGlobalWindowViews()

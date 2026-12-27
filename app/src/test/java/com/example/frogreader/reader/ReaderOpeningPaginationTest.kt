@@ -24,6 +24,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -241,5 +242,20 @@ class ReaderOpeningPaginationTest {
         } finally {
             releaseOld.complete(Unit)
         }
+    }
+
+    @Test fun `first pages are skipped when the reader has already left them`() = runTest(dispatcher) {
+        val reader = model()
+        val seen = mutableListOf<List<Int>>()
+        val watching = launch { reader.pagination.collect { holder -> holder?.let { seen += it.pages.map(BookPage::firstItemIndex) } } }
+        reader.ensurePagination("layout", settings, items,
+            quick = { pages(0, 1) }, quickRange = 0..1, awaitPreviewPresentation = true, previewFits = { false },
+            full = { pages(0, 1, 2, 3) },
+        )
+        val complete = reader.pagination.first { it != null }!!
+        runCurrent()
+        assertFalse(complete.partial)
+        assertEquals(listOf(listOf(0, 1, 2, 3)), seen)
+        watching.cancel()
     }
 }

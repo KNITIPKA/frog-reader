@@ -1,15 +1,14 @@
 package com.example.frogreader.ui.reader
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import com.example.frogreader.ui.motion.FrogMotion
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** One target for taps, drags and content measurement; geometry is never the toggle state. */
 internal class ReaderPanelMotion(private val scope: CoroutineScope) {
@@ -30,8 +29,7 @@ internal class ReaderPanelMotion(private val scope: CoroutineScope) {
         targetHeight = target.coerceAtLeast(0f)
         val destination = targetHeight
         job = scope.launch {
-            if (destination == 0f) height.animateTo(0f, tween(180, easing = LinearOutSlowInEasing))
-            else height.animateTo(destination)
+            height.animateTo(destination, FrogMotion.move(0.5f))
         }
     }
 

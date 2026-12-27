@@ -6,12 +6,19 @@
     <string name="reader_chrome_classic">Classic</string>
     <string name="reader_chrome_floating_description">Rounded panels inset from the page edges</string>
     <string name="reader_chrome_classic_description">Full-width bars at the top and bottom of the page</string>
-    <plurals name="reader_chapters_remaining">
-        <item quantity="one">%1$d chapter left</item>
-        <item quantity="other">%1$d chapters left</item>
-    </plurals>
-    <string name="reader_last_chapter">Last chapter</string>
     <string name="reader_book_page_position">%1$d/%2$d</string>
     <string name="reader_book_percent_position">%1$d%%</string>
     <string name="reader_book_estimated_percent_position">≈%1$d%%</string>
+    <plurals name="reader_book_pages_left">
+        <item quantity="one">%1$d page left in book</item>
+        <item quantity="other">%1$d pages left in book</item>
+    </plurals>
+    <string name="reader_book_last_page">Last page of the book</string>
+    <string name="reader_book_percent_left">%1$d%% left in book</string>
+    <string name="reader_chapter_percent_left">%1$d%% left in chapter</string>
+    <string name="reader_previous_chapter">Previous chapter</string>
+    <string name="reader_next_chapter">Next chapter</string>
+    <!-- Said by TalkBack: the line of the bottom bar and the number that switches it. -->
+    <string name="reader_track_chapter">Chapter</string>
+    <string name="reader_line_shows_book">Progress through the whole book</string>
 </resources>

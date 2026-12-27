@@ -2,17 +2,18 @@ package com.example.frogreader.ui.reader
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
@@ -23,7 +24,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 
-internal val ReaderPanelHandleHeight = 24.dp
+internal val ReaderPanelHandleHeight = 20.dp
 
 /** Fixed above the scrolling content; tapping also exposes expansion to accessibility. */
 @Composable
@@ -67,18 +68,10 @@ internal fun ReaderPanelHandle(
                     else expand(action) { onToggleExpand(); true }
                 },
         ) {
-            val width = 20.dp.toPx()
-            val gap = 3.dp.toPx()
-            repeat(3) { index ->
-                val y = size.height / 2f + (index - 1) * gap
-                drawLine(
-                    color = colors.onChromeVariant.copy(alpha = 0.65f),
-                    start = Offset((size.width - width) / 2f, y),
-                    end = Offset((size.width + width) / 2f, y),
-                    strokeWidth = 1.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
+            val pill = Size(36.dp.toPx(), 4.dp.toPx())
+            drawRoundRect(
+                colors.track, Offset((size.width - pill.width) / 2f, (size.height - pill.height) / 2f), pill, CornerRadius(pill.height / 2f),
+            )
         }
     }
 }

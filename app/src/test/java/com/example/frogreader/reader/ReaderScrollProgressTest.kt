@@ -27,7 +27,7 @@ import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.data.model.TableCell
 import com.example.frogreader.data.model.TableRow
 import com.example.frogreader.ui.reader.ReaderNavigationPolicy
-import com.example.frogreader.ui.reader.ReaderProgressLayout
+import com.example.frogreader.ui.reader.ReaderProgressRail
 import com.example.frogreader.ui.reader.ReaderScrollCompletionState
 import com.example.frogreader.ui.reader.ReaderState
 import com.example.frogreader.ui.reader.ReaderViewModel
@@ -483,28 +483,6 @@ class ReaderScrollProgressTest {
     }
 
     @Test
-    fun `continuous segmented slider right-edge padding never oscillates into the next chapter`() {
-        val stops = listOf(0f, 0.25f, 0.55f, 0.85f)
-        val base = ReaderProgressLayout(stops, trackWidthDp = 300f, positionCount = null)
-        assertTrue(base.segmented)
-        for (chapterIndex in 0 until base.chapters.size - 1) {
-            val focused = base.focused(base.chapters[chapterIndex].start, expanded = false)
-            val seg = focused.segment(chapterIndex)
-            // Touch inside the right 6dp inset padding of chapterIndex (just before boundary).
-            val rightEdge = Math.nextDown(seg.end)
-            val book = focused.bookFraction(rightEdge)
-            assertEquals(
-                "right edge of chapter $chapterIndex must remain in chapter $chapterIndex",
-                chapterIndex,
-                base.chapters.indexAt(book),
-            )
-        }
-        // Final chapter right edge still reaches exact 1f.
-        val lastFocused = base.focused(1f, expanded = false)
-        assertEquals(1f, lastFocused.bookFraction(1f), 0f)
-    }
-
-    @Test
     fun `active user scroll clears lingering post-seek draft immediately`() {
         assertEquals(
             ReaderProgressDraftAction.CLEAR_IMMEDIATELY,
@@ -531,53 +509,11 @@ class ReaderScrollProgressTest {
     }
 
     @Test
-    fun `segmented chapter plaques stay continuous and strictly monotonic across chapter boundaries`() {
-        val lastItem = 1000
-        val lastWishVolumes = listOf(1565, 52588, 10252, 52673, 8504, 68713, 8156, 73682, 11809, 73725, 11696, 96014, 15406)
-        val lastWishTotal = lastWishVolumes.sum().toFloat()
-        val cases = listOf(
-            listOf(0, 333, 667).map { it.toFloat() / lastItem } to listOf(240f, 305f, 720f),
-            List(5) { (it * 200).toFloat() / lastItem } to listOf(240f, 305f, 720f),
-            List(10) { (it * 100).toFloat() / lastItem } to listOf(240f, 305f, 720f),
-            lastWishVolumes.runningFold(0, Int::plus).dropLast(1)
-                .map { ((it / lastWishTotal) * lastItem).toInt().toFloat() / lastItem } to listOf(305f, 720f),
-        )
-        for ((stops, widths) in cases) {
-            for (width in widths) {
-                val base = ReaderProgressLayout(stops, width, positionCount = null)
-                assertTrue(base.segmented)
-                var previousX = -1f
-                for (step in 0..lastItem) {
-                    val fraction = step.toFloat() / lastItem
-                    val layout = base.restingFocused(fraction)
-                    val x = layout.trackFraction(fraction)
-                    if (previousX >= 0f) {
-                        assertTrue(
-                            "cursor jumped backwards across chapter plaque at step=$step width=$width: $previousX -> $x",
-                            x >= previousX - 0.00001f,
-                        )
-                    }
-                    val index = layout.chapters.indexAt(fraction)
-                    val segment = layout.segment(index)
-                    assertTrue((x - segment.start) * width >= 6f - 0.001f)
-                    assertTrue((segment.end - x) * width >= 6f - 0.001f)
-                    assertEquals(fraction, layout.bookFraction(x), 0.0001f)
-                    previousX = x
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `scrolling across tall chapter headings, dividers, and chapter plaques never stalls or steps backward`() {
+    fun `scrolling across tall chapter headings, and dividers never stalls or steps backward`() {
         val chapterItems = listOf(320, 100, 60, 110, 95, 130, 85, 120)
         val bookHeights = chapterItems + chapterItems + chapterItems
         val weights = FloatArray(bookHeights.size) { bookHeights[it] / 30f }
         val model = ScrollProgressModel.fromItemWeights(0, weights, hasTrailingCompletion = true)
-        val chapterStarts = listOf(0, chapterItems.size, chapterItems.size * 2)
-        val stops = chapterStarts.map { model.fractionForGlobalItem(it) }
-        val base = ReaderProgressLayout(stops, trackWidthDp = 305f, positionCount = null)
-        assertTrue(base.segmented)
 
         val viewportHeightPx = 2200
         val topPaddingPx = 180
@@ -588,7 +524,7 @@ class ReaderScrollProgressTest {
         for (scroll in 0..totalBookScroll step 5) {
             val visible = simulateVisibleItems(allHeights, scroll, topPaddingPx, viewportHeightPx)
             val fraction = requireNotNull(model.measure(visible, viewportHeightPx, topPaddingPx)).fraction
-            val cursor = base.restingFocused(fraction).trackFraction(fraction)
+            val cursor = ReaderProgressRail.of(305f, fraction).knob
             if (previousCursor >= 0f) {
                 assertTrue(
                     "slider cursor stalled or reversed at scroll=$scroll (fraction=$fraction): $previousCursor -> $cursor",

@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
@@ -83,6 +80,7 @@ internal fun ScrollReader(
     seekFraction: Float?,
     onSeekFractionConsumed: () -> Unit,
     seekPosition: ReaderReturnLocation.Main?,
+    jump: ReaderJump,
     onSeekPositionConsumed: (ReaderReturnLocation.Main) -> Unit,
     onToggleChrome: () -> Unit,
     pinchHandlers: PinchHandlers,
@@ -94,24 +92,26 @@ internal fun ScrollReader(
     selection: SelectionController,
     seekCompletion: Boolean,
     onSeekCompletionConsumed: () -> Unit,
-    completionPadding: PaddingValues,
-    onSaveReview: () -> Unit,
-    onExitReview: () -> Unit,
+    bookEnd: ReaderBookEnd,
+    completionActions: CompletionActions,
+    onBookEndReached: () -> Unit,
     onContentReady: () -> Unit,
     toggledCollapsibleIds: Set<String> = emptySet(),
     onToggleCollapsible: (boxId: String, anchorItemIndex: Int) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val readingGeneration = remember { viewModel.readingGeneration.value }
-    val liveBook by viewModel.book.collectAsStateWithLifecycle()
     val completionVisible by viewModel.completionVisible.collectAsStateWithLifecycle()
-    val reviewState by viewModel.completionReview.collectAsStateWithLifecycle()
     val rawInitialIndex = viewModel.currentFlatIndex.coerceIn(0, ready.items.size - 1)
     val initialIndex = resolvePublisherFloatTarget(ready.items, rawInitialIndex)
     val requestedNoteAnchor = seekPosition?.flatItemIndex ?: seekTarget
     val sliceStart = noteSlice?.startIndex ?: 0
     val sliceEnd = noteSlice?.endIndexExclusive ?: ready.items.size
     val sliceCount = (sliceEnd - sliceStart).coerceAtLeast(0)
+    val density = LocalDensity.current
+    val stableInsets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
+    val topContentPadding = stableInsets.calculateTopPadding() + 20.dp
+    val topContentPaddingPx = with(density) { topContentPadding.roundToPx() }
     val listState = key(ready.sourceGeneration, sliceStart) {
         val startGlobal = requestedNoteAnchor?.let {
             resolvePublisherFloatTarget(ready.items, it.coerceIn(0, ready.items.lastIndex))
@@ -122,11 +122,12 @@ internal fun ScrollReader(
         } else {
             0
         }
+        val startsAtEnd = seekCompletion && noteSlice == null && ready.globalCoordinatesReady
         // The ViewModel translated the visible source leaf before publishing
         // the new window. Reuse its pixel offset after moving that leaf.
         rememberLazyListState(
-            initialFirstVisibleItemIndex = startLocal,
-            initialFirstVisibleItemScrollOffset = startOffset,
+            initialFirstVisibleItemIndex = if (startsAtEnd) sliceCount else startLocal,
+            initialFirstVisibleItemScrollOffset = if (startsAtEnd) topContentPaddingPx else startOffset,
         )
     }
     val presentedReadyState = remember(ready.sourceGeneration, sliceStart) { mutableStateOf(ready) }
@@ -155,12 +156,7 @@ internal fun ScrollReader(
         }
         listState.scrollToItem(localIndex, scrollOffset)
     }
-    val density = LocalDensity.current
-    val stableInsets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
-    val topContentPadding = stableInsets.calculateTopPadding() + 20.dp
-    val topContentPaddingPx = with(density) { topContentPadding.roundToPx() }
     val readingTopReferencePx = with(density) { topContentPadding.toPx() }
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     DisposableEffect(viewModel) {
         onDispose {
             liveProgress.value = null
@@ -170,11 +166,6 @@ internal fun ScrollReader(
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .collect { active -> userScrollActive.value = active }
-    }
-    LaunchedEffect(completionVisible, imeVisible, ready.items.size, topContentPaddingPx, noteSlice) {
-        if (noteSlice == null && completionVisible && imeVisible && ready.globalCoordinatesReady) {
-            listState.animateScrollToItem(ready.items.size, topContentPaddingPx)
-        }
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.size > 0 } }
@@ -221,6 +212,10 @@ internal fun ScrollReader(
     }
 
     val scrollSeekPending = seekTarget != null || seekFraction != null || seekPosition != null
+    FollowBookEnd(
+        bookEnd, listState, sliceCount.takeIf { noteSlice == null && ready.globalCoordinatesReady },
+        seeking = scrollSeekPending, onReached = onBookEndReached,
+    )
 
     LaunchedEffect(ready, listState, sliceStart, sliceEnd, scrollSeekPending) {
         if (scrollSeekPending) return@LaunchedEffect
@@ -261,6 +256,8 @@ internal fun ScrollReader(
     // steps stay well below the threshold.
     LaunchedEffect(listState, ready.sourceGeneration) {
         var origin: ReaderReturnLocation.Main? = null
+        // Whoever opened a finished book and leaves its last page is not looking for a way back to it.
+        var leftLastPage = false
         var previousOffsets = emptyMap<Int, Int>()
         var travelledPx = 0f
         var viewportPx = 1
@@ -275,6 +272,7 @@ internal fun ScrollReader(
             viewportPx = viewport
             if (moving && origin == null) {
                 origin = currentScrollLocation()
+                leftLastPage = viewModel.earlier.isEarlier && viewModel.completionVisible.value
                 travelledPx = 0f
             }
             if (moving) {
@@ -286,11 +284,11 @@ internal fun ScrollReader(
                 }
             } else {
                 val start = origin
-                if (start != null && latestReady.epubOpening == null && !selection.active &&
+                if (start != null && !leftLastPage && latestReady.epubOpening == null && !selection.active &&
                     ReaderNavigationPolicy.isLargeScrollJump(travelledPx, viewportPx)
                 ) {
                     val end = currentScrollLocation()
-                    if (end != start) viewModel.rememberNavigationOrigin(start, expires = true)
+                    if (end != start) viewModel.rememberNavigationOrigin(start, temporary = true, target = end)
                 }
                 origin = null
                 travelledPx = 0f
@@ -357,7 +355,7 @@ internal fun ScrollReader(
     LaunchedEffect(seekCompletion, ready.globalCoordinatesReady, topContentPaddingPx, noteSlice) {
         if (seekCompletion && ready.globalCoordinatesReady) {
             try {
-                if (noteSlice == null) {
+                if (noteSlice == null && listState.firstVisibleItemIndex < ready.items.size) {
                     presentedReadyState.value = ready
                     listState.animateScrollToItem(ready.items.size, topContentPaddingPx)
                 }
@@ -493,6 +491,7 @@ internal fun ScrollReader(
             viewModel.requestWindow(sourceTarget)
             return@LaunchedEffect
         }
+        jump.gone()
         val visibleTarget = resolvePublisherFloatTarget(ready.items, sourceTarget)
         val localTarget = (visibleTarget - sliceStart).coerceIn(0, (sliceCount - 1).coerceAtLeast(0))
         val charOffset = position.charOffset
@@ -625,6 +624,8 @@ internal fun ScrollReader(
             userScrollEnabled = true,
             modifier = Modifier
                 .fillMaxSize()
+                .then(bookEndKeyboard(bookEnd))
+                .then(remember(jump) { jump.modifier(vertical = true) })
                 .readerGestures(
                     enabled = !completionVisible,
                     onTapLeft = {
@@ -709,23 +710,16 @@ internal fun ScrollReader(
             }
             if (noteSlice == null) {
                 if (presentedReady.globalCoordinatesReady) item(key = "completion") {
-                    CompletionPage(
-                        book = liveBook,
+                    // It comes up with the finger: the cover grows into its place, then the days rise one after another.
+                    val share = { listState.shareOf(sliceCount) }
+                    CompletionContent(
+                        info = rememberCompletionInfo(viewModel, ready.book, settings),
+                        actions = completionActions,
                         colors = colors,
-                        cover = liveBook?.let(viewModel::coverFileFor),
-                        readingLogEntry = viewModel.readingLogEntry.collectAsStateWithLifecycle().value,
-                        saved = viewModel.finishSaved.collectAsStateWithLifecycle().value,
-                        reviewState = reviewState,
-                        onRatingChange = viewModel::setCompletionRating,
-                        onReviewChange = viewModel::setCompletionReview,
-                        onSaveReview = onSaveReview,
-                        onExit = onExitReview,
-                        contentPadding = completionPadding,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(maxHeight)
-                            .navigationBarsPadding()
-                            .imePadding(),
+                        screenHeight = maxHeight,
+                        arrival = { smoothPart(share(), .1f, .8f) },
+                        below = { listState.belowOf(sliceCount) },
+                        drawn = { smoothPart(share(), .55f, .97f) },
                     )
                 } else item(key = "loading-remainder") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 180.dp), contentAlignment = Alignment.Center) {

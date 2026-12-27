@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
+import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
@@ -114,8 +115,9 @@ internal fun AppDriver.bookQuotes(theme: AppTheme) {
     } } }
     shot("52_book_note_viewer")
     val pdf = Book("pdf", "Paper", format = BookFormat.PDF, addedAtMillis = 0, fileName = "a.pdf", quotes = All.mapIndexed { page, quote ->
-        quote.copy(chapterIndex = -1, startItem = -1, documentLocation = DocumentLocation.Pdf(page, 0f, 0f, 1f)) })
-    listOf("highlights", "notes").forEachIndexed { index, name ->
+        quote.copy(chapterIndex = -1, startItem = -1, documentLocation = DocumentLocation.Pdf(page, 0f, 0f, 1f)) },
+        bookmarks = listOf(0, 4, 17).map { Bookmark("b$it", -1, -1, "", 1, documentLocation = DocumentLocation.Pdf(it, 0f, 0f, 1f)) })
+    listOf("highlights", "notes", "bookmarks").forEachIndexed { index, name ->
         show {
             key(name) { Reading(theme) {
                 val colors = readerColors(theme, MaterialTheme.colorScheme)

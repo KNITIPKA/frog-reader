@@ -301,7 +301,7 @@ private fun measurePublisherFloat(
         val (vTop, vBottom) = ReaderMetrics.verticalPaddings(
             element,
             fontSize,
-            settings.bookStyles,
+            settings,
         )
         val vertical = geometry.topInsetPx + geometry.bottomInsetPx +
             vTop.roundToPx() + vBottom.roundToPx()
@@ -768,7 +768,7 @@ private fun PublisherFloatLeaf(
     val (vTop, vBottom) = ReaderMetrics.verticalPaddings(
         element,
         fontSize,
-        settings.bookStyles,
+        settings,
     )
     val top = vTop + with(density) { geometry.topInsetPx.toDp() }
     val bottom = vBottom + with(density) { geometry.bottomInsetPx.toDp() }

@@ -156,10 +156,11 @@ object ReaderMetrics {
         element: ContentElement,
         fontSize: Float,
         bookStyles: Boolean = false,
+        paragraphGap: Dp = (ReaderSettings.DEFAULT_PARAGRAPH_SPACING * ReaderSettings.PARAGRAPH_SPACING_STEP_DP).dp,
     ): Pair<Dp, Dp> {
         val base = when (element) {
             is ContentElement.Paragraph -> when (element.style) {
-                ParagraphStyle.NORMAL -> if (element.block?.isCssTextLine == true) 0.dp else 3.dp
+                ParagraphStyle.NORMAL -> if (element.block?.isCssTextLine == true) 0.dp else paragraphGap / 2
                 else -> 6.dp
             }
 
@@ -188,6 +189,9 @@ object ReaderMetrics {
         val bottom = maxOf(baseBottom, (fontSize * (block?.spaceAfterEm ?: 0f)).dp)
         return top to bottom
     }
+
+    fun verticalPaddings(element: ContentElement, fontSize: Float, settings: ReaderSettings): Pair<Dp, Dp> =
+        verticalPaddings(element, fontSize, settings.bookStyles, settings.paragraphGapDp.dp)
 
     /** Height of a deliberate blank line ([ContentElement.Spacer]). */
     fun spacerHeight(element: ContentElement.Spacer, fontSize: Float): Dp =

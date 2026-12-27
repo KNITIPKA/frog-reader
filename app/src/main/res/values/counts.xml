@@ -37,8 +37,12 @@
         <item quantity="other">%1$d pages left in chapter</item>
     </plurals>
     <plurals name="completion_days">
-        <item quantity="one">It took you %1$d day</item>
-        <item quantity="other">It took you %1$d days</item>
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <plurals name="completion_quotes">
+        <item quantity="one">quote</item>
+        <item quantity="other">quotes</item>
     </plurals>
     <plurals name="profile_today_reading">
         <item quantity="one">Today: %1$d minute read, %2$d minute goal</item>

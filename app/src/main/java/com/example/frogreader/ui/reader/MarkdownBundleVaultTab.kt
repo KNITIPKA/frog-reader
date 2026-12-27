@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,7 +80,7 @@ import com.example.frogreader.ui.library.markdownBundleNativeAttachmentFor
 import com.example.frogreader.ui.library.markdownBundleSearchItems
 import com.example.frogreader.ui.library.markdownBundleSubfolderSubtitle
 import com.example.frogreader.ui.library.openMarkdownBundleExternalEntry
-import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.motion.FrogMotion
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -194,6 +191,7 @@ internal fun buildVaultTreeRows(
 @Composable
 internal fun MarkdownBundleVaultTab(
     ready: ReaderState.Ready,
+    colors: ReaderColors,
     currentChapter: Int,
     onOpenNote: (ReaderNavigationTarget) -> Unit,
 ) {
@@ -308,9 +306,7 @@ internal fun MarkdownBundleVaultTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .texturedBackground(scheme.surfaceContainerLow),
+            .padding(top = 8.dp),
     ) {
         // Compact inline search bar
         val searchFocus = remember { FocusRequester() }
@@ -318,9 +314,9 @@ internal fun MarkdownBundleVaultTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isLight) scheme.surfaceContainer else scheme.surfaceContainerHigh)
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(PanelCorner))
+                .background(colors.tile)
                 .clickable {
                     runCatching { searchFocus.requestFocus() }
                     keyboard?.show()
@@ -399,7 +395,7 @@ internal fun MarkdownBundleVaultTab(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
@@ -420,7 +416,7 @@ internal fun MarkdownBundleVaultTab(
                                     .fillMaxWidth()
                                     .padding(start = indent)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(contentsRowBackground(scheme, current = false, group = true))
+                                    .background(contentsRowBackground(colors, current = false, group = true))
                                     .clickable(role = Role.Button) {
                                         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                                         collapsedFolders = if (isCollapsed) collapsedFolders - row.path else collapsedFolders + row.path
@@ -470,8 +466,8 @@ internal fun MarkdownBundleVaultTab(
                             }
                             val isCurrent = chapterIndex == currentChapter
                             val rowBackground = animateColorAsState(
-                                contentsRowBackground(scheme, current = isCurrent, group = false),
-                                animationSpec = readerChapterSwitchSpec(),
+                                contentsRowBackground(colors, current = isCurrent, group = false),
+                                animationSpec = FrogMotion.fade(),
                                 label = "vaultCurrentNoteRow",
                             )
                             Row(

@@ -4,6 +4,7 @@ import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.data.model.ReadingProgress
 import java.io.File
@@ -15,11 +16,11 @@ private const val Chapters = 9
 private const val Paragraphs = 40
 
 /** Dune and Piranesi become real books left in the middle of the fifth chapter. Every paragraph says where it is. */
-private fun AppDriver.numberedBooks(app: FrogReaderApp) {
+internal fun AppDriver.numberedBooks(app: FrogReaderApp, chapters: Int = Chapters, name: (Int) -> String = { "Chapter $it" }) {
     // The place is counted through the whole book: the cover, then a heading and its paragraphs in every chapter.
     val place = ReadingProgress(chapterIndex = 4, elementIndex = 1 + 4 * (Paragraphs + 1) + 20, fraction = .51f, totalPages = 90, pagesLeftInChapter = 4)
     listOf("piranesi", "dune").forEach { id ->
-        writeNumberedBook(File(app.filesDir, "books/sample-$id.epub"))
+        writeNumberedBook(File(app.filesDir, "books/sample-$id.epub"), chapters, name)
         runBlocking { app.bookRepository.saveProgress(id, place) }
     }
     restart()
@@ -181,6 +182,129 @@ internal fun AppDriver.readerTexture(app: FrogReaderApp) {
     shot("38_grain_i_curl", 0)
     touchCancel()
 }
+
+/** Both kinds of reader bars, closed and with the settings pulled out of them. */
+internal fun AppDriver.readerBars(app: FrogReaderApp) {
+    numberedBooks(app)
+    for (style in ReaderChromeStyle.entries) {
+        settings { it.copy(readerChromeStyle = style) }
+        restart()
+        openWithBars()
+        shot("39_bars_${style.name.lowercase()}")
+        click("Reading settings", settleMillis = 0)
+        film("39_bars_${style.name.lowercase()}_opening", frames = 6)
+        settle(1_500)
+        shot("39_bars_${style.name.lowercase()}_settings")
+        click("Contents")
+        settle(1_500)
+        shot("39_bars_${style.name.lowercase()}_contents")
+    }
+    settings { it.copy(readerChromeStyle = ReaderChromeStyle.FLOATING) }
+    chapterLine(app)
+    recounting(app)
+    restart()
+}
+
+/** Loading happens in real time, so on a busy computer the page may come later than usual. */
+internal fun AppDriver.openWithBars() {
+    touchAndLift(HeroX, HeroY)
+    settle(3_000)
+    repeat(4) {
+        if (has("Reading settings")) return
+        touchAndLift(.5f, .5f)
+        settle(1_500)
+    }
+}
+
+/** The line of the chapter: under the finger, through the arrows, as the line of the whole book, and in Scroll. */
+private fun AppDriver.chapterLine(app: FrogReaderApp) {
+    for (mode in ReadingMode.entries) {
+        val name = "39_line_${mode.name.lowercase()}"
+        runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings(readingMode = mode)) } }
+        restart()
+        openWithBars()
+        shot("${name}_a_opened")
+        if (mode == ReadingMode.PAGES) {
+            // Pages 27 to 31, then into the next chapter: the knob goes along with the page.
+            for (page in 1..6) {
+                swipe(.8f, .2f, .5f)
+                if (page == 1) film("${name}_a_turned", frames = 8)
+                if (page == 6) film("${name}_a_next", frames = 12, stepMillis = 32)
+                settle(1_500)
+            }
+        }
+        click("Next chapter", settleMillis = 0)
+        film("${name}_b_next", frames = 6)
+        settle(2_000)
+        shot("${name}_b_next_there")
+        val line = LineY
+        drag(.2f, line, line, steps = 1, lift = false)
+        for (step in 1..10) { moveFinger(.2f + .063f * step, line); frames(1) }
+        shot("${name}_c_held", 0)
+        lift(.83f, line, 2_000)
+        shot("${name}_c_let_go")
+        click("Progress through the whole book", settleMillis = 0)
+        film("${name}_d_book", frames = 4)
+        settle(1_500)
+        shot("${name}_d_book_there")
+        click("Previous chapter")
+        settle(2_000)
+        shot("${name}_e_previous")
+    }
+    runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings()) } }
+}
+
+/** The pages of a long book are counted again after every press: the numbers stay until the new ones are there. */
+private fun AppDriver.recounting(app: FrogReaderApp) {
+    numberedBooks(app, chapters = 60)
+    openWithBars()
+    swipe(.8f, .2f, .5f)
+    settle(4_000)
+    click("Reading settings")
+    settle(1_000)
+    for ((name, button) in listOf("paragraphs" to "Increase paragraph spacing", "text" to "Increase font size")) {
+        shot("39_recount_${name}_before")
+        repeat(3) { press ->
+            click(button, settleMillis = 0)
+            film("39_recount_${name}_$press", frames = if (press < 2) 4 else 20, stepMillis = 48)
+        }
+        settle(6_000)
+        shot("39_recount_${name}_there")
+    }
+    runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings()) } }
+    numberedBooks(app)
+}
+
+/** Another chapter: the next one, one far away, and several quick presses in a row. */
+internal fun AppDriver.chapterJumps(app: FrogReaderApp) {
+    for (mode in ReadingMode.entries.reversed()) {
+        numberedBooks(app, chapters = 60)
+        runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings(readingMode = mode)) } }
+        restart()
+        openWithBars()
+        settle(4_000)
+        val name = "40_jump_${mode.name.lowercase()}"
+        fun jump(step: String, action: () -> Unit) {
+            shot("${name}_${step}_before", 0)
+            action()
+            film("${name}_$step", frames = 24, stepMillis = 16)
+            settle(2_500)
+            shot("${name}_${step}_there", 0)
+        }
+        jump("a_next") { click("Next chapter", settleMillis = 0) }
+        jump("b_previous") { click("Previous chapter", settleMillis = 0) }
+        jump("c_quick") { repeat(4) { click("Next chapter", settleMillis = 96) } }
+        click("Contents")
+        settle(1_000)
+        jump("d_near") { click("Chapter 11", settleMillis = 0) }
+        repeat(8) { drag(.5f, .85f, .5f, steps = 4) }
+        jump("e_far") { click("Chapter 57", settleMillis = 0) }
+    }
+    runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings()) } }
+}
+
+/** The middle of the line in the floating bar. */
+private const val LineY = .955f
 
 /** The way back into the card in the bar: with the button, the back gesture and the header pulled down. */
 internal fun AppDriver.bookClosing(app: FrogReaderApp) {
@@ -356,15 +480,15 @@ private const val HeroX = .4f
 private const val CameraTop = 130
 private const val HeroY = .885f
 
-private fun AppDriver.touchAndLift(x: Float, y: Float) = drag(x, y, y, holdMillis = 64, steps = 0, lift = false).also { lift(x, y, 0) }
+internal fun AppDriver.touchAndLift(x: Float, y: Float) = drag(x, y, y, holdMillis = 64, steps = 0, lift = false).also { lift(x, y, 0) }
 
-private fun writeNumberedBook(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+private fun writeNumberedBook(file: File, count: Int, name: (Int) -> String) = ZipOutputStream(file.outputStream()).use { zip ->
     fun entry(path: String, text: String) {
         zip.putNextEntry(ZipEntry(path))
         zip.write(text.encodeToByteArray())
         zip.closeEntry()
     }
-    val chapters = 1..Chapters
+    val chapters = 1..count
     entry("META-INF/container.xml", """<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>""")
     entry("OPS/book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
         <dc:title>Dune</dc:title><dc:language>en</dc:language></metadata><manifest>
@@ -372,7 +496,7 @@ private fun writeNumberedBook(file: File) = ZipOutputStream(file.outputStream())
         ${chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" }}
         </manifest><spine>${chapters.joinToString("") { """<itemref idref="c$it"/>""" }}</spine></package>""")
     entry("OPS/nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
-        ${chapters.joinToString("") { """<li><a href="c$it.xhtml">Chapter $it</a></li>""" }}</ol></nav></body></html>""")
+        ${chapters.joinToString("") { """<li><a href="c$it.xhtml">${name(it)}</a></li>""" }}</ol></nav></body></html>""")
     chapters.forEach { chapter ->
         entry("OPS/c$chapter.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter $chapter</h1>
             ${(1..Paragraphs).joinToString("") { "<p>Chapter $chapter, paragraph $it. The sand kept its own time, and every step across it had to be learned again before the wind took it away.</p>" }}

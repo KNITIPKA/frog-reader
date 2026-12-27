@@ -1,36 +1,17 @@
 package com.example.frogreader.ui.reader.pdf
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.InvertColors
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.VerticalAlignTop
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
@@ -38,10 +19,8 @@ import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.PdfToolbarAppearance
+import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.reader.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Fixed-layout preferences, using the same controls as the reflowable reader. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,33 +36,9 @@ internal fun PdfReaderSettings(
     settings: ReaderSettings? = null,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    fun readSystemBrightness() = runCatching {
-        android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
-    }.getOrDefault(0.5f)
-    var systemBrightness by remember(context) { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(context) {
-        systemBrightness = withContext(Dispatchers.IO) { readSystemBrightness() }
-    }
-    DisposableEffect(context) {
-        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                scope.launch {
-                    systemBrightness = withContext(Dispatchers.IO) { readSystemBrightness() }
-                }
-            }
-        }
-        val registered = runCatching {
-            context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(
-                android.provider.Settings.System.SCREEN_BRIGHTNESS), false, observer)
-        }.isSuccess
-        onDispose { if (registered) context.contentResolver.unregisterContentObserver(observer) }
-    }
     val scroll = rememberScrollState()
-    Box(modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(end = 12.dp).verticalScroll(scroll)
-            .padding(horizontal = 8.dp, vertical = 12.dp)) {
+    Box(modifier.fillMaxWidth().imePadding()) {
+        Column(Modifier.fillMaxWidth().fadeWhileMoreFollows(scroll).verticalScroll(scroll).padding(horizontal = 16.dp)) {
             if (settings != null) {
                 val appTheme = appSettings?.effectiveTheme(isSystemInDarkTheme()) ?: AppTheme.WHITE
                 val chosen = settings.pdfTheme ?: appTheme
@@ -91,99 +46,78 @@ internal fun PdfReaderSettings(
                 ReaderThemeChips(selected = chosen, colors = colors) { theme ->
                     onUpdateSettings { it.copy(pdfTheme = theme) }
                 }
-                Text(stringResource(R.string.pdf_reader_theme_hint), color = colors.onChromeVariant,
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                PanelNote(stringResource(R.string.pdf_reader_theme_hint), colors)
                 if (appSettings != null) {
                     Spacer(Modifier.height(12.dp))
-                    SettingsGroup(colors) {
-                        val label = stringResource(R.string.pdf_auto_invert)
+                    SettingsGroup {
                         SettingToggleRow(
-                            icon = Icons.Rounded.InvertColors,
-                            title = label,
-                            subtitle = stringResource(R.string.pdf_auto_invert_subtitle),
-                            colors = colors,
-                            checked = appSettings.autoInvertPdf,
-                            onCheckedChange = { checked -> onUpdateAppSettings { it.copy(autoInvertPdf = checked) } },
-                            switchModifier = Modifier.semantics { contentDescription = label },
+                            ReaderGlyphs.Invert, stringResource(R.string.pdf_auto_invert), colors, appSettings.autoInvertPdf,
+                            { checked -> onUpdateAppSettings { it.copy(autoInvertPdf = checked) } },
+                            stringResource(R.string.pdf_auto_invert_subtitle),
                         )
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(12.dp))
             }
-
-            val brightnessLabel = stringResource(R.string.reader_brightness)
-            val brightnessValue = brightnessPosition(brightness ?: systemBrightness)
-            PanelSectionLabel(brightnessLabel, colors)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.WbSunny, null, tint = colors.onChromeVariant, modifier = Modifier.size(16.dp))
-                SettingSlider(brightnessValue, { onBrightness(brightnessFromPosition(it)) }, colors,
-                    Modifier.weight(1f).padding(horizontal = 12.dp).heightIn(min = 48.dp).semantics {
-                        contentDescription = brightnessLabel
-                        progressBarRangeInfo = ProgressBarRangeInfo(brightnessValue, 0f..1f)
-                        setProgress { onBrightness(brightnessFromPosition(it)); true }
-                    })
-                Icon(Icons.Rounded.WbSunny, null, tint = colors.onChrome, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                val auto = brightness == null
-                FilledTonalButton(onClick = { onBrightness(null) }, contentPadding = PaddingValues(horizontal = 12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (auto) colors.selectedControl else colors.control,
-                        contentColor = if (auto) colors.onSelectedControl else colors.onChrome)) {
-                    Icon(Icons.Rounded.BrightnessAuto, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.reader_brightness_auto), style = MaterialTheme.typography.labelMedium)
-                }
-            }
+            ReaderBrightnessRow(brightness, colors, onBrightness)
 
             if (settings != null) {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
                 PanelSectionLabel(stringResource(R.string.pdf_reading_mode), colors)
-                ChipRow(listOf(stringResource(R.string.pdf_mode_scroll), stringResource(R.string.pdf_mode_pages)),
-                    if (settings.pdfSinglePage) 1 else 0, colors,
-                    onSelect = { index -> onUpdateSettings { it.copy(pdfSinglePage = index == 1) } })
-                Text(stringResource(if (settings.pdfSinglePage) R.string.pdf_mode_pages_hint else R.string.pdf_mode_scroll_hint),
-                    color = colors.onChromeVariant, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp))
+                SettingsGroup {
+                    ReaderTextStrip(
+                        listOf(stringResource(R.string.pdf_mode_pages), stringResource(R.string.pdf_mode_scroll)),
+                        if (settings.pdfSinglePage) 0 else 1, colors,
+                        { index -> onUpdateSettings { it.copy(pdfSinglePage = index == 0) } },
+                        edge = if (appSettings == null) StripEdge.WHOLE else StripEdge.TOP,
+                    )
+                    if (appSettings != null) {
+                        PanelSeam()
+                        SettingToggleRow(
+                            stringResource(R.string.pdf_sideways_lock), colors, appSettings.pdfSidewaysLock,
+                            { checked -> onUpdateAppSettings { it.copy(pdfSidewaysLock = checked) } },
+                            stringResource(R.string.pdf_sideways_lock_subtitle),
+                        ) { tint, _ -> PanelMark(R.drawable.ic_fr_move_vertical, tint) }
+                    }
+                }
+                PanelNote(
+                    stringResource(if (settings.pdfSinglePage) R.string.pdf_mode_pages_hint else R.string.pdf_mode_scroll_hint), colors,
+                )
             }
 
             if (appSettings != null) {
-                Spacer(Modifier.height(12.dp))
-                SettingsGroup(colors) {
-                    SettingToggleRow(Icons.Rounded.SwapVert, stringResource(R.string.pdf_sideways_lock),
-                        colors, appSettings.pdfSidewaysLock,
-                        onCheckedChange = { checked -> onUpdateAppSettings { it.copy(pdfSidewaysLock = checked) } },
-                        subtitle = stringResource(R.string.pdf_sideways_lock_subtitle))
-                }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
                 PdfToolbarSettings(colors, appSettings, onUpdateAppSettings)
-                Spacer(Modifier.height(24.dp))
-                PanelSectionLabel(stringResource(R.string.reader_section_device), colors, Icons.Rounded.Smartphone)
-                SettingsGroup(colors) {
-                    SettingToggleRow(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.settings_volume_keys),
-                        colors, appSettings.volumeKeyPaging,
-                        onCheckedChange = { checked -> onUpdateAppSettings { it.copy(volumeKeyPaging = checked) } },
-                        subtitle = stringResource(R.string.settings_volume_keys_subtitle))
-                    PanelDivider(colors)
-                    SettingToggleRow(Icons.Rounded.Lightbulb, stringResource(R.string.settings_keep_screen_on),
-                        colors, appSettings.keepScreenOn,
-                        onCheckedChange = { checked -> onUpdateAppSettings { it.copy(keepScreenOn = checked) } })
+                Spacer(Modifier.height(18.dp))
+                PanelSectionLabel(stringResource(R.string.reader_section_device), colors)
+                SettingsGroup {
+                    SettingToggleRow(
+                        ReaderGlyphs.Volume, stringResource(R.string.settings_volume_keys), colors, appSettings.volumeKeyPaging,
+                        { checked -> onUpdateAppSettings { it.copy(volumeKeyPaging = checked) } },
+                        stringResource(R.string.settings_volume_keys_subtitle),
+                    )
+                    PanelSeam()
+                    SettingToggleRow(
+                        ReaderGlyphs.Awake, stringResource(R.string.settings_keep_screen_on), colors, appSettings.keepScreenOn,
+                        { checked -> onUpdateAppSettings { it.copy(keepScreenOn = checked) } },
+                    )
                 }
             }
             if (onBookInfo != null) {
-                Spacer(Modifier.height(20.dp))
-                Surface(onClick = onBookInfo, color = colors.control, contentColor = colors.onChrome,
-                    shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Info, null, tint = colors.accent, modifier = Modifier.size(22.dp))
-                        Text(stringResource(R.string.book_info_title), style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onChromeVariant)
+                Spacer(Modifier.height(18.dp))
+                SettingsGroup {
+                    PanelRow(
+                        colors, Modifier.clickable(role = Role.Button, onClick = onBookInfo),
+                        mark = { PanelMark(R.drawable.ic_fr_info, it) },
+                    ) {
+                        Text(stringResource(R.string.book_info_title), Modifier.weight(1f), style = PanelText, color = colors.onChrome)
+                        ReaderGlyphIcon(ReaderGlyphs.More, colors.accent, 18.dp, Modifier.padding(end = 8.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
-        ReaderSettingsScrollbar(scroll, colors, Modifier.align(Alignment.CenterEnd).padding(end = 2.dp))
+        ReaderSettingsScrollbar(scroll, colors, Modifier.align(Alignment.CenterEnd).padding(end = 6.dp))
     }
 }
 
@@ -193,36 +127,31 @@ private fun PdfToolbarSettings(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
     val appearance = settings.pdfToolbarAppearance
     val hint = when (appearance) {
         PdfToolbarAppearance.SOLID -> R.string.pdf_toolbar_solid_hint
         PdfToolbarAppearance.CLEAR -> R.string.pdf_toolbar_clear_hint
     }
     PanelSectionLabel(stringResource(R.string.pdf_toolbar_appearance), colors)
-    SettingsGroup(colors) {
-        val label = stringResource(R.string.pdf_show_top_bar)
-        SettingToggleRow(
-            icon = Icons.Rounded.VerticalAlignTop,
-            title = label,
-            colors = colors,
-            checked = settings.showPdfTopBar,
-            onCheckedChange = { checked -> onUpdate { it.copy(showPdfTopBar = checked) } },
-            switchModifier = Modifier.semantics { contentDescription = label },
+    SettingsGroup {
+        ReaderTextStrip(
+            listOf(stringResource(R.string.pdf_toolbar_solid), stringResource(R.string.pdf_toolbar_clear)),
+            PdfToolbarAppearance.entries.indexOf(appearance), colors,
+            { index -> onUpdate { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.entries[index]) } }, edge = StripEdge.TOP,
         )
+        PanelSeam()
+        SettingToggleRow(
+            stringResource(R.string.pdf_show_top_bar), colors, settings.showPdfTopBar,
+            { checked -> onUpdate { it.copy(showPdfTopBar = checked) } },
+        ) { tint, _ -> PanelMark(R.drawable.ic_fr_panel_top, tint) }
     }
-    Spacer(Modifier.height(12.dp))
-    ChipRow(
-        options = listOf(stringResource(R.string.pdf_toolbar_solid), stringResource(R.string.pdf_toolbar_clear)),
-        selectedIndex = PdfToolbarAppearance.entries.indexOf(appearance),
-        colors = colors,
-        onSelect = { index ->
-            if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            onUpdate { it.copy(pdfToolbarAppearance = PdfToolbarAppearance.entries[index]) }
-        },
-    )
-    Text(
-        stringResource(hint), color = colors.onChromeVariant,
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
-    )
+    PanelNote(stringResource(hint), colors)
 }
+
+@Composable
+private fun PanelMark(drawable: Int, tint: Color) = Icon(frogIcon(drawable), null, Modifier.size(18.dp), tint)
+
+/** A word about the choice above it. */
+@Composable
+private fun PanelNote(text: String, colors: ReaderColors) =
+    Text(text, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), color = colors.onChromeVariant, style = PanelHint)

@@ -17,6 +17,8 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
+import com.example.frogreader.ui.reader.EarlierReading
+import com.example.frogreader.ui.reader.ReaderReturnLocation
 import com.example.frogreader.ui.reader.ReaderState
 import com.example.frogreader.ui.reader.ReaderViewModel
 import java.io.File
@@ -45,6 +47,7 @@ class ReaderRereadTest {
     @get:Rule val temporary = TemporaryFolder()
     private val dispatcher = StandardTestDispatcher()
     private val models = mutableListOf<ReaderViewModel>()
+    private var now = 0L
     private lateinit var context: Context
     private lateinit var settings: SettingsRepository
 
@@ -88,8 +91,8 @@ class ReaderRereadTest {
         override fun noteOpened(bookId: String) = Unit
     }
 
-    private suspend fun open(repo: BookRepository, id: String = "book"): ReaderViewModel {
-        val model = ReaderViewModel(repo, settings, StatsRepository(context), id, temporary.root)
+    private suspend fun open(repo: BookRepository, id: String = "book", keepsPlace: Boolean = false): ReaderViewModel {
+        val model = ReaderViewModel(repo, settings, StatsRepository(context), id, temporary.root, nowMillis = { now }, keepsPlace = keepsPlace)
         models += model
         model.state.first { it is ReaderState.Ready || it is ReaderState.Error }
         assertTrue(model.state.value is ReaderState.Ready)
@@ -100,7 +103,6 @@ class ReaderRereadTest {
         StoreFixture.seed(temporary.root, listOf(book().copy(ratingHalfStars = null, review = null)))
         val repo = repository()
         val model = open(repo)
-        model.keepPreviousReading()
         val before = repo.bookById("book")!!
         model.setCompletionRating(9)
         model.setCompletionReview("  My review\nwith a second line  ")
@@ -129,7 +131,6 @@ class ReaderRereadTest {
         StoreFixture.seed(temporary.root, listOf(book()))
         val repo = repository()
         val model = open(repo)
-        model.keepPreviousReading()
         val original = repo.readingLog.value.single()
         model.setCompletionRating(7)
         model.setCompletionReview("Keep this draft")
@@ -157,7 +158,6 @@ class ReaderRereadTest {
         StoreFixture.seed(temporary.root, listOf(book()))
         val repo = repository()
         val model = open(repo)
-        model.keepPreviousReading()
         val stampBefore = StoreFixture.bookEntityOnDisk(temporary.root, "book")?.updatedAtMillis
         var exits = 0
         model.saveCompletionReview { exits++ }
@@ -220,7 +220,6 @@ class ReaderRereadTest {
         StoreFixture.seed(temporary.root, listOf(book()))
         val repo = repository()
         val model = open(repo)
-        model.keepPreviousReading()
         model.setCompletionRating(null)
         model.setCompletionReview("")
         val exited = CompletableDeferred<Unit>()
@@ -238,7 +237,6 @@ class ReaderRereadTest {
         StoreFixture.seed(temporary.root, listOf(book()))
         val repo = repository()
         val model = open(repo)
-        model.keepPreviousReading()
         val previous = repo.readingLog.value.single()
         repo.beginReadingAgain("book", addToLog = true)
         repo.saveBookReview("book", 6, "New reading review")
@@ -252,7 +250,7 @@ class ReaderRereadTest {
         assertEquals("Stale form", model.completionReview.value.draft.review)
     }
 
-    @Test fun `finished and abandoned readings prompt but a last page position alone does not`() = runTest(dispatcher) {
+    @Test fun `a finished or abandoned book opens at once and only knows what it was`() = runTest(dispatcher) {
         val books = listOf(ReadingStatus.NONE, ReadingStatus.READING, ReadingStatus.WANT_TO_READ,
             ReadingStatus.ABANDONED, ReadingStatus.FINISHED).map { book(it.name, it) } +
             book("timestamp", ReadingStatus.READING).copy(finishedAtMillis = 5)
@@ -260,7 +258,12 @@ class ReaderRereadTest {
         val repo = repository()
         books.forEach { book ->
             val model = open(repo, book.id)
-            assertEquals(book.id, book.hasFinishedReading || book.status == ReadingStatus.ABANDONED, model.offerReread.value)
+            assertEquals(book.id, when {
+                book.hasFinishedReading -> EarlierReading.Kind.FINISHED
+                book.status == ReadingStatus.ABANDONED -> EarlierReading.Kind.ABANDONED
+                else -> null
+            }, model.earlier.kind.value)
+            assertEquals(book.id, book.hasFinishedReading, model.startsAtEnd)
         }
     }
 
@@ -269,32 +272,51 @@ class ReaderRereadTest {
         val repo = repository()
         val completed = repo.readingLog.value.single()
         val model = open(repo)
-        assertTrue(model.offerReread.value)
-        // The reader's first frame must not persist a different position while the choice is open.
-        model.saveProgress(0, 0)
-        assertEquals(2, repo.bookById("book")!!.progress.elementIndex)
-        model.keepPreviousReading()
         model.setReadingActive(true)
         model.addReadingTime(600)
         model.markFinished()
         model.saveProgress(1, 0)
         repo.books.first { it.single().progress.elementIndex == 1 }
-        assertFalse(model.offerReread.value)
+        assertEquals(EarlierReading.Kind.FINISHED, model.earlier.kind.value)
         assertEquals(0, model.readingGeneration.value)
         assertEquals(120L, repo.bookById("book")!!.readingSeconds)
         assertNull(repo.bookById("book")!!.finishedAtMillis)
         assertEquals(listOf(completed), BookRepository(context).readingLog.value)
     }
 
-    @Test fun `manual completion with unknown dates prompts and completed history stays untouched`() = runTest(dispatcher) {
+    @Test fun `a finished book left in the middle opens on its last page and remembers the middle`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book().copy(progress = ReadingProgress(elementIndex = 1, fraction = .5f))))
+        val repo = repository()
+        val model = open(repo)
+        assertTrue(model.startsAtEnd)
+        assertEquals(2, model.currentFlatIndex)
+        assertEquals(1, (model.navigationReturnLocation.value as ReaderReturnLocation.Main).flatItemIndex)
+        // Coming there by itself it changes nothing on disk.
+        model.observeCompletionPosition(lastPage = false, completion = true)
+        model.saveProgress(2, 0)
+        assertEquals(1, repo.bookById("book")!!.progress.elementIndex)
+        // Turned to by the reader, the last page is where the book is.
+        model.observeCompletionPosition(lastPage = true, completion = false)
+        model.observeCompletionPosition(lastPage = false, completion = true)
+        repo.books.first { it.single().progress.fraction == 1f }
+        assertEquals(1, repo.readingLog.value.size)
+    }
+
+    @Test fun `a passage of a finished book is opened in its place`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book().copy(progress = ReadingProgress(elementIndex = 1, fraction = .5f))))
+        val model = open(repository(), keepsPlace = true)
+        assertFalse(model.startsAtEnd)
+        assertEquals(1, model.currentFlatIndex)
+    }
+
+    @Test fun `a manual completion with unknown dates stays untouched`() = runTest(dispatcher) {
         StoreFixture.seed(temporary.root, listOf(book(status = ReadingStatus.READING).copy(startedAtMillis = 1)))
         val repo = repository()
         val entry = repo.readingLog.value.single()
         repo.saveReadingLogEntry(entry.copy(status = ReadingLogStatus.FINISHED, startedOn = null, finishedOn = null))
         val completed = repo.readingLog.value.single()
         val model = open(repo)
-        assertTrue(model.offerReread.value)
-        model.keepPreviousReading()
+        assertEquals(EarlierReading.Kind.FINISHED, model.earlier.kind.value)
         model.observeCompletionPosition(lastPage = false, completion = true)
         assertEquals(listOf(completed), BookRepository(context).readingLog.value)
     }
@@ -306,8 +328,6 @@ class ReaderRereadTest {
         val model = open(repo)
         model.beginReadingAgain()
         model.beginReadingAgain()
-        model.keepPreviousReading()
-        assertTrue(model.offerReread.value)
         model.saveProgress(2, 50)
         model.observeVisiblePosition(2, 50, 30)
         model.readingGeneration.first { it == 1 }
@@ -327,7 +347,8 @@ class ReaderRereadTest {
         assertEquals(fresh.activeReadingLogId, repo.readingLog.value.last().id)
         // Reader openings share the application's repository and its write lock.
         val reopened = open(repo)
-        assertFalse(reopened.offerReread.value)
+        assertNull(reopened.earlier.kind.value)
+        assertNull("The message belongs to the reader that began it", reopened.earlier.restart.value)
         // Completion writes to the new reading, retaining every field of the earlier one.
         repo.addReadingSeconds("book", 45)
         repo.markFinished("book")
@@ -344,40 +365,117 @@ class ReaderRereadTest {
         StoreFixture.blockWrites(temporary.root)
         try {
             model.beginReadingAgain()
-            model.rereadError.first { it }
-            assertTrue(model.offerReread.value)
+            model.earlier.failed.first { it }
+            assertEquals(EarlierReading.Kind.FINISHED, model.earlier.kind.value)
             assertEquals(ReadingStatus.FINISHED, repo.bookById("book")!!.status)
             assertEquals(listOf(completed), repo.readingLog.value)
             assertEquals(0, model.readingGeneration.value)
         } finally {
             StoreFixture.unblockWrites(temporary.root)
         }
+        model.restartingReading.first { !it }
         model.beginReadingAgain()
         model.readingGeneration.first { it == 1 }
-        assertFalse(model.rereadError.value)
         assertEquals(2, BookRepository(context).readingLog.value.size)
         assertEquals(completed, repo.readingLog.value.first())
     }
 
-    @Test fun `an abandoned reading resumes in place without creating a new entry`() = runTest(dispatcher) {
+    @Test fun `another reading can be taken back with everything the first one had`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book()))
+        val repo = repository()
+        val before = repo.bookById("book")!!
+        val completed = repo.readingLog.value.single()
+        val model = open(repo)
+        model.beginReadingAgain()
+        model.readingGeneration.first { it == 1 }
+        model.restartingReading.first { !it }
+        model.undoReadingAgain(checkNotNull(model.earlier.restart.value))
+        model.restartingReading.first { !it }
+        val after = repo.bookById("book")!!
+        assertEquals(before.copy(lastOpenedAtMillis = null), after.copy(lastOpenedAtMillis = null))
+        assertEquals(listOf(completed), BookRepository(context).readingLog.value)
+        assertEquals(EarlierReading.Kind.FINISHED, model.earlier.kind.value)
+        assertEquals(2, model.currentFlatIndex)
+        assertTrue(model.startsAtEnd)
+    }
+
+    @Test fun `a reading begun in the library is announced by the reader once`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book()))
+        val repo = repository()
+        repo.beginReadingAgain("book")
+        val model = open(repo)
+        assertNull(model.earlier.kind.value)
+        assertFalse(model.startsAtEnd)
+        assertEquals("book", model.earlier.restart.value?.previous?.id)
+        assertNull(open(repo).earlier.restart.value)
+    }
+
+    @Test fun `a reading that is no longer the current one is not taken back`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book()))
+        val repo = repository()
+        repo.beginReadingAgain("book")
+        val restart = checkNotNull(repo.takeReadingRestart("book"))
+        repo.beginReadingAgain("book")
+        val log = repo.readingLog.value
+        assertFalse(repo.undoReadingRestart(restart))
+        assertEquals(log, repo.readingLog.value)
+    }
+
+    @Test fun `counting a reading keeps its place and leaves the first one alone`() = runTest(dispatcher) {
+        StoreFixture.seed(temporary.root, listOf(book().copy(progress = ReadingProgress(elementIndex = 1, fraction = .5f))))
+        val repo = repository()
+        val completed = repo.readingLog.value.single()
+        val model = open(repo, keepsPlace = true)
+        model.countReading()
+        model.restartingReading.first { !it }
+        val fresh = repo.bookById("book")!!
+        assertEquals(1, fresh.progress.elementIndex)
+        assertEquals(ReadingStatus.READING, fresh.status)
+        assertEquals(0, model.readingGeneration.value)
+        assertEquals(completed, repo.readingLog.value.first())
+        model.addReadingTime(90)
+        repo.readingLog.first { it.last().readingSeconds == 90L }
+        assertEquals(120L, repo.readingLog.value.first().readingSeconds)
+    }
+
+    @Test fun `an abandoned book that is read on goes on with the same reading`() = runTest(dispatcher) {
         seedAbandoned()
         val repo = repository()
         val abandoned = repo.readingLog.value.single()
-        val position = repo.bookById("book")!!.progress
         val model = open(repo)
-        assertTrue(model.offerReread.value)
-        model.resumeReading()
-        model.resumeReading()
-        model.readingGeneration.first { it == 1 }
-        assertFalse(model.offerReread.value)
-        assertEquals(2, model.currentFlatIndex)
-        assertEquals(position, repo.bookById("book")!!.progress)
+        // A glance leaves it abandoned.
+        model.setReadingActive(true)
+        now += 20_000
+        model.setReadingActive(false)
+        assertEquals(EarlierReading.Kind.ABANDONED, model.earlier.kind.value)
+        assertEquals(listOf(abandoned), repo.readingLog.value)
+        model.saveProgress(1, 0)
+        model.setReadingActive(true)
+        now += 50_000
+        model.flushReadingTime()
+        assertNull(model.earlier.kind.value)
+        // The time of the glance belongs to it too.
+        repo.readingLog.first { it.single().readingSeconds == 190L }
         assertEquals(ReadingStatus.READING, repo.bookById("book")!!.status)
         assertEquals(abandoned.id, repo.readingLog.value.single().id)
-        assertEquals(120L, repo.readingLog.value.single().readingSeconds)
-        model.addReadingTime(30)
-        repo.readingLog.first { it.single().readingSeconds == 150L }
-        assertFalse(open(repo).offerReread.value)
+        // The place is written on its own, beside the queue of the reading.
+        repo.books.first { it.single().progress.elementIndex == 1 }
+        assertNull(open(repo).earlier.kind.value)
+    }
+
+    @Test fun `an abandoned book read to the end is finished, one opened there is not`() = runTest(dispatcher) {
+        seedAbandoned()
+        val repo = repository()
+        val model = open(repo)
+        model.observeCompletionPosition(lastPage = false, completion = true)
+        assertEquals(EarlierReading.Kind.ABANDONED, model.earlier.kind.value)
+        model.observeCompletionPosition(lastPage = true, completion = false)
+        model.setReadingActive(true)
+        now += 15_000
+        model.observeCompletionPosition(lastPage = false, completion = true)
+        repo.readingLog.first { it.single().status == ReadingLogStatus.FINISHED }
+        assertEquals(135L, repo.readingLog.value.single().readingSeconds)
+        model.finishSaved.first { it }
     }
 
     @Test fun `an abandoned reading can restart from zero while the abandoned history stays saved`() = runTest(dispatcher) {
@@ -392,27 +490,6 @@ class ReaderRereadTest {
         assertEquals(abandoned, repo.readingLog.value.first())
         assertEquals(ReadingLogStatus.IN_PROGRESS, repo.readingLog.value.last().status)
         assertEquals(0L, repo.readingLog.value.last().readingSeconds)
-    }
-
-    @Test fun `a failed resume leaves the abandoned reading untouched and can be retried`() = runTest(dispatcher) {
-        seedAbandoned()
-        val repo = repository()
-        val abandoned = repo.readingLog.value.single()
-        val model = open(repo)
-        StoreFixture.blockWrites(temporary.root)
-        try {
-            model.resumeReading()
-            model.rereadError.first { it }
-            assertEquals(listOf(abandoned), repo.readingLog.value)
-            assertEquals(ReadingStatus.ABANDONED, repo.bookById("book")!!.status)
-            assertTrue(model.offerReread.value)
-        } finally {
-            StoreFixture.unblockWrites(temporary.root)
-        }
-        model.resumeReading()
-        model.readingGeneration.first { it == 1 }
-        assertEquals(abandoned.id, repo.readingLog.value.single().id)
-        assertEquals(ReadingLogStatus.IN_PROGRESS, repo.readingLog.value.single().status)
     }
 
     @Test fun `an old reader cannot bring back progress or a log after its reading is deleted`() = runTest(dispatcher) {

@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
@@ -34,6 +33,7 @@ import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfTextBounds
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.reader.QuoteNoteDraft
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.SelectionMenu
@@ -133,7 +133,7 @@ internal fun PdfSelectionToolbar(
                             viewer.clearCurrentSelection()
                         } },
                         deleteLabel = overlapping.size.takeIf { it > 0 }
-                            ?.let { pluralStringResource(R.plurals.pdf_selection_delete_highlights, it, it) },
+                            ?.let { pluralText(R.plurals.pdf_selection_delete_highlights, it, it) },
                         onDelete = { if (enabled) {
                             onRemoveQuotes(overlapping.map { it.id }.toSet())
                             viewer.clearCurrentSelection()

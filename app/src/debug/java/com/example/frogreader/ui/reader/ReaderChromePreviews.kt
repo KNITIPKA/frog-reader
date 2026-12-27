@@ -95,7 +95,7 @@ private fun ReaderChromePreview(
         val floating = chromeStyle == ReaderChromeStyle.FLOATING
         Box(
             Modifier.fillMaxSize().background(colors.background).then(
-                if (floating) Modifier.padding(horizontal = 16.dp, vertical = 8.dp) else Modifier,
+                if (floating) Modifier.padding(8.dp) else Modifier,
             ),
         ) {
             Text(
@@ -131,7 +131,7 @@ private fun ReaderChromePreview(
                 topBar = false,
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
             ) {
-                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = if (floating) 8.dp else 6.dp, bottom = 8.dp)) {
+                Column(Modifier.padding(top = 4.dp, bottom = 6.dp)) {
                     ReaderChapterFooter(
                         chapterLabel = if (subchapter) "15"
                             else if (long) "Розділ 1. Довгоочікувана гостина, на якій сталося чимало несподіваного і розпочалася надзвичайна подорож"
@@ -143,14 +143,12 @@ private fun ReaderChromePreview(
                         )
                             else if (nested) listOf("Братство персня Або перша частина «Володаря Перснів»", "Книга перша") else emptyList(),
                         bookFraction = if (subchapter) 689f / 1289f else if (shortTitle) 0.45f else if (later) 0.55f else 0.1f,
-                        bookPageCount = if (subchapter) 1289 else 300,
-                        chapterStops = listOf(0f, 0.04f, 0.12f, 0.23f, 0.31f, 0.46f, 0.52f, 0.68f, 0.74f, 0.9f),
-                        chapterStartPages = listOf(0, 12, 36, 69, 93, 138, 156, 204, 222, 270),
+                        chapters = ReaderBookChapters.ofPages(listOf(0, 12, 36, 69, 93, 138, 156, 204, 222, 270), if (subchapter) 1289 else 300) { it },
+                        chapterIndex = if (subchapter) 9 else if (shortTitle) 4 else if (later) 6 else 1,
                         progressValuesReady = true,
                         colors = colors,
-                        chromeStyle = chromeStyle,
                         contentsSelected = false, settingsSelected = false,
-                        onContents = {}, onSettings = {}, onSeekBook = { false },
+                        onContents = {}, onSettings = {}, onSeekBook = { false }, onOpenChapter = {},
                         chapterAtFraction = { f ->
                             ReaderChapterPreview(
                                 chapterId = (f * 10).toInt(),

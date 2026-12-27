@@ -43,6 +43,7 @@ class AppSettingsTest {
             assertEquals(false, it.hideCamera)
             assertEquals(false, it.pdfSidewaysLock)
             assertEquals(false, it.readerQuotesNewestFirst)
+            assertEquals(false, it.readerBookmarksNewestFirst)
         }
     }
 

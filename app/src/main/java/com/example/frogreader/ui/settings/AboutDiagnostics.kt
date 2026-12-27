@@ -242,6 +242,7 @@ private fun StringBuilder.readingSettings(settings: ReaderSettings, customFontAv
     line("Font size (sp)", decimal(settings.fontSizeSp))
     line("Line height multiplier", decimal(settings.lineHeight))
     line("Page margins", settings.pageMargins.name)
+    line("Paragraph spacing step", settings.paragraphSpacing)
     line("Justify", yesNo(settings.justify))
     line("Hyphenation", yesNo(settings.hyphenation))
     line("Publisher styles", yesNo(settings.bookStyles))

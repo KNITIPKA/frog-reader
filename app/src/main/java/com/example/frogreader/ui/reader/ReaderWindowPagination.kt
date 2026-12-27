@@ -70,6 +70,7 @@ internal fun ReaderViewModel.paginateAround(
     measurer: TextMeasurer,
 ) {
     val window = ready.windowRange
+    val before = ReaderReturnLocation.Main(currentFlatIndex, currentCharOffset)
     // A chapter start is an exact restart boundary. Continuous and
     // single-chapter books instead start at zero; the preview stops
     // after a few closed pages past the actual saved text.
@@ -92,6 +93,10 @@ internal fun ReaderViewModel.paginateAround(
         quickRange = quickRange.fromIndex until quickRange.toIndex,
         resume = { loadResumePages(ready, spec, environment, anchor) },
         awaitPreviewPresentation = true,
+        previewFits = { pages ->
+            val now = ReaderReturnLocation.Main(currentFlatIndex, currentCharOffset)
+            now == before || paginationContainsLocation(pages, now)
+        },
         contentComplete = ready.contentComplete,
         preparedRange = window ?: ready.items.indices.takeIf { ready.epubOpening != null },
         onWholeBookLayout = { cacheExactPageIndex(ready, spec, environment, it) },

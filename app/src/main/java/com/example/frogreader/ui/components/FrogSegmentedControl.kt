@@ -3,7 +3,6 @@ package com.example.frogreader.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -55,7 +54,6 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.example.frogreader.ui.motion.FrogMotion
-import com.example.frogreader.ui.motion.FrogMotionScheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,6 +78,8 @@ internal fun FrogSegmentedControl(
     containerRadius: Dp = 24.dp,
     indicatorRadius: Dp = 20.dp,
     indicatorBorder: Color = Color.Transparent,
+    /** Corners of the fill where it stands, when they are not the same everywhere. */
+    indicatorShape: Density.(pill: Rect, area: Size) -> RoundRect = { pill, _ -> RoundRect(pill, CornerRadius(indicatorRadius.toPx())) },
     minItemHeight: Dp = 40.dp,
     vertical: Boolean = false,
     dragSelectionEnabled: Boolean = true,
@@ -89,7 +89,6 @@ internal fun FrogSegmentedControl(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val gapPx = with(density) { gap.roundToPx() }
-    val radiusPx = with(density) { indicatorRadius.toPx() }
     val actualWeights = List(count) { if (vertical) 1f else weights.getOrElse(it) { 1f } }
     val reverseSlots = rtl && !vertical
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -110,8 +109,8 @@ internal fun FrogSegmentedControl(
     val target = slots.firstOrNull { it.index == effectiveIndex }?.indicatorBounds(size.toSize())
     val dragging by remember { derivedStateOf { dragPill != null } }
     val maskPath = remember { Path() }
-    // The reader is outside the common motion rules and keeps the spring it had.
-    val settle: AnimationSpec<Rect> = if (MaterialTheme.motionScheme === FrogMotionScheme) FrogMotion.quick() else spring(0.86f, 550f)
+    val pillPath = remember { Path() }
+    val settle: AnimationSpec<Rect> = FrogMotion.quick()
     LaunchedEffect(target, dragging) {
         if (target == null || dragging) return@LaunchedEffect
         if (!initialized) {
@@ -222,9 +221,11 @@ internal fun FrogSegmentedControl(
             Canvas(Modifier.matchParentSize()) {
                 val visiblePill = renderedPill(this.size)
                 if (visiblePill.width > 0f && visiblePill.height > 0f) {
-                    drawRoundRect(indicatorColor, visiblePill.topLeft, visiblePill.size, CornerRadius(radiusPx))
+                    pillPath.rewind()
+                    pillPath.addRoundRect(indicatorShape(visiblePill, this.size))
+                    drawPath(pillPath, indicatorColor)
                     if (indicatorBorder != Color.Transparent) {
-                        drawRoundRect(indicatorBorder, visiblePill.topLeft, visiblePill.size, CornerRadius(radiusPx), style = Stroke(1.dp.toPx()))
+                        drawPath(pillPath, indicatorBorder, style = Stroke(1.dp.toPx()))
                     }
                 }
             }
@@ -237,7 +238,7 @@ internal fun FrogSegmentedControl(
                     val visiblePill = renderedPill(this.size)
                     if (visiblePill.width > 0f && visiblePill.height > 0f) {
                         maskPath.rewind()
-                        maskPath.addRoundRect(RoundRect(visiblePill, CornerRadius(radiusPx)))
+                        maskPath.addRoundRect(indicatorShape(visiblePill, this.size))
                         clipPath(maskPath) { layer.drawContent() }
                     }
                 },

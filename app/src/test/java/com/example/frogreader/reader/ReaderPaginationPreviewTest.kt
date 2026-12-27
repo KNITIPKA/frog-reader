@@ -1,18 +1,23 @@
 package com.example.frogreader.reader
 
 import androidx.compose.ui.text.AnnotatedString
+import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.TableCell
 import com.example.frogreader.data.model.TableRow
 import com.example.frogreader.ui.reader.BookPage
 import com.example.frogreader.ui.reader.PagePart
-import com.example.frogreader.ui.reader.ReaderReturnLocation
+import com.example.frogreader.ui.reader.PaginationOnScreen
 import com.example.frogreader.ui.reader.ReaderNavigationPolicy
+import com.example.frogreader.ui.reader.ReaderReturnLocation
+import com.example.frogreader.ui.reader.ReaderViewModel
+import com.example.frogreader.ui.reader.pageHoldsPlace
 import com.example.frogreader.ui.reader.paginationContainsLocation
 import com.example.frogreader.ui.reader.paginationPreviewReady
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -206,5 +211,39 @@ class ReaderPaginationPreviewTest {
         assertTrue(paginationPreviewReady(pages, ReaderReturnLocation.Main(0), 0))
         assertFalse(paginationPreviewReady(pages, ReaderReturnLocation.Main(0), 2))
         assertFalse(paginationContainsLocation(pages, ReaderReturnLocation.Main(1)))
+    }
+
+    @Test fun `changing a setting again and again never takes the reader back`() {
+        val place = ReaderReturnLocation.Main(4, 480)
+        // The same paragraph cut differently every time: the page with the place begins before it.
+        for (length in listOf(120, 200, 150, 300, 90, 600, 110)) {
+            val pages = (0 until 600 step length).map { textPage(4, it, minOf(600, it + length)) } + textPage(5)
+            val opened = ReaderNavigationPolicy.pageIndexForLocation(pages, place)!!
+            assertTrue("$length", pageHoldsPlace(pages, opened, place, 4..5, true))
+            // The next page is a real turn and begins a new place.
+            assertFalse("$length", pageHoldsPlace(pages, opened + 1, place, 4..5, true))
+        }
+    }
+
+    @Test fun `a page is not taken for the place when the pages do not reach it`() {
+        val pages = listOf(textPage(4, 0, 120), textPage(4, 120, 240))
+        assertFalse(pageHoldsPlace(pages, 1, ReaderReturnLocation.Main(6), 4..4, false))
+        assertFalse(pageHoldsPlace(pages, 0, ReaderReturnLocation.Main(3), 4..4, true))
+    }
+
+    @Test fun `a new layout waits for a turn and for pages turned out of it`() {
+        fun holder(key: String, vararg pages: BookPage) = ReaderViewModel.PaginationHolder(key, pages.toList(), ReaderSettings())
+        val before = holder("before", textPage(4), textPage(5), textPage(6))
+        val chapter = holder("chapter", textPage(4), textPage(5))
+        val further = holder("further", textPage(5), textPage(6), textPage(7))
+        val screen = PaginationOnScreen()
+        val leftBehind = { place: ReaderReturnLocation.Main ->
+            { old: ReaderViewModel.PaginationHolder, new: ReaderViewModel.PaginationHolder -> old.holds(place) && !new.holds(place) }
+        }
+        assertSame(before, screen.current(before, turning = false))
+        assertSame(before, screen.current(chapter, turning = true))
+        assertSame(before, screen.current(chapter, turning = false, leftBehind(ReaderReturnLocation.Main(6))))
+        assertSame(further, screen.current(further, turning = false, leftBehind(ReaderReturnLocation.Main(6))))
+        assertSame(chapter, screen.current(chapter, turning = false, leftBehind(ReaderReturnLocation.Main(5))))
     }
 }

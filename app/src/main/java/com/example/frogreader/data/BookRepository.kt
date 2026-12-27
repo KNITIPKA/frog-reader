@@ -1005,17 +1005,20 @@ open class BookRepository(
         }
     }
 
-    suspend fun beginReadingAgain(bookId: String, addToLog: Boolean = true): String? {
+    /** Every field of the reading before stays in the Log. [keepPlace]: the book is already being read again from here. */
+    suspend fun beginReadingAgain(bookId: String, addToLog: Boolean = true, keepPlace: Boolean = false): String? {
         val id = if (addToLog) UUID.randomUUID().toString() else null
+        var previous: Book? = null
         mutateSnapshot(syncCurrentReadingsAfter = false) { before ->
             val now = System.currentTimeMillis()
             val book = before.books.firstOrNull { it.id == bookId } ?: throw IOException("Book no longer exists.")
+            previous = book
             val fresh = book.copy(
                 startedAtMillis = now,
                 finishedAtMillis = null,
                 lastOpenedAtMillis = now,
                 readingSeconds = 0,
-                progress = ReadingProgress(),
+                progress = if (keepPlace) book.progress else ReadingProgress(),
                 status = ReadingStatus.READING,
                 rating = null,
                 ratingHalfStars = null,
@@ -1037,7 +1040,48 @@ open class BookRepository(
                 readingLog = if (id != null) updatedLog + fresh.logEntry(id) else updatedLog,
             )
         }
+        lastRestart = previous?.let { book -> id?.let { ReadingRestart(book, it, System.currentTimeMillis()) } }
         return id
+    }
+
+    @Volatile private var lastRestart: ReadingRestart? = null
+
+    /** The reading just begun over an earlier one, for the reader that opens on it. Given out once and only while it is fresh. */
+    internal fun takeReadingRestart(bookId: String): ReadingRestart? {
+        val restart = lastRestart?.takeIf { it.previous.id == bookId } ?: return null
+        lastRestart = null
+        return restart.takeIf {
+            System.currentTimeMillis() - it.atMillis < 60_000 && bookById(bookId)?.activeReadingLogId == it.readingId
+        }
+    }
+
+    /** The earlier reading is the current one again, exactly as it was. False when something else has begun since. */
+    internal suspend fun undoReadingRestart(restart: ReadingRestart): Boolean {
+        var undone = false
+        mutateSnapshot(syncCurrentReadingsAfter = false) { before ->
+            val previous = restart.previous
+            if (before.books.none { it.id == previous.id && it.activeReadingLogId == restart.readingId }) return@mutateSnapshot before
+            undone = true
+            before.copy(
+                books = before.books.map {
+                    if (it.id != previous.id) it else it.copy(
+                        startedAtMillis = previous.startedAtMillis,
+                        finishedAtMillis = previous.finishedAtMillis,
+                        readingSeconds = previous.readingSeconds,
+                        progress = previous.progress,
+                        status = previous.status,
+                        rating = previous.rating,
+                        ratingHalfStars = previous.ratingHalfStars,
+                        review = previous.review,
+                        reviewUpdatedAtMillis = previous.reviewUpdatedAtMillis,
+                        activeReadingLogId = previous.activeReadingLogId,
+                        suppressReadingLog = previous.suppressReadingLog,
+                    )
+                },
+                readingLog = before.readingLog.filterNot { it.id == restart.readingId },
+            )
+        }
+        return undone
     }
 
     /** Continue the same abandoned reading, retaining its position, dates, time and review. */
@@ -3760,7 +3804,7 @@ open class BookRepository(
         return if (pdf != null || otherPdf != null) {
             !orphaned && !other.orphaned && pdf != null && otherPdf != null &&
                 pdf.pageIndex >= 0 && pdf.pageIndex == otherPdf.pageIndex
-        } else flatIndex >= 0 && flatIndex == other.flatIndex
+        } else !orphaned && !other.orphaned && flatIndex >= 0 && flatIndex == other.flatIndex
     }
 
     suspend fun removeBookmark(bookId: String, bookmarkId: String) {

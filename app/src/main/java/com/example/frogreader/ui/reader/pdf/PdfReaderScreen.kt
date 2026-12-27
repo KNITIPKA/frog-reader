@@ -4,6 +4,16 @@
 
 package com.example.frogreader.ui.reader.pdf
 
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.theme.LocalPageTexture
+import com.example.frogreader.ui.motion.FrogMotion
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import com.example.frogreader.ui.reader.earlierReadingLabel
+import com.example.frogreader.ui.reader.EarlierReading
+import com.example.frogreader.ui.reader.EarlierReadingMessages
 import com.example.frogreader.ui.reader.LocalBookArrival
 import android.content.ClipData
 import android.view.WindowManager
@@ -97,6 +107,8 @@ internal fun PdfReaderScreen(
     onExitToLibrary: () -> Unit,
     contentMotion: Modifier = Modifier,
     updateNotice: ReaderUpdateNotice? = null,
+    onOpenReading: ((bookId: String, readingId: String) -> Unit)? = null,
+    onOpenPassages: ((String) -> Unit)? = null,
 ) {
     val model: PdfReaderViewModel = viewModel(key = "pdf-reader-$bookId", factory = PdfReaderViewModel.factory(bookId))
     val notes = rememberPdfNotesState(bookId, model.writeSessionId)
@@ -106,14 +118,17 @@ internal fun PdfReaderScreen(
     val appSettings by model.appSettings.collectAsStateWithLifecycle()
     val saveError by model.saveError.collectAsStateWithLifecycle()
     val pdfAnnotationError by model.pdfAnnotationError.collectAsStateWithLifecycle()
-    val offerReread by model.offerReread.collectAsStateWithLifecycle()
-    val rereadBusy by model.rereadBusy.collectAsStateWithLifecycle()
-    val rereadError by model.rereadError.collectAsStateWithLifecycle()
     val finished by model.finished.collectAsStateWithLifecycle()
     val review by model.completionReview.collectAsStateWithLifecycle()
+    // Back from another screen, the last page and its picture are there already.
+    val finishedBefore = remember(model) { model.finished.value }
+    LaunchedEffect(model) { model.refreshCompletionReview() }
     val appTheme = appSettings.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme())
     val theme = readerSettings.pdfTheme ?: appTheme
-    var chrome by rememberSaveable(bookId) { mutableStateOf(false) }
+    // A finished document has no last page of its own to open on: the menus come with it, and "Read again" in them.
+    var chrome by rememberSaveable(bookId) {
+        mutableStateOf(model.earlier.kind.value == EarlierReading.Kind.FINISHED && initialQuoteId == null && initialBookmarkId == null)
+    }
     var panel by rememberSaveable(bookId) { mutableIntStateOf(0) }
     var searchVisible by rememberSaveable(bookId) { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -144,9 +159,6 @@ internal fun PdfReaderScreen(
     }
     val copy: (String) -> Unit = { text -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(book?.title, text))) } }
 
-    LaunchedEffect(initialQuoteId, initialBookmarkId) {
-        if (initialQuoteId != null || initialBookmarkId != null) model.keepPreviousReading()
-    }
     DisposableEffect(owner, model) {
         resumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         val observer = LifecycleEventObserver { _, event ->
@@ -211,10 +223,10 @@ internal fun PdfReaderScreen(
                         PdfReadingSurface(
                             current.document, liveBook, model, colors, chrome, { chrome = !chrome },
                             searchVisible, { searchVisible = it }, panel, { panel = it },
-                            resumed && panel == 0 && !searchVisible && !offerReread && !finished && !saveError,
+                            resumed && panel == 0 && !searchVisible && !finished && !saveError,
                             initialQuoteId, initialBookmarkId, snackbar, copy, onBack, contentMotion,
                             drawerOpen, { drawerOpen = it }, brightness, changeBrightness,
-                            interactionsEnabled = resumed && panel == 0 && !offerReread && !finished && !saveError,
+                            interactionsEnabled = resumed && panel == 0 && !finished && !saveError,
                             notes = notes,
                             // ReaderUpdateLayout is an overlay and never shrinks the reader viewport.
                             hasUpdateNotice = false,
@@ -227,21 +239,30 @@ internal fun PdfReaderScreen(
                     }
                 }
             }
-            if (finished) {
-                CompletionPage(book, colors, Modifier.fillMaxSize().background(colors.background)
-                    .windowInsetsPadding(WindowInsets.pdfControlsSafeInsets),
-                    cover = model.coverFile(), reviewState = review,
-                    onRatingChange = model::setCompletionRating, onReviewChange = model::setCompletionReview,
-                    onSaveReview = { model.saveCompletionReview() }, onExit = { model.saveCompletionReview(onExitToLibrary) })
+            book?.let { finishedBook ->
+                AnimatedVisibility(finished, enter = slideInVertically(FrogMotion.moveOffset) { it }, exit = slideOutVertically(FrogMotion.moveOffset) { it }) {
+                    val bookEnd = remember { ReaderBookEnd() }
+                    val drawn = remember { Animatable(if (finishedBefore) 1f else 0f) }
+                    LaunchedEffect(Unit) { drawn.animateTo(1f, FrogMotion.fill(.002f)) }
+                    CompletionPage(
+                        info = CompletionInfo(finishedBook, model.coverFile(), review = review, intervals = rememberReadingIntervals(finishedBook)),
+                        actions = CompletionActions(
+                            onRate = model::setCompletionRating, onReview = model::setCompletionReview,
+                            onLeave = { model.saveCompletionReview(onExitToLibrary) }, onWriting = { bookEnd.writing = it },
+                            onReading = onOpenReading?.let { open -> { id -> model.saveCompletionReview { open(bookId, id) } } },
+                            onQuotes = onOpenPassages?.let { open -> { model.saveCompletionReview { open(bookId) } } },
+                        ),
+                        colors = colors, modifier = Modifier.fillMaxSize().texturedBackground(colors.background, LocalPageTexture.current),
+                        keyboard = bookEndKeyboard(bookEnd), drawn = { drawn.value },
+                    )
+                }
             }
+            EarlierReadingMessages(
+                model.earlier, snackbar, visible = state is PdfReaderState.Ready,
+                onCount = model::countReading, onUndo = model::undoReadingAgain,
+            )
             FrogSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 100.dp))
         }
-        book?.let { currentBook -> ReaderRereadDialog(
-            visible = offerReread && state is PdfReaderState.Ready,
-            book = currentBook, cover = model.coverFile(), busy = rereadBusy, error = rereadError,
-            onBrowse = model::keepPreviousReading,
-            onReadAgain = { model.chooseReading(false) }, onResume = { model.chooseReading(true) },
-        ) }
         if (saveError) AlertDialog(
             onDismissRequest = {}, containerColor = scheme.floatingSurface,
             title = { Text(stringResource(R.string.reading_log_reader_save_error_title)) },
@@ -383,6 +404,8 @@ internal fun PdfReadingSurface(
     val visibleSearchMatches = if (searchVisible) search.matches else emptyList()
     val outline by model.outline.collectAsStateWithLifecycle()
     val navigation by model.navigation.collectAsStateWithLifecycle()
+    val earlierReading by model.earlier.kind.collectAsStateWithLifecycle()
+    val readAnew by model.earlier.readAnew.collectAsStateWithLifecycle()
     val app by model.appSettings.collectAsStateWithLifecycle()
     val pageColorStyle = remember(colors, app.autoInvertPdf, darkTheme) {
         pdfPageColorStyle(colors, invert = app.autoInvertPdf && darkTheme)
@@ -392,6 +415,8 @@ internal fun PdfReadingSurface(
     val panelFraction = remember { mutableFloatStateOf(0f) }
     var closeDrawerRequest by remember { mutableIntStateOf(0) }
     val textAvailable = remember(document) { document.supportsTextSearch() }
+    val bookmarkDeleted = stringResource(R.string.quotes_bookmarks_bookmark_deleted)
+    val undo = stringResource(R.string.quotes_bookmarks_undo)
     val selectionFailureMessage = stringResource(R.string.pdf_selection_error)
     LaunchedEffect(document) {
         val failures = (document as? StabilizedPdfDocument)?.selectionFailures
@@ -1074,10 +1099,19 @@ internal fun PdfReadingSurface(
                     pageCount = document.pageCount,
                     showCollapsedHandle = app.showCollapsedReaderHandle,
                     expandOnSwipe = app.expandReaderPanelsOnSwipe,
-                    showFinish = (if (singlePage) page == document.pageCount - 1 else
-                        viewer.firstVisiblePage + viewer.visiblePagesCount >= document.pageCount) &&
-                        book.status == ReadingStatus.READING && !book.hasFinishedReading,
-                    onFinish = model::finishReading,
+                    offer = when {
+                        earlierReading != null -> earlierReadingLabel(checkNotNull(earlierReading))
+                        book.status == ReadingStatus.READING && !book.hasFinishedReading && (if (singlePage) page == document.pageCount - 1 else
+                            viewer.firstVisiblePage + viewer.visiblePagesCount >= document.pageCount) -> stringResource(R.string.pdf_finish_reading)
+                        else -> null
+                    },
+                    onOffer = {
+                        when {
+                            earlierReading == null -> model.finishReading()
+                            readAnew -> model.countReading()
+                            else -> model.beginReadingAgain()
+                        }
+                    },
                     onPageIndicator = {
                         searchMode = PdfSearchMode.PAGE
                         viewer.clearCurrentSelection()
@@ -1144,7 +1178,13 @@ internal fun PdfReadingSurface(
                                 scope.launch { navigate(target) }
                             },
                             onBookmark = model::toggleBookmark,
-                            onRemoveBookmark = model::removeBookmark,
+                            onRemoveBookmark = { bookmark ->
+                                model.removeBookmark(bookmark.id)
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    if (snackbar.showMessage(bookmarkDeleted, MessageTone.REMOVED, undo)) model.restoreBookmark(bookmark)
+                                }
+                            },
                             onRemoveQuote = model::removeQuote,
                             onCopy = copy,
                             onQuoteNote = { noteDraft = QuoteNoteDraft.of(it) },

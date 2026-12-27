@@ -69,7 +69,7 @@ internal class PublisherInlineWidthResolver(
                 with(density) { size.sp.toPx() }, true, true, settings.bookStyles, resolver)
             val widthDp = with(density) { geometry.contentWidthPx.toDp() }
             val (left, right) = ReaderMetrics.horizontalInsets(leaf.element, widthDp, size)
-            val (top, bottom) = ReaderMetrics.verticalPaddings(leaf.element, size, settings.bookStyles)
+            val (top, bottom) = ReaderMetrics.verticalPaddings(leaf.element, size, settings)
             val width = with(density) {
                 (geometry.contentWidthPx - left.roundToPx() - right.roundToPx()).coerceAtLeast(1)
             }

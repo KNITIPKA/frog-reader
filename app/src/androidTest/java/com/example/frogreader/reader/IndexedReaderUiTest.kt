@@ -261,8 +261,9 @@ class IndexedReaderUiTest {
         val progress = ReadingProgress(elementIndex = start, fraction = initial)
         val indexFile = ReaderPageIndexCache.fileFor(repository.paginationCacheDir, id)
         val track = context.getString(R.string.reader_track_book)
-        val twoPages = context.resources.getQuantityString(R.plurals.library_pages_left_in_chapter, 2, 2)
-        val onePage = context.resources.getQuantityString(R.plurals.library_pages_left_in_chapter, 1, 1)
+        val pagesLeft = lastItem - start
+        val openingCaption = context.resources.getQuantityString(R.plurals.reader_book_pages_left, pagesLeft, pagesLeft)
+        val nextCaption = context.resources.getQuantityString(R.plurals.reader_book_pages_left, pagesLeft - 1, pagesLeft - 1)
         fun fraction() = findDescription(track)?.rangeInfo?.current
 
         try {
@@ -279,8 +280,8 @@ class IndexedReaderUiTest {
                 ).use { scenario ->
                     await("$animation opening page") { findText(marker(start)) != null }
                     showChrome(context, scenario)
-                    await("$animation two pages left") {
-                        indexFile.length() > 0 && findDescription(twoPages) != null &&
+                    await("$animation opening page counted") {
+                        indexFile.length() > 0 && findDescription(openingCaption) != null &&
                             fraction()?.let { kotlin.math.abs(it - initial) < 0.0001f } == true
                     }
                     var width = 0f
@@ -312,13 +313,14 @@ class IndexedReaderUiTest {
                             throw failure
                         }
                         val expected = if (commit) next else initial
-                        val caption = if (commit) onePage else twoPages
+                        val caption = if (commit) nextCaption else openingCaption
                         await("$animation settles at $expected with $caption") {
                             fraction()?.let { kotlin.math.abs(it - expected) < 0.0001f } == true &&
                                 findDescription(caption) != null
                         }
                     }
                     assertTrue(setBookProgress(context, (start + 2).toFloat() / lastItem))
+                    click(requireNotNull(findDescription(context.getString(R.string.reader_line_shows_book))))
                     await("$animation last page of the chapter") {
                         findDescription(context.getString(R.string.reader_chapter_last_page)) != null
                     }
@@ -1294,7 +1296,11 @@ class IndexedReaderUiTest {
     private fun showChrome(context: Context, scenario: ActivityScenario<ReaderOpeningTestActivity>) {
         val track = context.getString(R.string.reader_track_book)
         if (findDescription(track)?.isEnabled == true) return
-        tapCenter(scenario)
+        val chapter = context.getString(R.string.reader_track_chapter)
+        if (findDescription(chapter)?.isEnabled != true) tapCenter(scenario)
+        await("progress control") { (findDescription(track) ?: findDescription(chapter))?.isEnabled == true }
+        // The line shows the chapter first; these tests speak in places of the whole book.
+        if (findDescription(track) == null) click(requireNotNull(findDescription(context.getString(R.string.reader_line_shows_book))))
         await("book progress control") { findDescription(track)?.isEnabled == true }
     }
 

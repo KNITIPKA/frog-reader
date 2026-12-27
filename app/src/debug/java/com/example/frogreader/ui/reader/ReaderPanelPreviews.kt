@@ -140,7 +140,7 @@ internal fun ReaderSettingsDrawerPreview(
         val colors = readerColors(appSettings.theme)
         Box(
             Modifier.fillMaxSize().background(colors.background)
-                .padding(horizontal = if (chromeStyle == ReaderChromeStyle.FLOATING) 16.dp else 0.dp, vertical = 8.dp),
+                .padding(if (chromeStyle == ReaderChromeStyle.FLOATING) 8.dp else 0.dp),
         ) {
             Text(
                 "Alice looked all round the table, but there was nothing on it but tea.\n\n" +
@@ -154,7 +154,7 @@ internal fun ReaderSettingsDrawerPreview(
                 topBar = false,
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
             ) {
-                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                Column(Modifier.padding(top = 4.dp, bottom = 6.dp)) {
                     if (open || appSettings.showCollapsedReaderHandle) {
                         ReaderPanelHandle(
                             colors = colors,
@@ -168,14 +168,14 @@ internal fun ReaderSettingsDrawerPreview(
                     if (open && contents) {
                         Box(panelModifier) {
                             ReaderPanelsContent(
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 colorScheme = MaterialTheme.colorScheme,
                                 ready = ready,
                                 book = book,
                                 currentChapter = 3,
                                 chapterStartPages = List(12) { it * 18 },
                                 onChapterClick = {},
-                                onBookmarkClick = {},
-                                onRemoveBookmark = {},
+                                bookmarks = ReaderBookmarks(),
                                 colors = colors,
                                 quoteActions = QuoteActions({}, {}, {}, { quote, color -> change(quote, quote.copy(color = color)) }, { change(it, null) }),
                                 quotesNewestFirst = appSettings.readerQuotesNewestFirst,
@@ -192,7 +192,7 @@ internal fun ReaderSettingsDrawerPreview(
                             onUpdateApp = { transform -> appSettings = transform(appSettings) },
                             onBrightnessChange = {},
                             modifier = panelModifier,
-                            onPeekHeight = { peekHeight = it },
+                            onPeekStops = { peekHeight = it.last() },
                             scrollState = rememberScrollState(initial = scrollOffset),
                         )
                     }
@@ -200,17 +200,16 @@ internal fun ReaderSettingsDrawerPreview(
                         chapterLabel = "Chapter 190",
                         chapterParents = emptyList(),
                         bookFraction = 0.38f,
-                        bookPageCount = 8314,
-                        chapterStops = listOf(0f, 0.12f, 0.26f, 0.42f, 0.61f, 0.84f),
-                        chapterStartPages = listOf(0, 997, 2162, 3491, 5072, 6984),
+                        chapters = ReaderBookChapters.ofPages(listOf(0, 997, 2162, 3491, 5072, 6984), 8314) { it },
+                        chapterIndex = 2,
                         progressValuesReady = true,
                         colors = colors,
                         contentsSelected = open && contents,
                         settingsSelected = open && !contents,
-                        chromeStyle = chromeStyle,
                         onContents = { open = !open },
                         onSettings = { open = !open },
                         onSeekBook = { false },
+                        onOpenChapter = {},
                     )
                 }
             }
