@@ -150,11 +150,33 @@ class SelectionTextTest {
     }
 
     @Test
-    fun `pressing inside a run of spaces takes one character`() {
+    fun `pressing a gap takes the word on that side of it`() {
         val text = "раз   два"
-        val span = SelectionText.wordAt(text, 4)
-        assertEquals(1, span.length)
-        assertEquals(" ", text.substring(span))
+        assertEquals("раз", text.substring(SelectionText.wordAt(text, 4)))
+        assertEquals("два", text.substring(SelectionText.wordAt(text, 4, past = true)))
+        val indented = "    раз"
+        assertEquals("раз", indented.substring(SelectionText.wordAt(indented, 1)))
+    }
+
+    @Test
+    fun `pressing punctuation takes the word it is written against`() {
+        val text = "«Мы (все) пойдём», — сказал он."
+        fun at(mark: String) = text.substring(SelectionText.wordAt(text, text.indexOf(mark)))
+        assertEquals("Мы", at("«"))
+        assertEquals("все", at("("))
+        assertEquals("все", at(")"))
+        assertEquals("пойдём", at("»"))
+        assertEquals("пойдём", at(","))
+        assertEquals("он", at("."))
+        assertEquals("a dash of its own is all there is to take", "—", at("—"))
+    }
+
+    @Test
+    fun `a finger that is dragging can take a mark alone`() {
+        val text = "он. Да"
+        assertEquals(CharSpan(2, 3), SelectionText.tokenAt(text, 2))
+        assertEquals(0, SelectionText.tokenAt(text, 3).length)
+        assertEquals("он", text.substring(SelectionText.tokenAt(text, 1)))
     }
 
     @Test

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.magnifier
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -111,6 +110,7 @@ import com.example.frogreader.ui.reader.selection.SelectionController
 import com.example.frogreader.ui.reader.selection.SelectionHandles
 import com.example.frogreader.ui.reader.selection.SelectionText
 import com.example.frogreader.ui.reader.selection.bookSelectionGestures
+import com.example.frogreader.ui.reader.selection.selectionLoupe
 import com.example.frogreader.ui.reader.selection.isExactly
 import com.example.frogreader.ui.reader.selection.notedQuoteAt
 import com.example.frogreader.ui.reader.selection.quoteHighlights
@@ -1284,11 +1284,7 @@ private fun ReaderContent(
                 .pointerInput(selection, completionVisible, sourceLayoutVisible) {
                     if (!completionVisible && sourceLayoutVisible) bookSelectionGestures(selection, haptics)
                 }
-                // The loupe over the character being chosen — a fingertip
-                // covers about three words at reading size. The platform
-                // magnifier is API 28+; Compose guards older devices and
-                // applies the stronger zoom only where supported (API 29+).
-                .magnifier(sourceCenter = { selection.magnifierSource() }, zoom = 1.6f),
+                .selectionLoupe(selection, colors.background, colors.outline),
         ) {
             when (settings.readingMode) {
                 ReadingMode.SCROLL -> ScrollReader(

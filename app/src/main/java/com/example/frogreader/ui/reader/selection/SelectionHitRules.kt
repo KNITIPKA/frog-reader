@@ -167,12 +167,15 @@ object SelectionHitRules {
      *
      * They hang OUTWARDS — the start handle to the left of the first selected
      * character, the end handle to the right of the last — so neither covers
-     * the text it marks, which is the whole point of the shape.
+     * the text it marks, which is the whole point of the shape. In text that
+     * runs right to left the sides are swapped.
      */
-    fun handleCenter(caret: Rect, edge: SelectionEdge, radiusPx: Float): Offset = when (edge) {
-        SelectionEdge.START -> Offset(caret.left - radiusPx, caret.bottom + radiusPx)
-        SelectionEdge.END -> Offset(caret.right + radiusPx, caret.bottom + radiusPx)
-    }
+    fun handleCenter(caret: Rect, edge: SelectionEdge, radiusPx: Float, isRtl: Boolean = false): Offset =
+        if ((edge == SelectionEdge.END) != isRtl) {
+            Offset(caret.right + radiusPx, caret.bottom + radiusPx)
+        } else {
+            Offset(caret.left - radiusPx, caret.bottom + radiusPx)
+        }
 
     /**
      * Which handle a touch at [point] grabs, or null for none. Both in range

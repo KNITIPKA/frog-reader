@@ -54,8 +54,17 @@ class TextFragment(
     /** Where this fragment sits on screen. Null until it is placed. */
     var coords: LayoutCoordinates? = null
 
-    private var cacheOwner: TextLayoutResult? = null
+    private var geometry: TextGeometry? = null
     private val paths = HashMap<CharSpan, Path>(4)
+
+    /** Where the characters of the current layout are, or null before there is one. */
+    internal fun geometry(): TextGeometry? {
+        val current = layout ?: return null
+        return geometry?.takeIf { it.layout === current } ?: TextGeometry(current).also {
+            geometry = it
+            paths.clear()
+        }
+    }
 
     /**
      * The outline of [span] inside this fragment, cached — during a drag only
@@ -63,13 +72,10 @@ class TextFragment(
      * paragraph's path each frame is exactly the cost this design exists to
      * avoid.
      */
-    fun pathFor(layout: TextLayoutResult, span: CharSpan): Path {
-        if (cacheOwner !== layout) {
-            cacheOwner = layout
-            paths.clear()
-        }
+    fun pathFor(span: CharSpan): Path {
+        val geometry = geometry() ?: return Path()
         return paths.getOrPut(span) {
-            layout.readerSelectionPath(
+            geometry.path(
                 bidi?.layoutStart(span.start) ?: span.start,
                 bidi?.layoutEnd(span.end) ?: span.end,
             )
@@ -156,6 +162,14 @@ class SelectionController {
     /** How the current drag extends the selection (by word, or by character). */
     internal var extend: ((Offset) -> Unit)? = null
 
+    /** The line under the finger, set by the drag. */
+    internal var loupe by mutableStateOf<LoupeTarget?>(null)
+
+    internal val loupeTarget: LoupeTarget? get() = loupe?.takeIf { dragging && !autoAdvancing }
+
+    /** The handles come when the finger is lifted: under it they would only hide text. */
+    internal var showsHandles by mutableStateOf(true)
+
     /** Set by whichever reading mode is on screen. */
     var advance: SelectionAutoAdvance? = null
 
@@ -194,24 +208,6 @@ class SelectionController {
         extend?.invoke(point)
     }
 
-    /**
-     * What the magnifier should show, or [Offset.Unspecified] for "nothing".
-     *
-     * The caret of the edge being moved rather than the finger itself: the
-     * point of the loupe is to show the character the selection has actually
-     * landed on, which is under the fingertip and never visible.
-     */
-    fun magnifierSource(): Offset {
-        if (!dragging || autoAdvancing) return Offset.Unspecified
-        val point = lastPoint ?: return Offset.Unspecified
-        val carets = listOfNotNull(
-            caretOf(SelectionEdge.START),
-            caretOf(SelectionEdge.END),
-        )
-        val nearest = carets.minByOrNull { (it.center - point).getDistance() }
-        return nearest?.center ?: Offset.Unspecified
-    }
-
     private val fragments = ArrayList<TextFragment>()
     private var epochCounter = 0
 
@@ -235,6 +231,7 @@ class SelectionController {
         selection = null
         active = false
         dragging = false
+        loupe = null
     }
 
     // ------------------------------------------------------------- hit testing
@@ -245,6 +242,30 @@ class SelectionController {
      * what the gesture detector reports.
      */
     fun anchorAt(point: Offset, maxVerticalGap: Float = Float.MAX_VALUE): BookAnchor? {
+        val (fragment, local) = fragmentAt(point, maxVerticalGap) ?: return null
+        val layoutOffset = fragment.layout?.getOffsetForPosition(local) ?: return null
+        return BookAnchor(fragment.itemIndex, fragment.charStart + fragment.sourceOffset(layoutOffset))
+    }
+
+    /** What a selecting finger at [point] is on: a character of the book and the gap nearest to it. */
+    internal class TextHit(val itemIndex: Int, val charOffset: Int, val past: Boolean, val place: Int, val line: Rect)
+
+    internal fun hitAt(point: Offset, maxVerticalGap: Float = Float.MAX_VALUE): TextHit? {
+        val (fragment, local) = fragmentAt(point, maxVerticalGap) ?: return null
+        val hit = fragment.geometry()?.characterNear(local) ?: return null
+        return TextHit(
+            itemIndex = fragment.itemIndex,
+            charOffset = fragment.charStart + fragment.sourceOffset(hit.index),
+            past = hit.past,
+            place = fragment.charStart + fragment.sourceOffset(hit.place),
+            line = fragment.geometry()!!.lineAt(local).let { line ->
+                Rect(space!!.localPositionOf(fragment.coords!!, line.topLeft), space!!.localPositionOf(fragment.coords!!, line.bottomRight))
+            },
+        )
+    }
+
+    /** The text a finger at [point] means, and the finger in its coordinates. */
+    private fun fragmentAt(point: Offset, maxVerticalGap: Float): Pair<TextFragment, Offset>? {
         val space = liveSpace() ?: return null
         val visible = visibleFragments(space)
         if (visible.isEmpty()) return null
@@ -252,25 +273,18 @@ class SelectionController {
         if (index < 0) return null
         val fragment = visible[index].first
         val coords = fragment.coords ?: return null
-        val layout = fragment.layout ?: return null
-        val local = coords.localPositionOf(space, point)
-        val layoutOffset = layout.getOffsetForPosition(local)
-        val offset = (fragment.bidi?.sourceOffset(layoutOffset) ?: layoutOffset)
-            .coerceIn(0, fragment.length)
-        return BookAnchor(fragment.itemIndex, fragment.charStart + offset)
+        return fragment to coords.localPositionOf(space, point)
     }
+
+    private fun TextFragment.sourceOffset(layoutOffset: Int): Int =
+        (bidi?.sourceOffset(layoutOffset) ?: layoutOffset).coerceIn(0, length)
 
     /** The character drawn right under [point]: unlike [anchorAt], never the nearest one. */
     internal fun characterAt(point: Offset): BookAnchor? {
         val space = liveSpace() ?: return null
         val fragment = visibleFragments(space).firstOrNull { (_, rect) -> rect.contains(point) }?.first ?: return null
         val coords = fragment.coords ?: return null
-        val layout = fragment.layout ?: return null
-        val local = coords.localPositionOf(space, point)
-        // A caret stands between two characters: the finger is on one of them, or on neither.
-        val caret = layout.getOffsetForPosition(local)
-        val index = listOf(caret, caret - 1).firstOrNull { it in layout.layoutInput.text.indices && layout.getBoundingBox(it).contains(local) }
-            ?: return null
+        val index = fragment.geometry()?.characterAt(coords.localPositionOf(space, point)) ?: return null
         val offset = fragment.bidi?.sourceOffset(index) ?: index
         return BookAnchor(fragment.itemIndex, fragment.charStart + offset).takeIf { offset in 0 until fragment.length }
     }
@@ -318,11 +332,11 @@ class SelectionController {
      * a word at all.
      */
     fun wordAt(point: Offset, maxVerticalGap: Float = Float.MAX_VALUE): BookSelection? {
-        val anchor = anchorAt(point, maxVerticalGap) ?: return null
-        val text = textAt(anchor.itemIndex) ?: return null
-        val span = SelectionText.wordAt(text, anchor.charOffset)
+        val hit = hitAt(point, maxVerticalGap) ?: return null
+        val text = textAt(hit.itemIndex) ?: return null
+        val span = SelectionText.wordAt(text, hit.charOffset, hit.past)
         if (span.isEmpty) return null
-        return BookSelection.of(anchor.itemIndex, span)
+        return BookSelection.of(hit.itemIndex, span)
     }
 
     /**
@@ -330,16 +344,23 @@ class SelectionController {
      * is on a page that is not currently shown. Handles hang from its bottom;
      * the action pill is placed off its top.
      */
-    fun caretOf(edge: SelectionEdge): Rect? {
+    fun caretOf(edge: SelectionEdge): EdgeCaret? {
         val space = liveSpace() ?: return null
         return caretOf(edge, space)
     }
 
+    /** The same for any place in the book, as if the selection had its [edge] there. */
+    internal fun caretOf(anchor: BookAnchor, edge: SelectionEdge): EdgeCaret? =
+        liveSpace()?.let { caretOf(anchor, edge, it) }
+
     /** A page draws only its own handles, in the coordinates captured by its renderer. */
-    internal fun caretOf(edge: SelectionEdge, space: LayoutCoordinates, epoch: Int? = null): Rect? {
-        if (!space.isAttached) return null
+    internal fun caretOf(edge: SelectionEdge, space: LayoutCoordinates, epoch: Int? = null): EdgeCaret? {
         val current = selection ?: return null
-        val anchor = if (edge == SelectionEdge.START) current.start else current.end
+        return caretOf(if (edge == SelectionEdge.START) current.start else current.end, edge, space, epoch)
+    }
+
+    private fun caretOf(anchor: BookAnchor, edge: SelectionEdge, space: LayoutCoordinates, epoch: Int? = null): EdgeCaret? {
+        if (!space.isAttached) return null
         // An anchor sits at the boundary between two fragments as often as
         // not; prefer the one that really draws the character.
         //
@@ -364,17 +385,18 @@ class SelectionController {
         }
         if (fragment == null) return null
         val coords = fragment.coords ?: return null
-        val layout = fragment.layout ?: return null
+        val geometry = fragment.geometry() ?: return null
         val local = (anchor.charOffset - fragment.charStart).coerceIn(0, fragment.length)
         val layoutOffset = when (edge) {
             SelectionEdge.START -> fragment.bidi?.layoutStart(local)
             SelectionEdge.END -> fragment.bidi?.layoutEnd(local)
         } ?: local
-        val caret = layout.getCursorRect(layoutOffset)
-        return Rect(
-            space.localPositionOf(coords, caret.topLeft),
-            space.localPositionOf(coords, caret.bottomRight),
+        val caret = geometry.edgeCaret(layoutOffset, edge)
+        val rect = Rect(
+            space.localPositionOf(coords, caret.rect.topLeft),
+            space.localPositionOf(coords, caret.rect.bottomRight),
         )
+        return EdgeCaret(rect, caret.isRtl)
     }
 
     /**
@@ -383,7 +405,7 @@ class SelectionController {
      * character it actually marks.
      */
     fun handleCenter(edge: SelectionEdge, radiusPx: Float): Offset? =
-        caretOf(edge)?.let { SelectionHitRules.handleCenter(it, edge, radiusPx) }
+        caretOf(edge)?.let { SelectionHitRules.handleCenter(it.rect, edge, radiusPx, it.isRtl) }
 
     /**
      * What the action pill hangs off: the selection as painted on ONE page —
@@ -429,11 +451,11 @@ class SelectionController {
             val span = current.intersect(
                 fragment.itemIndex, fragment.charStart, fragment.length,
             ) ?: continue
-            val layout = fragment.layout ?: continue
+            if (fragment.layout == null) continue
             val coords = fragment.coords ?: continue
             val rect = rectOf(space, fragment)
             if (rect.isEmpty || !SelectionHitRules.sharesColumn(anchor, rect)) continue
-            val box = fragment.pathFor(layout, span).getBounds()
+            val box = fragment.pathFor(span).getBounds()
             if (box.isEmpty) continue
             val inSpace = Rect(
                 space.localPositionOf(coords, box.topLeft),
@@ -569,13 +591,13 @@ fun Modifier.readerHighlights(
     return this
         .onPlaced { fragment.coords = it }
         .drawBehind {
-            val layout = fragment.layout ?: return@drawBehind
+            if (fragment.layout == null) return@drawBehind
             for (quote in quoteSpans) {
-                drawPath(fragment.pathFor(layout, quote.span), highlights.quoteColors.getValue(quote.color))
+                drawPath(fragment.pathFor(quote.span), highlights.quoteColors.getValue(quote.color))
             }
             val selected = highlights.controller.selection?.intersect(
                 fragment.itemIndex, fragment.charStart, fragment.length,
             ) ?: return@drawBehind
-            drawPath(fragment.pathFor(layout, selected), highlights.selectionColor)
+            drawPath(fragment.pathFor(selected), highlights.selectionColor)
         }
 }

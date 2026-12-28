@@ -39,51 +39,80 @@ object SelectionText {
     private fun Char.isWordish() = !isWhitespace() && this != IMAGE_PLACEHOLDER
 
     /**
-     * The word around [offset], for the long press that starts a selection.
+     * The word a long press on the character [offset] means. [past] tells that the finger is on
+     * the second half of that character.
      *
      * Runs over the element's WHOLE text rather than the fragment on screen,
      * so long-pressing the visible half of a word split across a page break
      * still selects the whole word — the other half simply paints on the next
      * page.
+     *
+     * Nobody aims at a space or a comma: a gap gives the word on the finger's side of it, a
+     * punctuation mark the word it is written against. A picture standing in for the first letter
+     * of a chapter gives the word it opens.
      */
-    fun wordAt(text: String, offset: Int): CharSpan {
+    fun wordAt(text: String, offset: Int, past: Boolean = false): CharSpan {
         if (text.isEmpty()) return CharSpan(0, 0)
-        val at = offset.coerceIn(0, text.length)
-        // A touch lands between two glyphs and rounds to the nearer edge, so
-        // an offset just past a word's last letter still means that word.
-        var probe = when {
-            at < text.length && text[at].isWordish() -> at
-            at > 0 && text[at - 1].isWordish() -> at - 1
-            else -> at.coerceAtMost(text.length - 1)
+        val at = offset.coerceIn(0, text.length - 1)
+        val probe = if (text[at].isWordish()) at else {
+            nearestWordish(text, at, forwards = past || text[at] == IMAGE_PLACEHOLDER) ?: return CharSpan(at, at + 1)
         }
-        if (text[probe] == IMAGE_PLACEHOLDER) {
-            // A decorative initial drawn as a picture: the "К" that opens a
-            // chapter is one placeholder character, and selecting IT alone
-            // would produce a highlight that copies to nothing. Take the word
-            // the picture belongs to instead.
-            probe = nearestWordish(text, probe) ?: return CharSpan(probe, probe + 1)
-        }
-        if (text[probe].isWhitespace()) {
-            // Pressed inside a run of spaces: take the single character rather
-            // than the whole gap, so the selection is visible but not absurd.
-            return CharSpan(probe, probe + 1)
-        }
+        val token = tokenAt(text, probe)
+        return if (isPunctuation(text, token)) wordBeside(text, token) ?: token else token
+    }
 
+    /** Exactly the word or the mark that the character [offset] belongs to; empty on a space. */
+    fun tokenAt(text: String, offset: Int): CharSpan {
+        if (offset !in text.indices || text[offset].isWhitespace()) return CharSpan(offset, offset)
         val iterator = BreakIterator.getWordInstance()
         iterator.setText(text)
-        val start = if (iterator.isBoundary(probe)) probe else iterator.preceding(probe)
-        val end = iterator.following(probe)
+        val start = if (iterator.isBoundary(offset)) offset else iterator.preceding(offset)
+        val end = iterator.following(offset)
         return CharSpan(
             start = if (start == BreakIterator.DONE) 0 else start,
             end = if (end == BreakIterator.DONE) text.length else end,
         )
     }
 
-    /** Index of the closest real character to [from], forwards first. */
-    private fun nearestWordish(text: String, from: Int): Int? {
-        for (i in from + 1 until text.length) if (text[i].isWordish()) return i
-        for (i in from - 1 downTo 0) if (text[i].isWordish()) return i
-        return null
+    /** The word that a mark is written against, with no space between them. */
+    private fun wordBeside(text: String, mark: CharSpan): CharSpan? {
+        fun reach(from: Int, step: Int): CharSpan? {
+            var i = from
+            while (i in text.indices && text[i].isWordish()) {
+                val token = tokenAt(text, i)
+                if (!isPunctuation(text, token)) return token
+                i = if (step < 0) token.start - 1 else token.end
+            }
+            return null
+        }
+        val opens = Character.getType(text.codePointAt(mark.start)).toByte().let {
+            it == Character.START_PUNCTUATION || it == Character.INITIAL_QUOTE_PUNCTUATION
+        }
+        val before = { reach(mark.start - 1, -1) }
+        val after = { reach(mark.end, 1) }
+        return if (opens) after() ?: before() else before() ?: after()
+    }
+
+    private fun isPunctuation(text: String, span: CharSpan): Boolean {
+        var i = span.start
+        while (i < span.end) {
+            val point = text.codePointAt(i)
+            if (Character.getType(point).toByte() !in PUNCTUATION) return false
+            i += Character.charCount(point)
+        }
+        return !span.isEmpty
+    }
+
+    private val PUNCTUATION = setOf(
+        Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION, Character.END_PUNCTUATION,
+        Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION, Character.OTHER_PUNCTUATION,
+    )
+
+    /** Index of the closest real character on one side of [from], or else on the other. */
+    private fun nearestWordish(text: String, from: Int, forwards: Boolean): Int? {
+        val after = (from + 1 until text.length).asSequence()
+        val before = (from - 1 downTo 0).asSequence()
+        return (if (forwards) after + before else before + after).firstOrNull { text[it].isWordish() }
     }
 
     /**

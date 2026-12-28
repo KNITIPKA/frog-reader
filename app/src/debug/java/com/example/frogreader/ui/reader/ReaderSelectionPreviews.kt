@@ -94,7 +94,7 @@ private fun reportHyphenCoverage(
     val span = controller.selection?.intersect(fragment.itemIndex, 0, fragment.length) ?: return
     val clip = Region(0, 0, layout.size.width, layout.size.height)
     val native = Region().apply { setPath(layout.getPathForRange(span.start, span.end).asAndroidPath(), clip) }
-    val actual = Region().apply { setPath(fragment.pathFor(layout, span).asAndroidPath(), clip) }
+    val actual = Region().apply { setPath(fragment.pathFor(span).asAndroidPath(), clip) }
     for (line in 0 until layout.lineCount) {
         val end = layout.getLineEnd(line, visibleEnd = true)
         if (end <= span.start || end > span.end || end == 0) continue

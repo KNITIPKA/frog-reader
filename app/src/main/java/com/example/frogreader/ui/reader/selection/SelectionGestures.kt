@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.reader.selection
 
+import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -10,6 +11,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.unit.dp
+import androidx.pdf.selection.text.SteadyFinger
+
+/** How far a finger strays while it means to rest. */
+private val TREMBLE = 1.2.dp
 
 /** What the quiet phase before any consumption turned out to be. */
 private enum class Intent { TAP, ELSEWHERE, LONG_PRESS }
@@ -131,30 +137,24 @@ private suspend fun AwaitPointerEventScope.awaitIntent(
     Intent.LONG_PRESS
 }
 
-/**
- * Extending a fresh selection: whole words, anchored to the word the long
- * press landed on. Word granularity is what a finger can actually aim at, and
- * it is what every reader on both platforms does.
- */
+/** Extending a fresh selection. The word the long press landed on stays selected throughout. */
 private suspend fun AwaitPointerEventScope.dragWords(
     controller: SelectionController,
     down: PointerInputChange,
-    anchorWord: BookSelection,
+    word: BookSelection,
     haptics: HapticFeedback,
 ) {
-    consumeDrag(controller, down) { position ->
-        val word = controller.wordAt(position) ?: return@consumeDrag
-        val next = anchorWord.union(word)
-        if (next != controller.selection) {
-            controller.set(next)
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        }
+    controller.showsHandles = false
+    try {
+        // A finger that only holds its word trembles. That is neither a choice of more nor a call for the loupe.
+        dragSelection(controller, down, BookSelectionDrag(controller, word, word), Offset.Zero, haptics, slop = viewConfiguration.touchSlop)
+    } finally {
+        controller.showsHandles = true
     }
 }
 
 /**
- * Dragging one handle: character granularity, because the reader is now
- * correcting an edge and means the exact letter.
+ * Dragging one handle.
  *
  * Dragging an edge past the other one swaps their roles, the way both
  * platforms do it — the finger keeps holding "the edge it is dragging", which
@@ -166,26 +166,50 @@ private suspend fun AwaitPointerEventScope.dragEdge(
     grabbed: SelectionEdge,
     haptics: HapticFeedback,
 ) {
-    var edge = grabbed
+    val current = controller.selection ?: return
+    val fixed = if (grabbed == SelectionEdge.START) current.end else current.start
     // Keep the distance between the finger and the character it grabbed, so
     // the selection does not jump on the first pixel of movement. Measured to
     // the MIDDLE of the caret: its bottom edge belongs to the next line as
     // often as to this one.
-    val caret = controller.caretOf(edge)
-    val grabOffset = caret?.let { down.position - it.center } ?: Offset.Zero
+    val grabOffset = controller.caretOf(grabbed)?.let { down.position - it.center } ?: Offset.Zero
+    dragSelection(controller, down, BookSelectionDrag(controller, BookSelection.of(fixed, fixed), current), grabOffset, haptics)
+}
 
-    consumeDrag(controller, down) { position ->
-        val current = controller.selection ?: return@consumeDrag
-        val anchor = controller.anchorAt(position - grabOffset) ?: return@consumeDrag
-        val fixed = if (edge == SelectionEdge.START) current.end else current.start
-        if (anchor == fixed) return@consumeDrag // would collapse to nothing
-        val next = BookSelection.of(anchor, fixed)
-        if (next != current) {
-            controller.set(next)
-            edge = if (anchor < fixed) SelectionEdge.START else SelectionEdge.END
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+private suspend fun AwaitPointerEventScope.dragSelection(
+    controller: SelectionController,
+    down: PointerInputChange,
+    drag: BookSelectionDrag,
+    fingerOffset: Offset,
+    haptics: HapticFeedback,
+    /** How far the finger goes before it moves anything. */
+    slop: Float = 0f,
+) {
+    val steady = SteadyFinger<BookSelection?>(TREMBLE.toPx())
+    controller.loupe = null
+    var seen: Offset? = null
+    var onItsWay = slop == 0f
+    val pressedAt = down.position
+    val lifted = consumeDrag(controller, down) { position ->
+        onItsWay = onItsWay || (position - pressedAt).getDistance() > slop
+        if (!onItsWay) return@consumeDrag
+        val at = position - fingerOffset
+        // The same place again: the page has moved under a finger that rests.
+        val pageMoved = position == seen
+        seen = position
+        if (pageMoved) drag.forgetLine()
+        if (pageMoved || steady.hasMoved(position.x, position.y)) {
+            val next = drag.move(at)
+            if (next != null && next != controller.selection) {
+                controller.set(next)
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            steady.accepted(SystemClock.uptimeMillis(), position.x, position.y, controller.selection)
         }
+        controller.loupe = drag.loupeAt(at)
     }
+    controller.loupe = null
+    if (lifted) steady.lifted(SystemClock.uptimeMillis())?.let(controller::set)
 }
 
 /**
@@ -196,12 +220,14 @@ private suspend fun AwaitPointerEventScope.dragEdge(
  * A second finger ENDS the drag instead of being consumed: `calculateZoom`
  * ignores consumption, so a pinch would otherwise repaginate the book in the
  * middle of a selection.
+ *
+ * True when the finger was simply lifted.
  */
 private suspend fun AwaitPointerEventScope.consumeDrag(
     controller: SelectionController,
     down: PointerInputChange,
     onMove: (Offset) -> Unit,
-) {
+): Boolean {
     controller.lastPoint = down.position
     controller.dragStartPoint = down.position
     // Published so the auto-advance loop can re-extend the selection after a
@@ -211,10 +237,10 @@ private suspend fun AwaitPointerEventScope.consumeDrag(
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (event.changes.count { it.pressed } > 1) break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return false
+            if (event.changes.count { it.pressed } > 1) return false
             event.changes.forEach { it.consume() }
-            if (!change.pressed) break
+            if (!change.pressed) return true
             if (change.position != controller.lastPoint) {
                 controller.updateDragPoint(change.position)
             }

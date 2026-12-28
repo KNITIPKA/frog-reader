@@ -57,6 +57,8 @@ TXT is read whole by `rust/frogreader-core/src/txt`: `decode.rs` finds the encod
 
 `ui/reader/ReaderScreen.kt` connects the pieces: `PagedReader.kt` and `ScrollReader.kt` are the two reading modes, `RenderPart.kt` draws one element, `ReaderBars.kt` is the bottom bar with its panel (`ReaderSettingsControls.kt` for settings, `ReaderSheets.kt` for contents), `ReaderTopBar.kt` the top one, `ReaderNotes.kt` handles footnotes.
 
+Text selection is in `ui/reader/selection/` for books and in `pdf-viewer/` for PDF. Both keep it as places in the text, not on the screen, and share `SelectionDrag`, which decides how an edge follows the finger. In books ask `TextGeometry` where a letter is, never `TextLayoutResult`: Android answers for a justified line as if its spaces were not stretched.
+
 ## Backup
 
 A backup is a zip with a compact database snapshot made by `VACUUM INTO`, `settings.json`, fonts and covers, plus the book files in full mode. Restore checks the staged snapshot with `quick_check`, `foreign_key_check` and Room before swapping it in, and keeps a rollback copy. The code is in `data/backup/`; the format version is `BackupManifest.FORMAT_VERSION`.

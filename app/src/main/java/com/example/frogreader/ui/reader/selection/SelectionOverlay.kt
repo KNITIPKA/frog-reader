@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -41,7 +40,7 @@ private val HANDLE_RADIUS = SelectionHitRules.HANDLE_RADIUS
  */
 @Composable
 fun SelectionHandles(controller: SelectionController, color: Color, pageEpoch: Int? = null) {
-    if (!controller.active) return
+    if (!controller.active || !controller.showsHandles) return
     val radius = with(LocalDensity.current) { HANDLE_RADIUS.toPx() }
     val frame = rememberFrameTicker()
     var pageSpace by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -52,7 +51,7 @@ fun SelectionHandles(controller: SelectionController, color: Color, pageEpoch: I
         // the page moved: the text was placed in this frame and the handles
         // still carried the previous frame's coordinates.
         frame.longValue
-        fun caret(edge: SelectionEdge): Rect? = if (pageEpoch == null) {
+        fun caret(edge: SelectionEdge): EdgeCaret? = if (pageEpoch == null) {
             controller.caretOf(edge)
         } else {
             pageSpace?.let { controller.caretOf(edge, it, pageEpoch) }
@@ -88,20 +87,16 @@ internal fun rememberFrameTicker(): MutableLongState {
  * square corner pointing back at the character it marks.
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHandle(
-    caret: Rect,
+    caret: EdgeCaret,
     edge: SelectionEdge,
     radius: Float,
     color: Color,
 ) {
-    val center = SelectionHitRules.handleCenter(caret, edge, radius)
+    val center = SelectionHitRules.handleCenter(caret.rect, edge, radius, caret.isRtl)
     drawCircle(color = color, radius = radius, center = center)
     // The square corner fills the quadrant facing the caret, so the handle
     // reads as pinned to the exact character rather than floating near it.
-    val corner = if (edge == SelectionEdge.START) {
-        Offset(center.x, center.y - radius)
-    } else {
-        Offset(center.x - radius, center.y - radius)
-    }
+    val corner = Offset(if (center.x < caret.rect.left) center.x else center.x - radius, center.y - radius)
     drawRect(color = color, topLeft = corner, size = Size(radius, radius))
 }
 
