@@ -1,7 +1,7 @@
 # Animated segmented controls
 
 `ui/components/FrogSegmentedControl.kt` owns the sliding capsule used by reader
-choice rows, Settings controls, the welcome screen's startup choice, Quotes /
+choice rows, Settings controls, the welcome screen's Pages / Scroll, Quotes /
 Bookmarks tabs, and the Library grid/list control. Callers retain their existing
 palettes, labels, settings ownership and callbacks.
 

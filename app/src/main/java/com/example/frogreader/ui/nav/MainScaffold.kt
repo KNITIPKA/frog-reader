@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
@@ -96,7 +97,8 @@ internal fun FrogMainScaffold(
 ) {
     val published = dockHost.current(screen)
     val held = remember { HeldDock() }
-    val waiting = published == null && !topLevel && screenHasDock
+    // A page that has the dock but no buttons yet is about to name them as well.
+    val waiting = published == null && (dockHost.page != null || !topLevel && screenHasDock)
     val home = if (waiting) held.home else published == null && topLevel
     val profileActive = home && selectedTab == NavTab.PROFILE
     val menuExpanded = importExpanded && home
@@ -134,7 +136,10 @@ internal fun FrogMainScaffold(
         held.home = home
         if (!waiting && !retiring) held.tabs = home
     }
-    val leaving = !home && spec.items.isEmpty()
+    // The app starts with its first tiles in place, whatever screen they are of: nothing slides in or grows.
+    val starting = held.starting
+    if (spec.items.isNotEmpty()) SideEffect { held.starting = false }
+    val leaving = !home && spec.items.isEmpty() && !(starting && waiting)
     val gone = animateFloatAsState(if (leaving) 1f else 0f,
         FrogMotion.move(.002f), label = "dockGone")
     val away = animateFloatAsState(if (home) 0f else 1f, dockSpring(.002f), label = "dockAwayFromHome")
@@ -150,6 +155,9 @@ internal fun FrogMainScaffold(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            // The activity has painted the screen already.
+            containerColor = Color.Transparent,
+            contentColor = scheme.onBackground,
             bottomBar = {
                 // Keep content clearance constant throughout the slide. Menu
                 // expansion and hiding must never reflow the book grid.
@@ -212,7 +220,7 @@ internal fun FrogMainScaffold(
                 barModifier = if (home && !retiring) pill.modifier else Modifier,
                 home = home && !retiring,
                 enabled = enabled,
-                animate = { offstage() < .98f },
+                animate = { !starting && offstage() < .98f },
                 onHeight = { dockHost.height = it },
                 shadow = { lerpFloat(if (light) .13f else .24f, if (light) .05f else 0f, tabProgress()) },
             ) {
@@ -244,6 +252,8 @@ private class HeldDock {
     var home = false
     /** Whether [spec] is the library tabs. */
     var tabs = true
+    /** No tiles have been shown yet. */
+    var starting = true
 }
 
 @Composable

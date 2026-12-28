@@ -57,22 +57,27 @@ internal fun rememberReadyPages(pager: PagerState, ready: Boolean = true, busy: 
     return beyond
 }
 
-/** Back from a later page to the first one, which comes in under the finger. [onSelect] finishes the move either way. */
+/**
+ * Back from a later page to the first one, or to the one [to] names, which comes in under the finger.
+ * [onSelect] finishes the move either way.
+ */
 @Composable
-internal fun PagerBackHandler(pager: PagerState, enabled: Boolean, onSelect: (Int) -> Unit) {
+internal fun PagerBackHandler(pager: PagerState, enabled: Boolean, to: (Int) -> Int = { 0 }, onSelect: (Int) -> Unit) {
     val select by rememberUpdatedState(onSelect)
+    val target by rememberUpdatedState(to)
     PredictiveBackHandler(enabled) { gesture ->
         val from = pager.currentPage
+        val goal = target(from)
         try {
             // One scroll for the whole gesture: the chosen tab changes when it ends, not on the way.
             pager.scroll(MutatePriority.UserInput) {
                 val start = pager.currentPage + pager.currentPageOffsetFraction
                 gesture.collect { event ->
                     val now = pager.currentPage + pager.currentPageOffsetFraction
-                    scrollBy((start * (1f - event.progress) - now) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing))
+                    scrollBy((start + (goal - start) * event.progress - now) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing))
                 }
             }
-            select(0)
+            select(goal)
         } catch (cancelled: CancellationException) {
             select(from)
             throw cancelled

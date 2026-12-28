@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="welcome_pane">First setup</string>
+    <string name="welcome_step">Step %1$d of %2$d</string>
     <string name="welcome_title">Welcome to\nFrog Reader</string>
-    <string name="welcome_subtitle">Choose a few preferences to get started. You can change everything later in Settings.</string>
-    <string name="welcome_controls_title">Reading controls</string>
-    <string name="welcome_controls_subtitle">Choose your reader layout</string>
-    <string name="welcome_startup_subtitle">Where Frog Reader starts</string>
-    <string name="welcome_theme_title">Theme</string>
-    <string name="welcome_theme_subtitle">Choose the look of your library</string>
+    <string name="welcome_look_title">Choose your look</string>
+    <string name="welcome_look_text">You can change it anytime in Settings.</string>
+    <string name="welcome_controls_title">How you read</string>
+    <string name="welcome_controls_text">Tap the middle of a page to see the bars.</string>
+    <string name="welcome_volume_title">Volume-key paging</string>
+    <string name="welcome_volume_text">Down is next, up is previous</string>
+    <string name="welcome_beta_title">This is %1$s</string>
+    <string name="welcome_beta_text">Bugs, ideas, annoyances? Write to me.</string>
+    <string name="welcome_start">Get started</string>
+    <string name="welcome_back">Back</string>
     <string name="welcome_continue">Continue</string>
+    <string name="welcome_finish">Open library</string>
     <string name="welcome_saving">Saving…</string>
     <string name="welcome_save_error">Couldn’t save your preferences. Please try again.</string>
 </resources>

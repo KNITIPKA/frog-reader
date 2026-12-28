@@ -1,279 +1,260 @@
 package com.example.frogreader.ui.onboarding
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.frogreader.ui.components.FrogButton
-import com.example.frogreader.ui.components.frogIcon
-import com.example.frogreader.ui.theme.cardSurface
-import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
-import com.example.frogreader.data.StartupDestination
-import com.example.frogreader.data.effectiveTheme
-import com.example.frogreader.ui.components.FrogSegmentedControl
-import com.example.frogreader.ui.motion.Swap
-import com.example.frogreader.ui.motion.Unfolding
-import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.data.ReadingMode
+import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.dock.DockAccessory
+import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockSpec
+import com.example.frogreader.ui.dock.DockTone
+import com.example.frogreader.ui.dock.LocalDockHost
+import com.example.frogreader.ui.dock.LocalDockPage
+import com.example.frogreader.ui.dock.ScreenDock
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
-import com.example.frogreader.ui.reader.readerColors
-import com.example.frogreader.ui.settings.ReaderChromeStylePicker
-import com.example.frogreader.ui.settings.SettingsControlHeader
-import com.example.frogreader.ui.settings.SettingsSectionLabel
-import com.example.frogreader.ui.settings.ThemeAutomaticControls
-import com.example.frogreader.ui.settings.ThemePreviewPicker
+import com.example.frogreader.ui.motion.PagerBackHandler
+import com.example.frogreader.ui.motion.TickOnSwipe
+import com.example.frogreader.ui.settings.openContact
+import com.example.frogreader.ui.theme.ThemeWhenSeen
+import com.example.frogreader.ui.theme.texturedBackground
+import com.example.frogreader.ui.theme.valueWhenSeen
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
-/** First-run preferences use the same specimens and palettes as Settings. */
+/** The steps of the first launch, in their order. */
+internal enum class WelcomeStep { WELCOME, LOOK, CONTROLS, BETA }
+
+/** Under this name the setup holds the dock of the app. */
+internal const val WelcomeDockPage = "welcome"
+
+/**
+ * The first launch, a screen for each choice. It lies over the library and borrows the app dock: when [open] turns off,
+ * the dock goes back to the library by itself, so Back becomes Library, the last button Profile, and + grows between.
+ */
 @Composable
-fun WelcomeScreen(
+internal fun WelcomeScreen(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
-    onContinue: () -> Unit,
+    onFinish: () -> Unit,
+    open: Boolean = true,
     isSaving: Boolean = false,
     errorMessage: String? = null,
+    /** Kept with the settings of the reader, not with those of the app. */
+    readingMode: ReadingMode = ReadingMode.PAGES,
+    onReadingMode: (ReadingMode) -> Unit = {},
+    startStep: WelcomeStep = WelcomeStep.WELCOME,
 ) {
-    val theme = settings.effectiveTheme(isSystemInDarkTheme())
+    val steps = WelcomeStep.entries
+    val pager = rememberPagerState(initialPage = startStep.ordinal) { steps.size }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val haptics = LocalFrogHaptics.current
+    val host = LocalDockHost.current
+    val go: (Int) -> Unit = { page ->
+        scope.launch { pager.animateScrollToPage(page.coerceIn(0, steps.lastIndex), animationSpec = FrogMotion.move()) }
+    }
+    val target = pager.targetPage
+
+    DisposableEffect(host, open) {
+        if (open) host?.openPage(WelcomeDockPage)
+        onDispose { host?.closePage(WelcomeDockPage) }
+    }
+    TickOnSwipe(pager)
+    // Back on the first step is not taken: the system closes the app, with its own preview of it.
+    PagerBackHandler(pager, enabled = open && !isSaving && target > 0, to = { (it - 1).coerceAtLeast(0) }, onSelect = go)
+    BackHandler(open && isSaving) {}
+
+    // A link that could not be opened. It says so above the buttons and goes away by itself.
+    var linkFailure by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(linkFailure, target) {
+        if (linkFailure != null) {
+            delay(if (target == WelcomeStep.BETA.ordinal) NoticeMillis else 0)
+            linkFailure = null
+        }
+    }
+    // Saving takes a moment that cannot be seen; the button only says so when it takes longer.
+    // The other steps are built one by one while nothing moves, so the first swipe to them only has to move.
+    var built by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pager) {
+        while (built < steps.lastIndex) {
+            delay(BuildMillis)
+            snapshotFlow { pager.isScrollInProgress }.first { !it }
+            built++
+        }
+    }
+    var slowSave by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaving) {
+        if (isSaving) delay(SlowSaveMillis)
+        slowSave = isSaving
+    }
+
     val scheme = MaterialTheme.colorScheme
-    val colors = remember(theme, scheme) { readerColors(theme, scheme) }
-    Surface(Modifier.fillMaxSize(), color = scheme.surface) {
+    val pane = stringResource(R.string.welcome_pane)
+    CompositionLocalProvider(LocalDockPage provides WelcomeDockPage, LocalContentColor provides scheme.onSurface) {
         Box(
-            Modifier.fillMaxSize().texturedBackground(scheme.surface).windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.TopCenter,
+            Modifier.fillMaxSize().texturedBackground(scheme.surface)
+                // Being hit keeps touches from the library underneath.
+                .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
+                .semantics { paneTitle = pane; isTraversalGroup = true },
         ) {
-            // One scroll container keeps every choice and Continue reachable
-            // on short screens, in landscape, and with enlarged text.
             Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                WelcomeHeader()
-                WelcomeCard {
-                    SettingsControlHeader(
-                        frogIcon(R.drawable.ic_fr_rows_2),
-                        stringResource(R.string.welcome_controls_title),
-                        stringResource(R.string.welcome_controls_subtitle),
-                    )
-                    ReaderChromeStylePicker(
-                        selected = settings.readerChromeStyle,
-                        colors = colors,
-                        enabled = !isSaving,
-                        onSelected = { if (!isSaving) onSettingsChange(settings.copy(readerChromeStyle = it)) },
-                    )
-                }
-                WelcomeCard {
-                    SettingsControlHeader(
-                        frogIcon(R.drawable.ic_fr_log_in),
-                        stringResource(R.string.settings_startup_title),
-                        stringResource(R.string.welcome_startup_subtitle),
-                    )
-                    WelcomeStartupPicker(
-                        selected = settings.startupDestination,
-                        enabled = !isSaving,
-                        onSelected = { onSettingsChange(settings.copy(startupDestination = it)) },
-                    )
-                }
-                WelcomeCard {
-                    SettingsControlHeader(
-                        frogIcon(R.drawable.ic_fr_palette),
-                        stringResource(R.string.welcome_theme_title),
-                        stringResource(R.string.welcome_theme_subtitle),
-                    )
-                    ThemePreviewPicker(
-                        settings = settings,
-                        effectiveTheme = theme,
-                        enabled = !isSaving,
-                        onSelect = {
-                            if (!isSaving) onSettingsChange(settings.copy(theme = it, followSystemTheme = false))
-                        },
-                        onSelectLightDefault = {
-                            if (!isSaving) onSettingsChange(settings.copy(lightThemeDefault = it))
-                        },
-                        onSelectDarkDefault = {
-                            if (!isSaving) onSettingsChange(settings.copy(darkThemeDefault = it))
-                        },
-                    )
-                }
-                SettingsSectionLabel(stringResource(R.string.settings_theme_automatic))
-                ThemeAutomaticControls(
-                    settings = settings,
-                    enabled = !isSaving,
-                    onUpdate = { transform ->
-                        if (!isSaving) onSettingsChange(transform(settings))
-                    },
-                )
-                Column {
-                Unfolding(errorMessage != null) {
-                    Text(
-                        rememberLast(errorMessage).orEmpty(),
-                        color = scheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-                FrogButton(
-                    onClick = onContinue,
-                    enabled = !isSaving,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                ) {
-                    Swap(isSaving) { saving ->
-                        Text(
-                            stringResource(if (saving) R.string.welcome_saving else R.string.welcome_continue),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
+                StepMarks(pager, Modifier.padding(top = 14.dp, bottom = 6.dp))
+                HorizontalPager(
+                    pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = built,
+                    userScrollEnabled = open && !isSaving, key = { steps[it].name },
+                ) { page ->
+                    val hidden by remember(pager, page) {
+                        derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - page) >= 1f }
+                    }
+                    ThemeWhenSeen(hidden, turn = page) {
+                        val shown = valueWhenSeen(settings, hidden, turn = page)
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                            when (steps[page]) {
+                                WelcomeStep.WELCOME -> GreetingPage()
+                                WelcomeStep.LOOK -> LookPage(shown, onSettingsChange, enabled = !isSaving)
+                                WelcomeStep.CONTROLS -> ControlsPage(shown, onSettingsChange, readingMode, onReadingMode, enabled = !isSaving)
+                                WelcomeStep.BETA -> BetaPage { linkFailure = context.openContact(it) }
+                            }
+                        }
                     }
                 }
-                }
             }
+            val notice = errorMessage ?: linkFailure?.let { stringResource(it) }
+            ScreenDock(DockSpec(
+                items = welcomeButtons(
+                    steps[target], busy = slowSave,
+                    onBack = { if (open && !isSaving) go(target - 1) },
+                    onNext = {
+                        if (open && !isSaving) {
+                            if (target < steps.lastIndex) go(target + 1)
+                            else {
+                                haptics.confirm()
+                                onFinish()
+                            }
+                        }
+                    },
+                ),
+                accessory = notice?.let { text -> DockAccessory("welcome:$text") { WelcomeNotice(text) } },
+            ), active = open, fades = true)
         }
     }
 }
 
 @Composable
-private fun WelcomeHeader() {
-    val largeText = LocalDensity.current.fontScale >= 1.4f
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
-            Column(
-                Modifier.fillMaxWidth(if (largeText) 1f else .76f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.welcome_title),
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 39.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        stringResource(R.string.welcome_release_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
-                }
-            }
-            // Reserved for the future SVG. Leave it empty, without placeholder
-            // artwork, borders or accessibility text. It can be replaced here.
-            if (!largeText) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).width(maxWidth * .24f).height(144.dp)
-                        .clearAndSetSemantics { },
-                )
-            }
-        }
-        Text(
-            stringResource(R.string.welcome_subtitle),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
-        )
-    }
+internal fun welcomeButtons(step: WelcomeStep, busy: Boolean, onBack: () -> Unit, onNext: () -> Unit): List<DockItem> {
+    val last = step == WelcomeStep.entries.last()
+    return listOfNotNull(
+        DockItem(
+            "welcome:back", frogIcon(R.drawable.ic_fr_arrow_left), stringResource(R.string.welcome_back),
+            DockTone.QUIET, enabled = !busy, onClick = onBack,
+        ).takeIf { step != WelcomeStep.entries.first() },
+        DockItem(
+            "welcome:next", frogIcon(if (last) R.drawable.ic_fr_check else R.drawable.ic_fr_arrow_right),
+            stringResource(when {
+                busy -> R.string.welcome_saving
+                last -> R.string.welcome_finish
+                step == WelcomeStep.WELCOME -> R.string.welcome_start
+                else -> R.string.welcome_continue
+            }),
+            DockTone.SAVE, enabled = !busy, busy = busy,
+            // The longer words, and they have to fit in large letters too.
+            weight = 1.25f, onClick = onNext,
+        ),
+    )
 }
 
+/** A mark for each step; the one on the screen is long and in the accent, and follows the finger. */
 @Composable
-private fun WelcomeCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.cardSurface,
-        tonalElevation = 0.dp,
+private fun StepMarks(pager: PagerState, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val description = stringResource(R.string.welcome_step, pager.currentPage + 1, pager.pageCount)
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content,
+        repeat(pager.pageCount) { index ->
+            Spacer(Modifier.size(28.dp, 4.dp).drawBehind {
+                val place = pager.currentPage + pager.currentPageOffsetFraction
+                val here = (1f - abs(place - index)).coerceIn(0f, 1f)
+                drawRoundRect(lerp(scheme.outlineVariant, scheme.primary, here), cornerRadius = CornerRadius(size.height / 2f))
+            })
+        }
+    }
+}
+
+@Composable
+private fun WelcomeNotice(text: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(frogIcon(R.drawable.ic_fr_circle_alert), null, Modifier.size(15.dp), tint = colors.error)
+        Text(
+            text, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, color = colors.error,
         )
     }
 }
 
-/** Flexible-height segments preserve both labels at large font sizes. */
-@Composable
-private fun WelcomeStartupPicker(
-    selected: StartupDestination,
-    enabled: Boolean,
-    onSelected: (StartupDestination) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val haptics = LocalFrogHaptics.current
-    FrogSegmentedControl(
-        count = StartupDestination.entries.size,
-        selectedIndex = StartupDestination.entries.indexOf(selected),
-        enabled = enabled,
-        containerColor = colors.surfaceContainer,
-        indicatorColor = colors.primary,
-        contentColor = colors.onSurface,
-        selectedContentColor = colors.onPrimary,
-        gap = 4.dp,
-        containerRadius = 28.dp,
-        indicatorRadius = 24.dp,
-        minItemHeight = 48.dp,
-        onSelect = { index ->
-            val destination = StartupDestination.entries[index]
-            if (destination != selected) {
-                haptics.tick()
-                onSelected(destination)
-            }
-        },
-    ) { index, _, foreground ->
-        val destination = StartupDestination.entries[index]
-        Text(
-            stringResource(
-                if (destination == StartupDestination.LIBRARY) R.string.nav_library
-                else R.string.settings_startup_last_book,
-            ),
-            color = foreground,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-        )
-    }
-}
+private const val NoticeMillis = 4_000L
+private const val SlowSaveMillis = 400L
+private const val BuildMillis = 250L

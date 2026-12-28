@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.library
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -230,3 +231,7 @@ private val CaptionStyle = TextStyle(
         trim = LineHeightStyle.Trim.Both,
     ),
 )
+
+/** A cover is decoded for a third of the screen: larger ones come from the same picture, scaled. */
+private fun coverDecodeWidthPx(context: Context): Int =
+    (context.resources.displayMetrics.widthPixels / 3).coerceIn(128, 384)

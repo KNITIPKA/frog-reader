@@ -29,12 +29,12 @@ internal fun existingReaderFiles(filesDir: File): Boolean =
 /** Merge the welcome's choices into the latest preferences, retaining unrelated changes. */
 internal fun AppSettings.withWelcomeChoices(draft: AppSettings): AppSettings = copy(
     readerChromeStyle = draft.readerChromeStyle,
-    startupDestination = draft.startupDestination,
     theme = draft.theme,
     followSystemTheme = draft.followSystemTheme,
     lightThemeDefault = draft.lightThemeDefault,
     darkThemeDefault = draft.darkThemeDefault,
     dynamicColor = draft.dynamicColor,
+    volumeKeyPaging = draft.volumeKeyPaging,
 )
 
 /**

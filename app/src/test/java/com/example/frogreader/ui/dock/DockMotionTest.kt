@@ -46,6 +46,15 @@ class DockMotionTest {
         assertArrayEquals(intArrayOf(-1, 0), matchDockTiles(listOf(item("save", check, DockTone.SAVE)), tabs))
     }
 
+    @Test fun firstSetupHandsItsButtonsToTheLibrary() {
+        val finished = listOf(item("welcome:back", icon("left"), DockTone.QUIET), item("welcome:next", check, DockTone.SAVE))
+        val library = listOf(item("library", book, selected = true), item("add", plus, DockTone.ADD, width = 56.dp), item("profile", person))
+        // Back turns into Library and the last button into Profile. Nothing on stage becomes +: it grows in the seam.
+        assertArrayEquals(intArrayOf(0, -1, 1), matchDockTiles(finished, library))
+        // The first button makes room for Back at the start instead of becoming it.
+        assertEquals(1, matchDockTiles(listOf(item("welcome:next", icon("right"), DockTone.SAVE)), finished).indexOf(0))
+    }
+
     @Test fun collapsingAtTheEndsKeepsTheOutline() {
         assertEquals(0f, dockSeam(null, DockEdge(0f, 0f)).px(380f, 1f), .01f)
         assertEquals(380f, dockSeam(DockEdge(1f, 0f), null).px(380f, 1f), .01f)

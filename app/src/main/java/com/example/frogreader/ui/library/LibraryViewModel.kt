@@ -252,17 +252,6 @@ class LibraryViewModel(
         return file
     }
 
-    /** Prepare a bounded first viewport while Welcome is still covering the library. */
-    suspend fun prepareWelcomeExit() {
-        val context = application ?: return
-        withContext(Dispatchers.IO) {
-            repository.awaitLoaded()
-            val currentBooks = repository.books.value
-            val currentEntries = buildEntries(currentBooks, repository.shelves.value)
-            prepareLibraryCovers(context, welcomeCoverBooks(currentBooks, currentEntries).mapNotNull(::coverFileFor))
-        }
-    }
-
     /** Questions this import needs answered before it can finish. */
     val conflicts = ConflictPrompt()
 

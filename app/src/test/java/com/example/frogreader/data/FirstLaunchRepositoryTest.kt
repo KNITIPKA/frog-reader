@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.data.model.DarkThemeDefault
 import com.example.frogreader.data.model.ReaderChromeStyle
 import java.io.File
 import java.io.IOException
@@ -114,7 +115,7 @@ class FirstLaunchRepositoryTest {
         val first = repository(file)
         assertTrue(first.shouldShowWelcome())
         var saved = AppSettings()
-        val draft = saved.copy(startupDestination = StartupDestination.LAST_BOOK)
+        val draft = saved.copy(theme = AppTheme.DUSK)
         try {
             first.finish(draft) {
                 saved = saved.withWelcomeChoices(it)
@@ -124,7 +125,7 @@ class FirstLaunchRepositoryTest {
             }
             error("Expected failure")
         } catch (_: IOException) {
-            assertEquals(StartupDestination.LAST_BOOK, saved.startupDestination)
+            assertEquals(AppTheme.DUSK, saved.theme)
         }
         assertTrue(File(folder.root, "welcome_state.json.tmp").delete())
         assertTrue(repository(file, existing = true).shouldShowWelcome())
@@ -169,20 +170,22 @@ class FirstLaunchRepositoryTest {
 
     @Test
     fun `continue merges only welcome fields into latest unrelated settings`() {
-        val initial = AppSettings(lightThemeDefault = LightThemeDefault.LIGHT)
+        val initial = AppSettings(lightThemeDefault = LightThemeDefault.LIGHT, darkThemeDefault = DarkThemeDefault.DUSK)
         val draft = initial.copy(
             theme = AppTheme.SEPIA,
             followSystemTheme = false,
             lightThemeDefault = LightThemeDefault.BEIGE,
-            startupDestination = StartupDestination.LAST_BOOK,
+            darkThemeDefault = DarkThemeDefault.MIDNIGHT,
             readerChromeStyle = ReaderChromeStyle.REGULAR,
+            volumeKeyPaging = false,
+            dynamicColor = true,
+            // Only in Settings: what the draft says about these is left alone.
+            startupDestination = StartupDestination.LAST_BOOK,
             haptics = true,
-            dynamicColor = false,
             profileName = "Stale name",
         )
         val latest = initial.copy(
             haptics = false,
-            dynamicColor = true,
             profileName = "Latest name",
             profileAvatarBase64 = "avatar",
             appLock = true,
@@ -193,9 +196,10 @@ class FirstLaunchRepositoryTest {
                 theme = draft.theme,
                 followSystemTheme = draft.followSystemTheme,
                 lightThemeDefault = draft.lightThemeDefault,
-                dynamicColor = draft.dynamicColor,
-                startupDestination = draft.startupDestination,
+                darkThemeDefault = draft.darkThemeDefault,
                 readerChromeStyle = draft.readerChromeStyle,
+                volumeKeyPaging = draft.volumeKeyPaging,
+                dynamicColor = draft.dynamicColor,
             ),
             latest.withWelcomeChoices(draft),
         )

@@ -20,6 +20,7 @@ import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateState
 import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.onboarding.WelcomeScreen
+import com.example.frogreader.ui.onboarding.WelcomeStep
 import com.example.frogreader.ui.settings.StorageOperation
 import com.example.frogreader.ui.settings.StorageSettingsContent
 import com.example.frogreader.ui.settings.StorageUiState
@@ -104,9 +105,8 @@ internal fun AppDriver.motionSettings() {
     turn("settings_storage_optimized", storage.copy(snapshot = storage.snapshot?.copy(optimization = StorageOptimizationOpportunity()), activeOperation = StorageOperation.Idle))
 
     var welcomeError by mutableStateOf<String?>(null)
-    show { FrogReaderTheme(AppTheme.OLED) { WelcomeScreen(AppSettings(), {}, {}, errorMessage = welcomeError) } }
+    show { FrogReaderTheme(AppTheme.OLED) { WelcomeScreen(AppSettings(), {}, {}, errorMessage = welcomeError, startStep = WelcomeStep.BETA) } }
     shot("settings_welcome")
-    scroll(9000f)
     welcomeError = "Could not save. Try again."
     film("settings_welcome_error", 6, 33)
 

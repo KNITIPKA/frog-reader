@@ -1,12 +1,20 @@
 # First launch
 
-The Welcome screen lets a new reader choose Floating or Classic reading controls,
-Library or Last book on opening the app, and Light, Beige or Midnight. It uses the
-same native specimens and palettes as Settings. Selecting a theme previews it
-immediately. Continue saves these choices. The same automatic theme controls as
-Settings let the reader enable Follow the system, select Light or Beige for the
-system light appearance, and enable Material You on Android 12 or later. Selecting
-a fixed theme turns off system following. All choices remain editable in Settings.
+A new reader goes through four short screens, with no scrolling on an ordinary
+phone (from 360×640 dp):
+
+1. **Welcome**: the frog, the name of the release and one line about the app.
+2. **Choose your look**: the four themes, Follow the system and, on Android 12 or later,
+   Material You colours. The whole app changes at once.
+3. **How you read**: Floating or Classic bars, Pages or Scroll, paging with the volume keys.
+4. **This is Beta 5** (the name of the release): how to reach the author, GitHub Issues, the Telegram channel
+   and, once there is a link, Support the project.
+
+The steps are pages of one pager: they turn with the buttons and with a finger, and
+the back gesture returns to the previous one. There is no Skip. Everything chosen here
+stays editable in Settings and in the reader. Large text, landscape and very short
+screens make a page scroll instead of cutting it. The paper texture and
+Library or Last book are left to Settings on purpose, so that the first launch stays short.
 
 New installations start with Floating controls, Library on opening the app,
 Follow the system enabled, Beige for the system light appearance and Material You
@@ -25,45 +33,60 @@ A one-time DataStore migration preserves the previous values for existing
 installations, including settings that were never explicitly saved. Its internal
 marker does not count as prior use when deciding whether to show Welcome.
 
-The welcome release badge comes from `version.properties` through the generated
-`welcome_release_label` string. The current label is BETA 2. Changing the release
-name updates Welcome, Settings and About together; it does not replay onboarding.
+The release name comes from `version.properties` through the generated
+`welcome_release_label` string. Changing it updates Welcome, Settings and About
+together; it does not replay the setup.
 
-`WelcomeHeader` reserves an empty trailing area for future SVG artwork. Replace
-the empty Box at that point when the artwork is ready. Large text gives the title
-the full width. The whole screen scrolls so all choices and Continue remain
-reachable in landscape, on short screens and with enlarged text.
+## The buttons are the dock
+
+Back and Continue are tiles of the app's own dock (`ScreenDock`, page
+`WelcomeDockPage`), not a copy of it. Library is laid out under the setup from the
+start, inactive, hidden from TalkBack and out of reach of touches. Finishing closes the
+dock page, so Back turns into Library, Open library into Profile, and the plus grows out
+of the seam between them while the setup leaves. Setup always ends in Library.
+`DockMotionTest.firstSetupHandsItsButtonsToTheLibrary` guards this.
+
+## Keeping it smooth
+
+The setup changes the theme of the whole app over a library that is already there, so work nobody
+can see is kept out of the frames people can:
+
+- The library under the setup, and the steps to the sides, sit in `ThemeWhenSeen`. They take a new theme once
+  the screen has rested, one after another, or at once when they come into view.
+- The library is ready but not painted, and neither are the backgrounds under the setup.
+- The other steps are built one by one while nothing moves, not in the middle of the first swipe.
+- The pictures of the themes are drawn once and scaled. In the reader pictures only the page is drawn again as it
+  moves; the bars are a layer of their own.
+
+To measure, use a release-like build: debug builds are several times slower. A software GPU, as on an emulator
+without a window, makes the UI thread wait, so compare the CPU time of the threads and the number of frames.
+
+## Contacts and the donate link
+
+`ui/settings/ContactLinks.kt` keeps every address once, for the last screen and for
+Settings → About. `DonateUrl` is null until the page exists: release builds then show no
+donate row, debug builds show it and say that the link is missing. Setting the constant
+is all it takes to turn it on in both places.
+
+## Saving
 
 Completion is an atomic, device-local `welcome_state.json` under
 `Context.noBackupFilesDir`, separate from serialized preferences and backup data.
-A new installation records pending before any choices are persisted. Pending
-onboarding resumes after interruption. Updating the version never resets that state.
+A new installation records pending before any choices are persisted. An unfinished setup
+starts again at the next launch. Updating the version never resets that state.
 
 The activity reads preferences and checks the marker before resolving startup
-navigation. It waits for Continue before handling file-manager or widget
-intents, and keeps pending intent state across activity recreation. App lock stays
-ahead of Welcome. Continue writes only the six welcome-owned preference fields
-in one DataStore edit and then completes the marker. Failed persistence leaves
-the screen and draft available for retry.
+navigation. It waits for the setup to finish before handling file-manager or widget
+intents, and keeps pending intent state across activity recreation. App lock stays ahead
+of the setup. Choices are a draft until Open library, which writes only what the setup
+asks about (bars, theme with its day and night pair, Material You, volume keys, and the reading mode if
+it was touched) in one DataStore edit and then completes the marker. If saving fails, the
+screen and the draft stay, a message appears over the buttons and the same button tries again.
 
-Both release and debug builds use the same first-launch marker behavior: Welcome
-is shown on the first launch after installation and dismissed permanently once
-Continue completes.
-The Continue button has no arrow and Welcome has no Skip action.
+## Checking
 
-Native debug previews live in `ui/onboarding/WelcomePreviews.kt`: all three
-palettes, full content, narrow, large text, landscape, saving and error states.
-`FirstLaunchRepositoryTest` covers migration, interruption, completion,
-merge behavior and persistence failure recovery.
-
-Profile and Library use the same shared search/settings glass controls. Profile
-renders `Search in profile (coming soon)` as static text with disabled semantics;
-the Settings button remains available.
-
-Continue keeps Welcome visible until startup navigation is resolved. Library covers
-for the hero, the first twelve grid entries and their shelf mosaics are warmed in
-the shared Coil memory cache while Welcome is shown (at most 32 images, three
-decodes at once). Library navigation is laid out underneath the opaque Welcome
-surface before the handoff; file/widget intents remain deferred and its semantics
-are hidden until Welcome is dismissed. The app splash animation runs only once,
-so completing Welcome does not fade/scale the whole app a second time.
+`scripts/screens.sh welcome,welcome-sizes all` walks through the setup in the four themes,
+films the buttons turning into the dock, checks what was saved, and fails if a step needs
+scrolling on 360×640 or 393×852 dp. Previews live in `ui/onboarding/WelcomePreviews.kt`.
+`FirstLaunchRepositoryTest` covers migration, interruption, completion, merge behavior and
+recovery from a failed save.

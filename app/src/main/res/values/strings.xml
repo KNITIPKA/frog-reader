@@ -431,7 +431,7 @@
     <string name="settings_about_license_third_party">Third-party notices</string>
     <string name="settings_about_license_notice">Copyright © 2026 KNITIPKA. FrogReader is free software: you may redistribute and modify it under version 3 of the GNU General Public License (GPL-3.0-only). It comes with absolutely no warranty. The full licence is below; source code is available from the GitHub project.</string>
     <string name="settings_about_license_failed">Could not load the licence text. Full licences are available in the GitHub repository.</string>
-    <string name="settings_about_intro">Private, offline reading. No account required.</string>
+    <string name="settings_about_intro">A modern, private, open-source reader.</string>
     <string name="settings_about_support">Support</string>
     <string name="settings_about_signal">Signal</string>
     <string name="settings_about_email">Email</string>
@@ -451,6 +451,11 @@
     <string name="settings_about_releases">Releases</string>
     <string name="settings_about_releases_subtitle">Changelog and APK downloads</string>
     <string name="settings_link_failed">No app can open this link.</string>
+    <string name="contact_issues">GitHub Issues</string>
+    <string name="contact_issues_subtitle">Report a bug or suggest an idea</string>
+    <string name="contact_donate">Support the project</string>
+    <string name="contact_donate_subtitle">Help Frog Reader grow</string>
+    <string name="contact_no_address">There is no donation link yet.</string>
     <string name="settings_close">Close</string>
 
     <string name="settings_theme_automatic">Automatic</string>
@@ -461,10 +466,8 @@
     <string name="settings_follow_system_pair_subtitle">%1$s by day · %2$s at night</string>
     <string name="settings_follow_system_off_subtitle">%1$s stays on around the clock</string>
     <string name="settings_dynamic_color">Material You colours</string>
-    <string name="settings_dynamic_color_subtitle">Matches the app to your wallpaper</string>
-    <string name="settings_dynamic_color_other">%1$s keeps its own colours</string>
-    <string name="settings_dynamic_color_neither">Beige and Dusk keep their own colours</string>
-    <string name="settings_dynamic_color_works_in">Works in</string>
+    <string name="settings_dynamic_color_subtitle">Matches your wallpaper</string>
+    <string name="settings_dynamic_color_only_in">Only in</string>
     <string name="settings_theme_helper_dynamic">Wallpaper colours change the app, not the pages of your books.</string>
     <string name="settings_theme_helper_system_cards">Tap Light or Beige for day, and Dusk or Midnight for night.</string>
     <string name="settings_theme_helper_manual">With system switching off, the chosen theme stays put day and night.</string>

@@ -20,11 +20,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -56,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -80,12 +84,20 @@ import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.nearEdge
 import com.example.frogreader.ui.theme.previewCovers
 import com.example.frogreader.ui.theme.usesWallpaperColors
+import kotlin.math.roundToInt
 
 internal val LightThemeDefault.theme: AppTheme
     get() = when (this) {
         LightThemeDefault.LIGHT -> AppTheme.WHITE
         LightThemeDefault.BEIGE -> AppTheme.SEPIA
     }
+
+/** How wide the pictures are two by two: alone, and between the headings and edges of the Day and Night trays. */
+@Immutable
+internal data class ThemePairs(val card: Dp, val cardInTray: Dp)
+
+/** Width to height of the pictures. */
+internal const val ThemePreviewShape = .68f
 
 @Composable
 internal fun ThemePreviewPicker(
@@ -95,6 +107,8 @@ internal fun ThemePreviewPicker(
     onSelectLightDefault: ((LightThemeDefault) -> Unit)? = null,
     onSelectDarkDefault: ((DarkThemeDefault) -> Unit)? = null,
     enabled: Boolean = true,
+    /** Two and two instead of four in a row, for a page with room for them. */
+    pairs: ThemePairs? = null,
 ) {
     val systemPairMode = settings.followSystemTheme &&
         onSelectLightDefault != null &&
@@ -136,9 +150,16 @@ internal fun ThemePreviewPicker(
     val tray = animateFloatAsState(if (systemPairMode) 1f else 0f, FrogMotion.quick(.002f), label = "themeTrays")
 
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        if (useRows) {
+        val paired = pairs != null && !useRows
+        if (useRows || paired) {
             Column(
-                Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+                if (paired) Modifier.layout { measurable, constraints ->
+                    // Along with the trays, and only measured: nothing is composed again on the way.
+                    val width = lerp(pairs.card * 2 + 10.dp, pairs.cardInTray * 2 + 20.dp, tray.value).roundToPx()
+                        .coerceIn(0, constraints.maxWidth)
+                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(width, placeable.height) { placeable.place(0, 0) }
+                } else Modifier.widthIn(max = 460.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ThemePairTray(
@@ -147,7 +168,7 @@ internal fun ThemePreviewPicker(
                     isLiveNow = !effectiveTheme.isDark(),
                     showTray = systemPairMode,
                     tray = tray,
-                    horizontalCards = true,
+                    horizontalCards = !paired,
                     themes = dayThemes,
                     settings = settings,
                     effectiveTheme = effectiveTheme,
@@ -161,7 +182,7 @@ internal fun ThemePreviewPicker(
                     isLiveNow = effectiveTheme.isDark(),
                     showTray = systemPairMode,
                     tray = tray,
-                    horizontalCards = true,
+                    horizontalCards = !paired,
                     themes = nightThemes,
                     settings = settings,
                     effectiveTheme = effectiveTheme,
@@ -436,7 +457,7 @@ private fun MiniLibrary(
 ) {
     Box(
         modifier = modifier
-            .aspectRatio(0.68f)
+            .aspectRatio(ThemePreviewShape)
             .clearAndSetSemantics { },
     ) {
         MiniLibraryCanvas(
@@ -444,12 +465,25 @@ private fun MiniLibrary(
             covers = covers,
             columns = columns,
             dark = dark,
-            selectionState = selectionState,
-            borderIdle = borderIdle,
-            borderChosen = borderChosen,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().drawnOnce(),
         )
+        Spacer(Modifier.matchParentSize().drawBehind {
+            drawChoiceOutline(selectionState.value, borderIdle, borderChosen, size.width / MiniUnits * MiniCorner)
+        })
         ChoiceBadge(selected, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** Drawn at one size and scaled to the one it gets: the pictures change their width in every frame of the trays. */
+private fun Modifier.drawnOnce() = layout { measurable, constraints ->
+    val width = MiniUnits.dp.roundToPx()
+    val picture = measurable.measure(Constraints.fixed(width, (width / ThemePreviewShape).roundToInt()))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        picture.placeWithLayer(0, 0) {
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = constraints.maxWidth / picture.width.toFloat()
+            scaleY = constraints.maxHeight / picture.height.toFloat()
+        }
     }
 }
 
@@ -459,9 +493,6 @@ private fun MiniLibraryCanvas(
     covers: PreviewCoverColors,
     columns: Int,
     dark: Boolean,
-    selectionState: State<Float>,
-    borderIdle: Color,
-    borderChosen: Color,
     modifier: Modifier,
 ) {
     val tilePalette = remember(covers) {
@@ -477,8 +508,8 @@ private fun MiniLibraryCanvas(
     Spacer(
         modifier = modifier
             .drawWithCache {
-                val u = size.width / 114f
-                val cardR = u * 15f
+                val u = size.width / MiniUnits
+                val cardR = u * MiniCorner
                 val padX = u * 8f
                 val padTop = u * 9f
                 val padBottom = u * 8f
@@ -711,12 +742,14 @@ private fun MiniLibraryCanvas(
                         size = Size(u * 11f, u * 3f),
                         cornerRadius = CornerRadius(u * 1.5f, u * 1.5f),
                     )
-
-                    drawChoiceOutline(selectionState.value, borderIdle, borderChosen, cardR)
                 }
             },
     )
 }
+
+/** The width of the picture and its corner, in its own units. */
+private const val MiniUnits = 114f
+private const val MiniCorner = 15f
 
 /** The outline of a pictured choice, [chosen] from 0 to 1. Read while drawing. */
 internal fun DrawScope.drawChoiceOutline(chosen: Float, idle: Color, active: Color, corner: Float) {
@@ -745,17 +778,25 @@ internal fun ChoiceLabel(
     text: String, selected: Boolean, chosen: State<Float>, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Text(
+    BasicText(
         text = text,
-        modifier = modifier,
-        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        // From the choice, not animated by itself: the host theme may be changing its colors right now.
-        color = lerp(scheme.onSurfaceVariant, scheme.primary, chosen.value.coerceIn(0f, 1f)),
-        textAlign = align,
+        modifier = if (align == TextAlign.Center) modifier.setOnce() else modifier,
+        style = MaterialTheme.typography.labelLarge.copy(
+            fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, textAlign = align,
+        ),
+        // From the choice, not animated by itself: the host theme may be changing its colors right now. Read while drawing.
+        color = { lerp(scheme.onSurfaceVariant, scheme.primary, chosen.value.coerceIn(0f, 1f)) },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** A line in the middle of a width that may be moving: while it fits, it is only moved along and not set again. */
+private fun Modifier.setOnce() = layout { measurable, constraints ->
+    val fits = measurable.maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth
+    val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = if (fits) Constraints.Infinity else constraints.maxWidth))
+    val width = maxOf(line.width, constraints.minWidth)
+    layout(width, line.height) { line.place((width - line.width) / 2, 0) }
 }
 
 /** A gap between two sizes, read while measuring: nothing is composed again as it moves. */

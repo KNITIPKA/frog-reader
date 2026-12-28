@@ -486,19 +486,20 @@ class SettingsRepository(
     suspend fun shouldShowWelcome(completedForLaunch: Boolean = false): Boolean =
         firstLaunch.shouldShowWelcome(completedForLaunch)
 
-    /** Commit only the welcome's choices before recording device-local completion. */
-    suspend fun completeWelcome(draft: AppSettings) {
+    /** Commit only the welcome's choices before recording device-local completion. A null [readingMode] was not touched. */
+    suspend fun completeWelcome(draft: AppSettings, readingMode: ReadingMode? = null) {
         ensureRestoreRecovered()
         firstLaunch.finish(draft) { selectedDraft ->
             preferences.edit { prefs ->
                 val selected = prefs.readAppSettings().withWelcomeChoices(selectedDraft)
                 prefs[Keys.readerChromeStyle] = selected.readerChromeStyle.name
-                prefs[Keys.startupDestination] = selected.startupDestination.name
                 prefs[Keys.appTheme] = selected.theme.name
                 prefs[Keys.followSystemTheme] = selected.followSystemTheme
                 prefs[Keys.lightThemeDefault] = selected.lightThemeDefault.name
                 prefs[Keys.darkThemeDefault] = selected.darkThemeDefault.name
                 prefs[Keys.dynamicColor] = selected.dynamicColor
+                prefs[Keys.volumeKeyPaging] = selected.volumeKeyPaging
+                if (readingMode != null) prefs[Keys.readingMode] = readingMode.name
             }
         }
     }

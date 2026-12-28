@@ -16,7 +16,6 @@ import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateState
 import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.lock.LockScreen
-import com.example.frogreader.ui.onboarding.WelcomeScreen
 import com.example.frogreader.ui.reader.pdf.PdfReaderSettings
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.settings.StorageSettingsContent
@@ -104,7 +103,5 @@ internal fun AppDriver.corners(theme: AppTheme) {
     restart()
     show { FrogReaderTheme(theme) { LockScreen {} } }
     shot("33_lock")
-    show { FrogReaderTheme(theme) { WelcomeScreen(AppSettings(), {}, {}) } }
-    shot("33_welcome")
     restart()
 }

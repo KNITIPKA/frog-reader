@@ -82,6 +82,30 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         settle()
     }
 
+    /** Gives the window a status bar and a navigation bar of these heights in dp, as a real phone has. */
+    fun systemBars(top: Int = 24, bottom: Int = 24) {
+        val root = roots().first()
+        val density = root.resources.displayMetrics.density
+        val status = android.view.WindowInsets.Type.statusBars()
+        val navigation = android.view.WindowInsets.Type.navigationBars()
+        val above = android.graphics.Insets.of(0, (top * density).toInt(), 0, 0)
+        val below = android.graphics.Insets.of(0, 0, 0, (bottom * density).toInt())
+        root.dispatchApplyWindowInsets(
+            android.view.WindowInsets.Builder()
+                .setInsets(status, above).setInsetsIgnoringVisibility(status, above)
+                .setInsets(navigation, below).setInsetsIgnoringVisibility(navigation, below)
+                .build(),
+        )
+        settle()
+    }
+
+    /** How many pixels the page on the screen can be scrolled down: 0 when all of it is seen at once. */
+    fun hiddenBelow(): Float {
+        val width = roots().first().width
+        return nodes().filter { it.positionInRoot.x in 0f..<width.toFloat() && it.size.width > width / 2 }
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() }.maxOrNull() ?: 0f
+    }
+
     /** Gives the window a keyboard [height] pixels tall, or takes it away: this machine never shows one. */
     fun keyboard(height: Int) {
         val type = android.view.WindowInsets.Type.ime()

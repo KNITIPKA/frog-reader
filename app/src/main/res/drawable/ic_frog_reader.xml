@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The frog of the app icon (ic_frogus_foreground) as shapes, sharp at any size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="190dp" android:height="199.5dp" android:viewportWidth="1440" android:viewportHeight="1512">
+    <path android:fillColor="#90E0AE" android:pathData="M720 160 C 660 160 610 170 565 188 L 380 262 L 190 568 C 140 625 118 665 118 712 C 118 760 145 795 190 828 C 215 846 240 862 270 878 L 720 1115 Z" />
+    <path android:fillColor="#82D2A0" android:pathData="M 720 160 C 780 160 830 170 875 188 L 1060 262 L 1250 568 C 1300 625 1322 665 1322 712 C 1322 760 1295 795 1250 828 C 1225 846 1200 862 1170 878 L 720 1115 Z" />
+    <path android:fillColor="#84D3A2" android:pathData="M 190 826 C 262 838 330 868 400 904 L 720 1072 L 720 1115 L 270 878 C 240 862 215 846 190 828 Z" />
+    <path android:fillColor="#77C596" android:pathData="M 1250 826 C 1178 838 1110 868 1040 904 L 720 1072 L 720 1115 L 1170 878 C 1200 862 1225 846 1250 828 Z" />
+    <path android:fillColor="#90E0AE" android:pathData="M188 262A192 192 0 1 1 572 262A192 192 0 1 1 188 262Z" />
+    <path android:fillColor="#80CF9E" android:pathData="M190 312A190 190 0 1 1 570 312A190 190 0 1 1 190 312Z" />
+    <path android:fillColor="#90E0AE" android:pathData="M868 262A192 192 0 1 1 1252 262A192 192 0 1 1 868 262Z" />
+    <path android:fillColor="#80CF9E" android:pathData="M870 312A190 190 0 1 1 1250 312A190 190 0 1 1 870 312Z" />
+    <path android:strokeColor="#0B0B0B" android:strokeWidth="46" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M612 392 Q 720 318 828 392" />
+    <path android:fillColor="#FAFAFA" android:pathData="M156 409A224 224 0 1 1 604 409A224 224 0 1 1 156 409Z" />
+    <path android:fillColor="#EFEFEF" android:pathData="M533.8 246.2A224 224 0 1 1 217.2 562.8Z" />
+    <path android:strokeColor="#0B0B0B" android:strokeWidth="46" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M156 409A224 224 0 1 1 604 409A224 224 0 1 1 156 409Z" />
+    <path android:fillColor="#FAFAFA" android:pathData="M836 409A224 224 0 1 1 1284 409A224 224 0 1 1 836 409Z" />
+    <path android:fillColor="#EFEFEF" android:pathData="M1211.2 243.8A224 224 0 1 1 894.8 560.2Z" />
+    <path android:strokeColor="#0B0B0B" android:strokeWidth="46" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M836 409A224 224 0 1 1 1284 409A224 224 0 1 1 836 409Z" />
+    <path android:strokeColor="#134A34" android:strokeWidth="29" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M246 774 Q 720 634 1194 774" />
+    <path android:fillColor="#FAFAFA" android:pathData="M 248 958 L 480 1048 C 640 1108 712 1195 720 1316 L 720 1372 L 660 1372 L 560 1290 L 130 1092 Z" />
+    <path android:fillColor="#FAFAFA" android:pathData="M 1192 958 L 960 1048 C 800 1108 728 1195 720 1316 L 720 1372 L 780 1372 L 880 1290 L 1310 1092 Z" />
+    <path android:fillColor="#EDEDED" android:pathData="M 176 1049 L 510 1181 C 600 1218 660 1280 670 1372 L 640 1360 L 560 1290 L 130 1092 Z" />
+    <path android:fillColor="#EDEDED" android:pathData="M 1264 1049 L 930 1181 C 840 1218 780 1280 770 1372 L 800 1360 L 880 1290 L 1310 1092 Z" />
+    <path android:strokeColor="#1A4F38" android:strokeWidth="64" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 86 1131 L 580 1346 C 612 1356 620 1372 632 1386 C 648 1412 672 1422 720 1422 C 768 1422 792 1412 808 1386 C 820 1366 828 1356 860 1346 L 1354 1131" />
+    <path android:strokeColor="#8FDDAC" android:strokeWidth="66" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 86 1110 L 580 1309 C 612 1322 620 1346 632 1366 C 648 1392 672 1402 720 1402 C 768 1402 792 1392 808 1366 C 820 1346 828 1322 860 1309 L 1354 1110" />
+</vector>

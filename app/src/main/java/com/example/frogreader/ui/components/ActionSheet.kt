@@ -229,6 +229,9 @@ internal fun SheetPrimary(title: String, detail: String?, onClick: () -> Unit, v
 internal fun SheetQuickButton(
     @DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     first: Boolean = false, last: Boolean = false, topRounded: Boolean = false, active: Boolean = false,
+    /** Rows follow right under the buttons: only the top corners are round. */
+    joined: Boolean = false,
+    color: Color = MaterialTheme.colorScheme.sheetControl,
 ) {
     val colors = MaterialTheme.colorScheme
     val start = if (first) 22.dp else 6.dp
@@ -236,8 +239,8 @@ internal fun SheetQuickButton(
     val touch = remember { MutableInteractionSource() }
     Surface(
         onClick, modifier.pressScale(touch), interactionSource = touch,
-        shape = RoundedCornerShape(if (topRounded) start else 6.dp, if (topRounded) end else 6.dp, end, start),
-        color = if (active) colors.highlightSurface else colors.sheetControl,
+        shape = RoundedCornerShape(if (topRounded) start else 6.dp, if (topRounded) end else 6.dp, if (joined) 6.dp else end, if (joined) 6.dp else start),
+        color = if (active) colors.highlightSurface else color,
         contentColor = if (active) colors.onHighlightSurface else colors.onSurface,
     ) {
         Column(Modifier.heightIn(min = 62.dp).padding(horizontal = 6.dp, vertical = 8.dp),
@@ -266,6 +269,8 @@ internal fun SheetRow(
     detail: String? = null, value: String? = null,
     tone: SheetTone = SheetTone.NORMAL, active: Boolean = false, enabled: Boolean = true,
     chipColor: Color? = null, @DrawableRes trailing: Int? = R.drawable.ic_fr_chevron_right,
+    /** Rows on a page, not in a panel, take the color of its cards. */
+    color: Color = MaterialTheme.colorScheme.sheetControl,
 ) {
     val colors = MaterialTheme.colorScheme
     val danger = tone == SheetTone.DANGER
@@ -281,7 +286,7 @@ internal fun SheetRow(
         color = when {
             danger -> lerp(colors.floatingSurface, colors.error, .10f)
             active -> colors.highlightSurface
-            else -> colors.sheetControl
+            else -> color
         },
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = if (icon == null) 16.dp else 11.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

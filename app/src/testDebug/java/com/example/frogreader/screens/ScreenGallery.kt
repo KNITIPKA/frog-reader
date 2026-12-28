@@ -765,6 +765,8 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         },
         // The pages that no other scenario opens, to compare their buttons, icons and cards.
         "settings-pages" to { settingsPages(theme) },
+        "welcome" to { welcome(app, theme) },
+        "welcome-sizes" to { welcomeHiddenTheme(); welcomeSizes(theme) },
         "corners" to { corners(theme) },
         "selection" to { selectionMenus(theme) },
         "book-quotes" to { bookQuotes(theme) },

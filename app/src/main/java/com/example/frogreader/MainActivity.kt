@@ -23,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,7 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -63,7 +63,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -91,6 +90,8 @@ import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.LightThemeDefault
+import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.ReadingMode
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StartupDestination
 import com.example.frogreader.data.effectiveTheme
@@ -112,10 +113,7 @@ import com.example.frogreader.ui.library.LibraryHero
 import com.example.frogreader.ui.library.LibraryScreen
 import com.example.frogreader.ui.library.LibraryViewModel
 import com.example.frogreader.ui.library.ScanFolderScreen
-import com.example.frogreader.ui.library.buildEntries
 import com.example.frogreader.ui.library.libraryHeaderCorner
-import com.example.frogreader.ui.library.prepareLibraryCovers
-import com.example.frogreader.ui.library.welcomeCoverBooks
 import com.example.frogreader.ui.lock.LockScreen
 import com.example.frogreader.ui.lock.LockViewModel
 import com.example.frogreader.ui.motion.FrogMotion
@@ -153,6 +151,7 @@ import com.example.frogreader.ui.nav.openBook
 import com.example.frogreader.ui.nav.openPassages
 import com.example.frogreader.ui.nav.passagesBook
 import com.example.frogreader.ui.nav.reportsReaderScreen
+import com.example.frogreader.ui.onboarding.WelcomeDockPage
 import com.example.frogreader.ui.onboarding.WelcomeScreen
 import com.example.frogreader.ui.profile.ProfileScreen
 import com.example.frogreader.ui.profile.ProfileSearchScreen
@@ -168,14 +167,13 @@ import com.example.frogreader.ui.settings.rememberInstallUpdate
 import com.example.frogreader.ui.stats.StatsScreen
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import com.example.frogreader.ui.theme.MaterialTypography
+import com.example.frogreader.ui.theme.ThemeWhenSeen
 import com.example.frogreader.ui.theme.appColorScheme
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.sided
 import com.example.frogreader.ui.tracker.TrackerScreen
 import com.example.frogreader.widget.ContinueReadingWidget
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -350,17 +348,16 @@ class MainActivity : ComponentActivity() {
             val welcomeScope = rememberCoroutineScope()
             // Only welcome-owned fields are saved as a draft; unrelated preferences remain live.
             var draftChrome by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
-            var draftDestination by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftTheme by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftFollowSystem by rememberSaveable(welcomeLaunch) { mutableStateOf<Boolean?>(null) }
             var draftLightDefault by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftDarkDefault by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             var draftDynamicColor by rememberSaveable(welcomeLaunch) { mutableStateOf<Boolean?>(null) }
+            var draftVolumeKeys by rememberSaveable(welcomeLaunch) { mutableStateOf<Boolean?>(null) }
+            var draftReadingMode by rememberSaveable(welcomeLaunch) { mutableStateOf<String?>(null) }
             val welcomeDraft = settings?.copy(
                 readerChromeStyle = draftChrome?.let(ReaderChromeStyle::valueOf)
                     ?: settings.readerChromeStyle,
-                startupDestination = draftDestination?.let(StartupDestination::valueOf)
-                    ?: settings.startupDestination,
                 theme = draftTheme?.let(AppTheme::valueOf) ?: settings.theme,
                 followSystemTheme = draftFollowSystem ?: settings.followSystemTheme,
                 lightThemeDefault = draftLightDefault?.let(LightThemeDefault::valueOf)
@@ -368,6 +365,7 @@ class MainActivity : ComponentActivity() {
                 darkThemeDefault = draftDarkDefault?.let(DarkThemeDefault::valueOf)
                     ?: settings.darkThemeDefault,
                 dynamicColor = draftDynamicColor ?: settings.dynamicColor,
+                volumeKeyPaging = draftVolumeKeys ?: settings.volumeKeyPaging,
             )
             LaunchedEffect(welcomeLaunch) {
                 if (welcomeRequired != null) return@LaunchedEffect
@@ -393,8 +391,9 @@ class MainActivity : ComponentActivity() {
             val theme = appearance?.effectiveTheme(systemDark) ?: bootTheme
             val dynamicColor = appearance?.dynamicColor ?: bootDynamicColor
 
-            // Resolve LAST_BOOK after welcome saves, once per activity launch. Saveable state
-            // preserves the original start across recreation and subsequent preference changes.
+            // Resolve LAST_BOOK once per activity launch. Saveable state preserves the original
+            // start across recreation and subsequent preference changes. The setup always ends
+            // in the library, which already lies under it.
             var startupResolved by rememberSaveable { mutableStateOf(false) }
             var startupReaderBookId by rememberSaveable { mutableStateOf<String?>(null) }
             val immediateLibraryStart = !startupResolved &&
@@ -426,69 +425,19 @@ class MainActivity : ComponentActivity() {
             // Kept above the lock gate so a background re-lock does not throw
             // away the navigation stack and replay the startup destination.
             val navController = rememberNavController()
-            val coverPreparation = remember(welcomeLaunch) {
-                welcomeScope.async(start = CoroutineStart.LAZY) {
-                    withContext(Dispatchers.IO) {
-                        app.bookRepository.awaitLoaded()
-                        val currentBooks = app.bookRepository.books.value
-                        val currentEntries = buildEntries(currentBooks, app.bookRepository.shelves.value)
-                        prepareLibraryCovers(
-                            app,
-                            welcomeCoverBooks(currentBooks, currentEntries)
-                                .mapNotNull(app.bookRepository::coverFileFor),
-                        )
-                    }
-                }
-            }
-            DisposableEffect(coverPreparation) {
-                onDispose { coverPreparation.cancel() }
-            }
-            LaunchedEffect(welcomeRequired, coverPreparation) {
-                if (welcomeRequired == true) coverPreparation.start()
-            }
-            var preparingNavigation by remember(welcomeLaunch) { mutableStateOf(false) }
-            val navigationLaidOut = remember(welcomeLaunch) { CompletableDeferred<Unit>() }
             val completeWelcome: (AppSettings) -> Unit = { selected ->
                 if (!savingWelcome) {
                     savingWelcome = true
                     welcomeError = null
                     welcomeScope.launch {
                         try {
-                            app.settingsRepository.completeWelcome(selected)
-                            if (!startupResolved) {
-                                startupReaderBookId = withContext(Dispatchers.IO) {
-                                    if (selected.startupDestination == StartupDestination.LAST_BOOK) {
-                                        app.bookRepository.awaitLoaded()
-                                        app.bookRepository.books.value.asSequence()
-                                            .filter { it.fileName != null && it.lastOpenedAtMillis != null }
-                                            .maxByOrNull { it.lastOpenedAtMillis ?: Long.MIN_VALUE }?.id
-                                    } else null
-                                }
-                                startupResolved = true
-                            }
-                            if (startupReaderBookId == null) {
-                                try {
-                                    coverPreparation.await()
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    // Image preparation is best effort; saving preferences
-                                    // must still allow entry if a local cover cannot be read.
-                                }
-                                // Mount navigation under the opaque welcome surface. Keep
-                                // the same composition alive when that surface is removed.
-                                preparingNavigation = true
-                                navigationLaidOut.await()
-                                // Layout precedes drawing; allow the prepared image painters
-                                // and navigation's initial back stack to reach a drawn frame.
-                                withFrameNanos { }
-                            }
+                            app.settingsRepository.completeWelcome(selected, draftReadingMode?.let(ReadingMode::valueOf))
+                            startupResolved = true
                             welcomeCompletedForLaunch = true
                             welcomeRequired = false
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            preparingNavigation = false
                             welcomeError = getString(R.string.welcome_save_error)
                         } finally {
                             savingWelcome = false
@@ -558,10 +507,13 @@ class MainActivity : ComponentActivity() {
                     LocalHapticFeedback provides haptics,
                     LocalFrogHaptics provides rememberFrogHaptics(settings?.haptics == true),
                 ) {
+                    val ground = MaterialTheme.colorScheme.surface
+                    val locked = settings?.appLock == true && !lockViewModel.unlocked
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface),
+                            // The setup fills the screen by itself: painting it twice only costs a slow GPU time.
+                            .drawBehind { if (welcomeRequired != true || locked) drawRect(ground) },
                     ) {
                         when {
                             // Still waiting on DataStore. The splash is holding
@@ -570,63 +522,58 @@ class MainActivity : ComponentActivity() {
 
                             else -> {
                                 val showingWelcome = welcomeRequired == true
-                                val locked = settings.appLock && !lockViewModel.unlocked
                                 // Nothing of the library exists behind the lock until it opens.
-                                if (!locked && effectiveStartupResolved && (!showingWelcome || preparingNavigation)) {
-                                    Box(
-                                        if (showingWelcome) Modifier.clearAndSetSemantics { }
-                                        else Modifier,
+                                if (!locked && (showingWelcome || effectiveStartupResolved)) {
+                                    AppNavigation(
+                                        navController = navController,
+                                        startupReaderBookId = startupReaderBookId,
+                                        compactList = settings.compactList,
+                                        libraryColumns = settings.libraryColumns.coerceIn(3, 5),
+                                        searchCorner = libraryHeaderCorner(settings.viewMode, settings.libraryColumns),
+                                        theme = theme,
+                                        active = !showingWelcome,
+                                        updates = updates,
+                                        onInstallUpdate = installUpdate,
                                     ) {
-                                        AppNavigation(
-                                            navController = navController,
-                                            startupReaderBookId = startupReaderBookId,
-                                            compactList = settings.compactList,
-                                            libraryColumns = settings.libraryColumns.coerceIn(3, 5),
-                                            searchCorner = libraryHeaderCorner(settings.viewMode, settings.libraryColumns),
-                                            theme = theme,
-                                            active = !showingWelcome,
-                                            onNavigationLaidOut = { navigationLaidOut.complete(Unit) },
-                                            updates = updates,
-                                            onInstallUpdate = installUpdate,
-                                        )
+                                        AnimatedVisibility(
+                                            visible = showingWelcome,
+                                            enter = EnterTransition.None,
+                                            exit = FrogMotion.zoomOut(),
+                                        ) {
+                                            val reader by app.settingsRepository.settings.collectAsState(ReaderSettings())
+                                            WelcomeScreen(
+                                                settings = welcomeDraft ?: settings,
+                                                onSettingsChange = { selected ->
+                                                    if (!savingWelcome && showingWelcome) {
+                                                        draftChrome = selected.readerChromeStyle.name
+                                                        draftTheme = selected.theme.name
+                                                        draftFollowSystem = selected.followSystemTheme
+                                                        draftLightDefault = selected.lightThemeDefault.name
+                                                        draftDarkDefault = selected.darkThemeDefault.name
+                                                        draftDynamicColor = selected.dynamicColor
+                                                        draftVolumeKeys = selected.volumeKeyPaging
+                                                        welcomeError = null
+                                                    }
+                                                },
+                                                onFinish = {
+                                                    if (showingWelcome) completeWelcome(welcomeDraft ?: settings)
+                                                },
+                                                readingMode = draftReadingMode?.let(ReadingMode::valueOf) ?: reader.readingMode,
+                                                onReadingMode = { mode ->
+                                                    if (!savingWelcome && showingWelcome) draftReadingMode = mode.name
+                                                },
+                                                open = showingWelcome,
+                                                isSaving = savingWelcome,
+                                                errorMessage = welcomeError,
+                                            )
+                                        }
                                     }
-                                }
-                                AnimatedVisibility(
-                                    visible = showingWelcome && !locked,
-                                    enter = EnterTransition.None,
-                                    exit = FrogMotion.zoomOut(),
-                                ) {
-                                    WelcomeScreen(
-                                        settings = welcomeDraft ?: settings,
-                                        onSettingsChange = { selected ->
-                                            if (!savingWelcome && showingWelcome) {
-                                                draftChrome = selected.readerChromeStyle.name
-                                                draftDestination = selected.startupDestination.name
-                                                draftTheme = selected.theme.name
-                                                draftFollowSystem = selected.followSystemTheme
-                                                draftLightDefault = selected.lightThemeDefault.name
-                                                draftDarkDefault = selected.darkThemeDefault.name
-                                                draftDynamicColor = selected.dynamicColor
-                                                welcomeError = null
-                                            }
-                                        },
-                                        onContinue = {
-                                            if (showingWelcome) completeWelcome(welcomeDraft ?: settings)
-                                        },
-                                        isSaving = savingWelcome,
-                                        errorMessage = welcomeError,
-                                    )
                                 }
                                 AnimatedVisibility(
                                     visible = locked,
                                     enter = EnterTransition.None,
                                     exit = FrogMotion.zoomOut(),
                                 ) { LockScreen(onUnlocked = { lockViewModel.unlocked = true }) }
-                                if (showingWelcome && !locked) {
-                                    // Hidden navigation must not respond to Back while the
-                                    // welcome screen owns interaction, especially during save.
-                                    BackHandler { if (!savingWelcome) finish() }
-                                }
                             }
                         }
                     }
@@ -702,10 +649,12 @@ class MainActivity : ComponentActivity() {
         navController: NavHostController,
         startupReaderBookId: String?,
         theme: AppTheme,
+        /** Off while the first setup covers the library: files and widget taps wait until it is over. */
         active: Boolean,
-        onNavigationLaidOut: () -> Unit,
         updates: GitHubUpdates?,
         onInstallUpdate: () -> Unit,
+        /** Lies over every screen and under the dock, which it borrows. */
+        setup: @Composable () -> Unit,
     ) {
         val pagerState = rememberPagerState(initialPage = 0) { 2 }
         val coroutineScope = rememberCoroutineScope()
@@ -720,12 +669,6 @@ class MainActivity : ComponentActivity() {
         val backStackEntry by navController.currentBackStackEntryAsState()
         val destination = backStackEntry?.destination
         var navigationHasLayout by remember { mutableStateOf(false) }
-        LaunchedEffect(navigationHasLayout, backStackEntry, active) {
-            if (!active && navigationHasLayout && backStackEntry != null) {
-                withFrameNanos { }
-                onNavigationLaidOut()
-            }
-        }
         // Null for the first frame, before the start destination reaches the
         // back stack. Mirror that destination so the bottom bar never flashes
         // over a reader-first launch.
@@ -736,7 +679,8 @@ class MainActivity : ComponentActivity() {
         opening.putBack = { navController.popBackStack() }
         // A book held by a finger has not been opened yet: around it everything stays as it is in the library.
         val onTopLevel = opening.lifted || destination?.isTopLevel() ?: startsInLibrary
-        val dockHost = remember { DockHost() }
+        // The setup already holds the dock in the first frame, so the tabs of the library never show before it.
+        val dockHost = remember { DockHost().apply { if (!active) openPage(WelcomeDockPage) } }
         fun openReading(logId: String) {
             val repository = (application as FrogReaderApp).bookRepository
             val linked = repository.readingLog.value.firstOrNull { it.id == logId }?.linkedBookId
@@ -1014,12 +958,16 @@ class MainActivity : ComponentActivity() {
             // of its own transition. The screens that need clearance
             // take it as content padding instead, so their scrolling
             // content clears the bar while their background does not.
-            AppPages(
+            // The setup changes the theme over it. It follows once nobody would see a dropped frame.
+            ThemeWhenSeen(hidden = !active) { AppPages(
                 navController = navController,
                 startDestination = startupReaderBookId?.let { ReaderRoute(it) } ?: LibraryRoute,
                 modifier = Modifier.fillMaxSize().reportsReaderScreen(app).onGloballyPositioned {
                     navigationHasLayout = it.size.width > 0 && it.size.height > 0
-                },
+                }
+                    // Under the setup it is ready but not painted. As a layer it keeps what it has drawn for the moment it shows.
+                    .graphicsLayer { alpha = if (active) 1f else 0f }
+                    .then(if (active) Modifier else Modifier.clearAndSetSemantics {}),
                 animate = active,
             ) {
                 page<LibraryRoute> {
@@ -1439,7 +1387,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-            }
+            } }
 
             // Above every screen: a book opened from another app can arrive while the reader is open.
             DockPage(stringResource(R.string.preview_add), offered, onBack = { libraryViewModel?.answerOffer(false) }) { staged ->
@@ -1460,6 +1408,7 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
+            setup()
         } }
 
         // Hosted here rather than inside the library screen: a book
