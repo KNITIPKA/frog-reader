@@ -15,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.db.BookReadingTime
@@ -33,13 +34,12 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.library.BookCover
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
+import com.example.frogreader.ui.stats.insights.InsightGroup
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
-import com.example.frogreader.ui.theme.highlightSurface
-import com.example.frogreader.ui.theme.onHighlightSurface
 import java.io.File
 import java.time.LocalDate
-import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -59,7 +59,7 @@ internal fun Overview(
     val finishedThisYear = remember(today, log) { finishedIn(Period.YEAR, Period.YEAR.start(today), today, log) }
 
     // 1. Reading Style Portrait Banner
-    ReadingPortrait(stats = stats, today = today, rhythm = history?.overview?.rhythm, ready = history != null)
+    ReadingPortrait(stats = stats, today = today)
 
     // 2. Paired 2-Column Hero KPIs (Total reading | Books finished)
     Row(
@@ -75,7 +75,7 @@ internal fun Overview(
             iconRes = R.drawable.ic_fr_clock,
             label = stringResource(R.string.stats_total_reading),
             value = totalDisplay,
-            subtitle = pluralStringResource(R.plurals.stats_active_days_count, totalActiveDays, totalActiveDays),
+            subtitle = pluralText(R.plurals.stats_active_days_count, totalActiveDays, totalActiveDays),
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         OverviewKpiTile(
@@ -105,15 +105,22 @@ private fun OverviewInsights(
     val colors = MaterialTheme.colorScheme
     val insights = history.overview
 
-    // 3. Personal Insights Group (derived strictly from real data)
-    OverviewMagicGroup(
-        insights = insights,
-        stats = stats,
-        today = today,
-        onOpenBookReading = onOpenBookReading,
-    )
+    // 3. What the reader's own history has to tell today
+    if (insights.insights.isNotEmpty()) {
+        val traces = (LocalContext.current.applicationContext as? FrogReaderApp)?.readingTraces
+        InsightGroup(
+            insights = insights.insights, books = history.books, covers = history.covers,
+            onSeen = { traces?.seen(it.name, today) },
+            onOpen = onOpenBookReading?.let { open ->
+                { insight, bookId ->
+                    traces?.opened(insight.kind.name)
+                    open(bookId, history.books[bookId]?.activeReadingLogId)
+                }
+            },
+        )
+    }
 
-    // 4. Couldn't Put Down Top-Book Card
+    // 4. The book read for the longest time
     val topEntry = insights.topBooks.firstOrNull()
     if (topEntry != null) {
         OverviewTopBookCard(
@@ -250,332 +257,6 @@ private fun OverviewKpiTile(
 }
 
 @Composable
-private fun OverviewMagicGroup(
-    insights: OverviewInsightsData,
-    stats: ReadingStats,
-    today: LocalDate,
-    onOpenBookReading: ((bookId: String, readingId: String?) -> Unit)?,
-) {
-    val colors = MaterialTheme.colorScheme
-    val hasLateInsight = insights.lateNightCount > 0 && insights.latestNightClock != null
-    val peakHour = remember(insights.rhythm) {
-        val max = insights.rhythm?.hours?.maxOrNull() ?: 0L
-        if (max > 0L) insights.rhythm?.hours?.indexOf(max) else null
-    }
-    val hasFirstCard = hasLateInsight || peakHour != null
-    val hasMoodSplit = insights.dayMoodBook != null && insights.nightMoodBook != null
-
-    val weekendSharePct = remember(stats, today) {
-        val totals = weekdayTotals(stats, today)
-        val sum = totals.sum()
-        if (sum > 0L) ((totals.takeLast(2).sum() * 100L) / sum).toInt() else 0
-    }
-    val hasSecondCard = hasMoodSplit || weekendSharePct >= 55
-
-    if (!hasFirstCard && !hasSecondCard) return
-
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        if (hasFirstCard) {
-            val shape = if (hasSecondCard) {
-                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-            } else {
-                RoundedCornerShape(24.dp)
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = shape,
-                color = colors.cardSurface,
-                tonalElevation = 0.dp,
-            ) {
-                Column(
-                    Modifier.padding(15.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (hasLateInsight) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.stats_insight_late_eyebrow),
-                                fontSize = 11.sp,
-                                letterSpacing = 0.7.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.primary,
-                            )
-                            Row(
-                                Modifier
-                                    .background(colors.highlightSurface, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    frogIcon(R.drawable.ic_fr_moon_star),
-                                    null,
-                                    Modifier.size(13.dp),
-                                    tint = colors.onHighlightSurface,
-                                )
-                                Text(
-                                    insights.latestNightClock.orEmpty(),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onHighlightSurface,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                )
-                            }
-                        }
-                        val lateTitle = if (insights.pastMidnightCount > 0) {
-                            pluralStringResource(
-                                R.plurals.stats_insight_past_midnight,
-                                insights.pastMidnightCount,
-                                insights.pastMidnightCount,
-                            )
-                        } else {
-                            pluralStringResource(
-                                R.plurals.stats_insight_late_sessions,
-                                insights.lateNightCount,
-                                insights.lateNightCount,
-                            )
-                        }
-                        Text(
-                            lateTitle,
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                        val lateSub = if (!insights.latestNightTopic.isNullOrBlank()) {
-                            stringResource(
-                                R.string.stats_insight_latest_finish_topic,
-                                insights.latestNightClock.orEmpty(),
-                                insights.latestNightTopic,
-                            )
-                        } else {
-                            stringResource(R.string.stats_insight_latest_finish, insights.latestNightClock.orEmpty())
-                        }
-                        Text(
-                            lateSub,
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else if (peakHour != null && insights.rhythm != null) {
-                        val clock = String.format(Locale.ENGLISH, "%02d:00", peakHour)
-                        val isDay = peakHour in 6..17
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.stats_insight_peak_eyebrow),
-                                fontSize = 11.sp,
-                                letterSpacing = 0.7.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.primary,
-                            )
-                            Row(
-                                Modifier
-                                    .background(colors.highlightSurface, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    frogIcon(if (isDay) R.drawable.ic_fr_sun else R.drawable.ic_fr_moon_star),
-                                    null,
-                                    Modifier.size(13.dp),
-                                    tint = colors.onHighlightSurface,
-                                )
-                                Text(
-                                    clock,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onHighlightSurface,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                )
-                            }
-                        }
-                        Text(
-                            stringResource(R.string.stats_insight_peak_title, clock),
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                        Text(
-                            stringResource(R.string.stats_insight_peak_sub, readingTime(insights.rhythm.hours[peakHour])),
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (hasSecondCard) {
-            val shape = if (hasFirstCard) {
-                RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-            } else {
-                RoundedCornerShape(24.dp)
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = shape,
-                color = colors.cardSurface,
-                tonalElevation = 0.dp,
-            ) {
-                Column(
-                    Modifier.padding(15.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (hasMoodSplit && insights.dayMoodBook != null && insights.nightMoodBook != null) {
-                        Text(
-                            stringResource(R.string.stats_insight_moods_eyebrow),
-                            fontSize = 11.sp,
-                            letterSpacing = 0.7.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                        )
-                        Text(
-                            stringResource(R.string.stats_insight_moods_title),
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                        MoodBookRow(
-                            iconRes = R.drawable.ic_fr_sun,
-                            whenLabel = stringResource(R.string.stats_insight_daytime),
-                            book = insights.dayMoodBook,
-                            onClick = onOpenBookReading?.let { open ->
-                                { open(insights.dayMoodBook.id, insights.dayMoodBook.activeReadingLogId) }
-                            },
-                        )
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                        MoodBookRow(
-                            iconRes = R.drawable.ic_fr_moon_star,
-                            whenLabel = stringResource(R.string.stats_insight_late_night),
-                            book = insights.nightMoodBook,
-                            onClick = onOpenBookReading?.let { open ->
-                                { open(insights.nightMoodBook.id, insights.nightMoodBook.activeReadingLogId) }
-                            },
-                        )
-                    } else {
-                        val weekdayPct = 100 - weekendSharePct
-                        Text(
-                            stringResource(R.string.stats_insight_weekend_eyebrow),
-                            fontSize = 11.sp,
-                            letterSpacing = 0.7.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                        )
-                        Text(
-                            stringResource(R.string.stats_insight_weekend_title, weekendSharePct),
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .weight(weekendSharePct.coerceAtLeast(1).toFloat())
-                                    .fillMaxHeight()
-                                    .background(colors.primary),
-                            )
-                            Box(
-                                Modifier
-                                    .weight(weekdayPct.coerceAtLeast(1).toFloat())
-                                    .fillMaxHeight()
-                                    .background(colors.cardInsetSurface),
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                "${stringResource(R.string.fr_weekend)} $weekendSharePct%",
-                                fontSize = 12.sp,
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            )
-                            Text(
-                                "${stringResource(R.string.fr_weekdays)} $weekdayPct%",
-                                fontSize = 12.sp,
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoodBookRow(
-    iconRes: Int,
-    whenLabel: String,
-    book: Book,
-    onClick: (() -> Unit)?,
-) {
-    val colors = MaterialTheme.colorScheme
-    val tag = book.genres.firstOrNull()?.takeIf { it.isNotBlank() }
-        ?: book.author?.takeIf { it.isNotBlank() }
-    val subtitle = if (tag != null) "$whenLabel · $tag" else whenLabel
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.highlightSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(frogIcon(iconRes), null, Modifier.size(19.dp), tint = colors.onHighlightSurface)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                book.title,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                subtitle,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 private fun OverviewTopBookCard(
     entry: BookReadingTime,
     book: Book?,
@@ -675,7 +356,7 @@ private fun OverviewTopBookCard(
                         )
                         if (sessionCount > 0) {
                             Text(
-                                "· " + pluralStringResource(R.plurals.stats_sessions_count, sessionCount, sessionCount),
+                                "· " + pluralText(R.plurals.stats_sessions_count, sessionCount, sessionCount),
                                 fontSize = 12.sp,
                                 color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),

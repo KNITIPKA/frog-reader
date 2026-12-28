@@ -8,6 +8,8 @@ import androidx.room3.RoomDatabase
         ShelfEntity::class,
         ReadingInterval::class,
         SessionMark::class,
+        ReadingTrace::class,
+        InsightView::class,
         BookEntity::class,
         BookProgressEntity::class,
         QuoteEntity::class,
@@ -23,11 +25,12 @@ import androidx.room3.RoomDatabase
         ReadingQueueFtsEntity::class,
         ReadingLogFtsEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class FrogReaderDatabase : RoomDatabase() {
     abstract fun intervalDao(): IntervalDao
+    abstract fun traceDao(): TraceDao
     abstract fun bookDao(): BookDao
     abstract fun shelfDao(): ShelfDao
     abstract fun passagesDao(): PassagesDao

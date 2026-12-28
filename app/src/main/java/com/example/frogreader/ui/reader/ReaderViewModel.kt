@@ -14,6 +14,7 @@ import com.example.frogreader.data.ReadingRestart
 import com.example.frogreader.data.IndexedBookSession
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.SettingsRepository
+import com.example.frogreader.data.db.TraceKind
 import com.example.frogreader.data.translation.ExternalTextAction
 import com.example.frogreader.data.restoreBookFontSiblings
 import com.example.frogreader.data.model.Book
@@ -185,6 +186,8 @@ class ReaderViewModel(
     private val nowMillis: () -> Long = android.os.SystemClock::elapsedRealtime,
     /** The reader comes for a certain place, or Android has brought the screen back as it was. */
     private var keepsPlace: Boolean = false,
+    /** Takes what was noticed about the reading, for Statistics. */
+    recordTraces: (() -> List<com.example.frogreader.data.db.ReadingTrace>) -> Unit = {},
 ) : ViewModel() {
 
     private var opened = !prepared
@@ -734,6 +737,7 @@ class ReaderViewModel(
         target: ReaderReturnLocation? = null,
     ) {
         navigationSession.remember(location, temporary, systemBack, followed, target)
+        if (location is ReaderReturnLocation.Main && (target == null || target is ReaderReturnLocation.Main)) tracer.leap()
     }
 
     private fun textBetweenPlaces(from: ReaderPlace, to: ReaderPlace): Int {
@@ -749,6 +753,11 @@ class ReaderViewModel(
         }
     }
 
+    private val tracer = ReadingTracer(
+        bookId, ReaderTracedText { _state.value as? ReaderState.Ready }, nowMillis,
+        enabled = { opened && !earlier.isEarlier && !_restartingReading.value }, write = recordTraces,
+    )
+
     internal fun retainMarkdownLinkedBookOrigin(location: ReaderReturnLocation) {
         markdownLinkedBookOrigin = location
     }
@@ -756,7 +765,7 @@ class ReaderViewModel(
     internal fun takeMarkdownLinkedBookOrigin(): ReaderReturnLocation? =
         markdownLinkedBookOrigin.also { markdownLinkedBookOrigin = null }
 
-    fun takeNavigationOrigin(): ReaderReturnLocation? = navigationSession.take()
+    fun takeNavigationOrigin(): ReaderReturnLocation? = navigationSession.take()?.also { tracer.leap(back = true) }
 
     fun clearNavigationHistory() = navigationSession.clear()
 
@@ -767,6 +776,8 @@ class ReaderViewModel(
         currentScrollOffset = scrollOffset
         currentCharOffset = charOffset
         navigationSession.observe(flatIndex, charOffset)
+        // A quick opening counts its places from another beginning than the whole book.
+        if ((_state.value as? ReaderState.Ready)?.epubOpening == null) tracer.moved(ReaderPlace(flatIndex, charOffset), observedFraction)
     }
 
     /**
@@ -1947,6 +1958,7 @@ class ReaderViewModel(
     private fun forgetReadingState(keepTime: Boolean) {
         if (!keepTime) {
             readingSession.reset()
+            tracer.forget()
             intervalStart = null
             observedFraction = null
         }
@@ -1991,8 +2003,16 @@ class ReaderViewModel(
     fun setReadingActive(active: Boolean) {
         if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
         readingSession.setRunning(active && !finishRequested)
+        tracer.running(active && !finishRequested)
         if (!active || earlier.isEarlier) flushReadingTime()
     }
+
+    /** The book has gone off the screen or is back on it. Panels over the page are neither. */
+    fun bookOnScreen(shown: Boolean) = if (shown) tracer.came() else tracer.left()
+
+    internal fun noticeUse(kind: TraceKind) = tracer.used(kind)
+
+    internal fun noticeLook(theme: String) = tracer.looks(theme)
 
     fun flushReadingTime() {
         if (earlier.isEarlier) {
@@ -2306,6 +2326,7 @@ class ReaderViewModel(
             prepared = true,
             returnHabits = ReaderReturnHabits.of(app),
             keepsPlace = keepsPlace,
+            recordTraces = { app.readingTraces.record(it) },
         )
     }
 }

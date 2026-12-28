@@ -2,8 +2,10 @@ package com.example.frogreader.ui.stats
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -16,13 +18,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.PathParser
-import com.example.frogreader.R
 import kotlin.random.Random
 
 /**
- * Illustrations behind "Your reading style": a cabin with one lit window for the
- * late reader, a boat at sunset for the weekend one, a morning express for the
- * reader of short sessions.
+ * Illustrations behind "Your reading style", one for every [ReadingStyle]. The first three are here, the others in
+ * PersonaScenes.kt.
  *
  * Their colors are the same in every theme, so text on them uses [ink] and
  * [eyebrow] instead of theme roles. The subject stays in the right third;
@@ -65,16 +65,24 @@ internal class PersonaArt(
         internal val Artboard = Size(360f, 160f)
         private const val MaxZoom = 1.25f
 
-        fun of(style: Int): PersonaArt = when (style) {
-            R.string.profile_style_weekend -> WeekendVoyager
-            R.string.profile_style_sprint -> SprintReader
-            else -> OneMoreChapter
+        fun of(style: ReadingStyle): PersonaArt = when (style) {
+            ReadingStyle.FIRST_PAGES -> FirstPages
+            ReadingStyle.NIGHT_OWL -> NightOwl
+            ReadingStyle.EARLY_BIRD -> EarlyBird
+            ReadingStyle.WEEKEND_VOYAGER -> WeekendVoyager
+            ReadingStyle.DEEP_DIVER -> DeepDiver
+            ReadingStyle.STEADY_FLAME -> SteadyFlame
+            ReadingStyle.MANY_WORLDS -> ManyWorlds
+            ReadingStyle.SPRINT_READER -> SprintReader
+            ReadingStyle.ONE_AT_A_TIME -> OneAtATime
+            ReadingStyle.ONE_MORE_CHAPTER -> OneMoreChapter
+            ReadingStyle.ANYTIME_READER -> AnytimeReader
         }
     }
 }
 
 /** How far the land and sea continue to the left of the artboard. */
-private const val Horizon = -900f
+internal const val Horizon = -900f
 
 private val OneMoreChapter by lazy {
     val moon = Offset(290f, 42f)
@@ -109,8 +117,6 @@ private val OneMoreChapter by lazy {
                 moon + Offset(-16f, -10f), moon + Offset(10f, 18f),
             ),
         )
-        cloud(Offset(318f, 60f), 74f, Color(0xFFBFE0DD), .16f)
-        cloud(Offset(252f, 68f), 58f, Color(0xFFBFE0DD), .1f)
 
         drawPath(peaks, fade(64f, 112f, Color(0xFF234F5D), Color(0xFF3B737B)))
         drawPath(ridge, fade(90f, 134f, Color(0xFF17404B), Color(0xFF2C606A)))
@@ -149,10 +155,8 @@ private val WeekendVoyager by lazy {
             glow(Color(0xFFFFF0C4), .7f, sun, 46f)
             drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFF6D6), Color(0xFFFFC48A)), sun.y - 24f, sea), 24f, sun)
         }
-        cloud(Offset(318f, 54f), 92f, Color(0xFFFFC7A6), .5f)
-        cloud(Offset(228f, 40f), 78f, Color(0xFFF0A3A0), .34f)
-        cloud(Offset(266f, 74f), 70f, Color(0xFFFFDDB4), .42f)
-        cloud(Offset(344f, 28f), 60f, Color(0xFFC98BA8), .36f)
+        cloud(Offset(336f, 22f), 38f, Color(0xFFFFC7A6), .6f)
+        cloud(Offset(250f, 32f), 34f, Color(0xFFF0A3A0), .5f)
         drawPath(farCoast, Color(0xFF8A4F78), .8f)
         drawPath(headland, Color(0xFF5B3764))
 
@@ -191,90 +195,87 @@ private val WeekendVoyager by lazy {
 }
 
 private val SprintReader by lazy {
-    val sun = Offset(318f, 72f)
-    val deck = 98f
-    val peaks = land("86 L24 76 L50 88 L78 70 L100 82 L128 66 L152 80 L178 68 L204 82 L230 62 L252 76 L276 60 L300 74 L326 58 L360 76")
-    val ridge = land("108 Q50 92 104 102 T214 96 T300 100 T360 92")
-    val valley = land("140 Q60 124 128 132 T230 128 T360 136")
-    val ground = land("150 Q80 140 170 147 T290 144 T360 148")
-    val bank = shape("M96 162 Q150 146 176 122 Q194 103 214 $deck L225 $deck Q230 130 250 162 Z")
-    val viaduct = Path().apply {
-        addRect(Rect(206f, deck, 372f, 160f))
-        var pier = 224f
-        while (pier < 372f) {
-            val arch = Path().apply {
-                addOval(Rect(pier, deck + 6f, pier + 19f, deck + 25f))
-                addRect(Rect(pier, deck + 15.5f, pier + 19f, 161f))
-            }
-            op(this, arch, PathOperation.Difference)
-            pier += 25f
+    val sun = Offset(318f, 60f)
+    val shore = 98f
+    val peaks = land("80 L24 72 L50 84 L78 66 L100 78 L128 62 L152 76 L178 64 L204 78 L230 58 L252 72 L276 56 L300 70 L326 54 L360 72")
+    val ridge = land("98 Q50 84 104 92 T214 87 T300 92 T360 84")
+    val near = land("152 Q70 144 150 153 T270 157 T360 152")
+    // Each hop of the stone is shorter and lower than the one before.
+    val hops = listOf(Offset(246f, 131f), Offset(281f, 121f), Offset(308f, 115f), Offset(326f, 111f))
+    val heights = listOf(18f, 12f, 7f)
+    val stone = Offset(339f, 102f)
+    val flight = hops.zipWithNext().mapIndexed { index, (from, to) ->
+        Path().apply {
+            moveTo(from.x, from.y)
+            quadraticTo((from.x + to.x) / 2, minOf(from.y, to.y) - heights[index] * 2, to.x, to.y)
         }
+    } + Path().apply {
+        moveTo(hops.last().x, hops.last().y)
+        quadraticTo(332f, 102f, stone.x, stone.y)
     }
-    val train = shape("M232 ${deck - 2f} L232 ${deck - 13f} Q232 ${deck - 15f} 234 ${deck - 15f} L322 ${deck - 15f} Q338 ${deck - 14f} 347 ${deck - 5f} Q348 ${deck - 2f} 344 ${deck - 2f} Z")
-    val windscreen = shape("M326 ${deck - 12.6f} Q334 ${deck - 11.6f} 339 ${deck - 7.6f} L328 ${deck - 7.6f} Z")
     PersonaArt(
         eyebrow = Color(0xFFC3F7E2),
         ink = Color(0xFFF3FCF8),
-        sky = listOf(0f to Color(0xFF0C2E30), .3f to Color(0xFF1F5F58), .56f to Color(0xFF7FBF9B), .7f to Color(0xFFE9E3A8), 1f to Color(0xFF7FBF9B)),
+        sky = listOf(0f to Color(0xFF0C2E30), .3f to Color(0xFF1F5F58), .5f to Color(0xFF7FBF9B), .62f to Color(0xFFE9E3A8), 1f to Color(0xFF7FBF9B)),
         shade = Color(0xFF08221F),
     ) {
         glow(Color(0xFFFFF1B5), .6f, sun, 130f)
         glow(Color(0xFFFFF9DC), .8f, sun, 34f)
         drawCircle(Color(0xFFFFFBE4), 11f, sun)
-        cloud(Offset(256f, 34f), 84f, Color(0xFFDDF5DD), .32f)
-        cloud(Offset(332f, 46f), 66f, Color(0xFFFFF4CC), .42f)
-        cloud(Offset(200f, 54f), 52f, Color(0xFFDDF5DD), .2f)
+        cloud(Offset(262f, 28f), 42f, Color(0xFFDDF5DD), .5f)
+        cloud(Offset(340f, 34f), 32f, Color(0xFFFFF4CC), .6f)
 
-        drawPath(peaks, fade(56f, 108f, Color(0xFF5A9C8A), Color(0xFFA8CFA4)))
-        drawPath(ridge, fade(92f, 136f, Color(0xFF2F7265), Color(0xFF6FA98C)))
-        listOf(176f to 9f, 184f to 12f, 193f to 8f).forEach { (x, height) -> pine(x, 100f, height, Color(0xFF28655A)) }
+        drawPath(peaks, fade(52f, 100f, Color(0xFF5A9C8A), Color(0xFFA8CFA4)))
+        drawPath(ridge, fade(84f, 110f, Color(0xFF2F7265), Color(0xFF4C8E79)))
+        listOf(176f to 8f, 184f to 11f, 193f to 7f, 262f to 8f, 270f to 11f, 352f to 12f).forEach { (x, height) -> pine(x, 92f, height, Color(0xFF28655A)) }
 
-        drawPath(viaduct, fade(deck, 146f, Color(0xFF1B5148), Color(0xFF3F8070)))
-        drawLine(Color(0xFFBFE8C9), Offset(206f, deck), Offset(372f, deck), 1.1f, alpha = .75f)
-        drawPath(bank, fade(deck, 150f, Color(0xFF17483F), Color(0xFF0E332D)))
-
-        // Slipstream: short enough to stay clear of the title.
-        listOf(
-            floatArrayOf(204f, 232f, deck - 12.5f, 1.9f, .85f), floatArrayOf(214f, 232f, deck - 8.5f, 1.3f, .6f),
-            floatArrayOf(209f, 231f, deck - 4.5f, 1.5f, .7f), floatArrayOf(196f, 286f, deck - 19f, 1f, .55f),
-            floatArrayOf(250f, 330f, deck - 22.5f, .8f, .4f),
-        ).forEach { (from, to, y, width, alpha) ->
+        drawRect(fade(shore, 160f, Color(0xFF6FB49A), Color(0xFF154A44)), Offset(Horizon, shore), Size(372f - Horizon, 62f))
+        // The sun on the water, broken by small waves.
+        listOf(101f to 15f, 105f to 10f, 109.5f to 17f, 115f to 9f, 121f to 13f, 128f to 8f, 136f to 11f).forEachIndexed { index, (y, half) ->
             drawLine(
-                Brush.horizontalGradient(listOf(Color(0x00F0FFF6), Color(0xFFF0FFF6)), from, to),
-                Offset(from, y), Offset(to, y), width, StrokeCap.Round, alpha = alpha,
+                Color(0xFFFFF6CF), Offset(sun.x - half + index % 3 * 2f, y), Offset(sun.x + half - index % 2 * 3f, y), 1.3f, StrokeCap.Round,
+                alpha = .62f - index * .06f,
             )
         }
-        drawPath(train, fade(deck - 15f, deck - 2f, Color(0xFFFBFFF8), Color(0xFFB9DDCB)))
-        drawRect(Color(0xFF2E9C78), Offset(232f, deck - 5.4f), Size(112f, 1.7f))
-        for (car in 0..2) {
-            for (window in 0..4) {
-                val x = 235.5f + car * 30f + window * 5.3f
-                drawRect(Color(0xFF1D4B45), Offset(x, deck - 11.8f), Size(3.7f, 4.2f))
-                if ((car * 5 + window) % 4 != 2) drawRect(Color(0xFFFFD98C), Offset(x, deck - 11.8f), Size(3.7f, 4.2f), .92f)
-            }
-            if (car > 0) drawLine(Color(0xFF5F9686), Offset(233.4f + car * 30f, deck - 14.6f), Offset(233.4f + car * 30f, deck - 2f), .9f)
+        listOf(112f to 228f, 119f to 188f, 126f to 262f, 134f to 292f, 142f to 236f).forEach { (y, x) ->
+            drawLine(Color(0xFFC9F0DC), Offset(x, y), Offset(x + 20f, y), .8f, StrokeCap.Round, alpha = .28f)
         }
-        drawPath(windscreen, Color(0xFF123A36))
-        glow(Color(0xFFFFF3BE), .9f, Offset(346f, deck - 4.5f), 13f)
 
-        drawPath(valley, fade(124f, 156f, Color(0xFF12403A), Color(0xFF0C2D29)))
-        listOf(238f to 15f, 248f to 21f, 259f to 14f, 322f to 13f, 332f to 18f).forEach { (x, height) -> pine(x, 135f, height, Color(0xFF0E352F)) }
-        drawPath(ground, fade(140f, 160f, Color(0xFF082520), Color(0xFF051A17)))
-        listOf(216f to 14f, 226f to 20f, 349f to 24f, 360f to 32f).forEach { (x, height) -> pine(x, 150f, height, Color(0xFF061D1A)) }
+        hops.forEachIndexed { index, hop ->
+            val size = .85f - index * .15f
+            for (ring in 0..2) {
+                val wide = (7f + ring * 7f) * size
+                drawOval(
+                    Color(0xFFF0FFF6), Offset(hop.x - wide, hop.y - wide * .24f), Size(wide * 2, wide * .48f),
+                    alpha = .8f - ring * .24f, style = Stroke(1.05f - ring * .2f),
+                )
+            }
+        }
+        flight.forEachIndexed { index, arc ->
+            drawPath(arc, Color(0xFFFFFDE8), .5f + index * .09f, Stroke(1.15f, cap = StrokeCap.Round))
+        }
+        drawOval(Color(0xFF123A36), Offset(stone.x - 4.4f, stone.y - 2.4f), Size(8.8f, 4.8f))
+        drawOval(Color(0xFF9ED2BD), Offset(stone.x - 3f, stone.y - 2f), Size(5.4f, 1.7f), alpha = .8f)
+
+        drawPath(near, fade(144f, 160f, Color(0xFF082520), Color(0xFF051A17)))
+        listOf(349f to 22f, 360f to 30f).forEach { (x, height) -> pine(x, 157f, height, Color(0xFF061D1A)) }
+        // Reeds at the near shore.
+        listOf(floatArrayOf(214f, 14f, 3f), floatArrayOf(219f, 19f, 1f), floatArrayOf(224f, 12f, 4f), floatArrayOf(331f, 13f, -3f), floatArrayOf(335f, 17f, -1f))
+            .forEach { (x, height, lean) -> drawLine(Color(0xFF061D1A), Offset(x, 158f), Offset(x + lean, 156f - height), 1.1f, StrokeCap.Round) }
     }
 }
 
-private fun shape(data: String): Path = PathParser().parsePathString(data).toPath()
+internal fun shape(data: String): Path = PathParser().parsePathString(data).toPath()
 
 /** A horizon line that starts at x = 0 and is closed down to [bottom]. */
-private fun land(line: String, bottom: Float = 162f): Path {
+internal fun land(line: String, bottom: Float = 162f): Path {
     val start = line.substringBefore(' ')
     return shape("M$Horizon $start L0 $line L372 $bottom L$Horizon $bottom Z")
 }
 
-private fun fade(top: Float, bottom: Float, from: Color, to: Color) = Brush.verticalGradient(listOf(from, to), top, bottom)
+internal fun fade(top: Float, bottom: Float, from: Color, to: Color) = Brush.verticalGradient(listOf(from, to), top, bottom)
 
-private fun DrawScope.glow(color: Color, alpha: Float, center: Offset, radius: Float) = drawCircle(
+internal fun DrawScope.glow(color: Color, alpha: Float, center: Offset, radius: Float) = drawCircle(
     Brush.radialGradient(
         0f to color.copy(alpha = alpha), .35f to color.copy(alpha = alpha * .42f),
         .7f to color.copy(alpha = alpha * .1f), 1f to color.copy(alpha = 0f), center = center, radius = radius,
@@ -282,7 +283,7 @@ private fun DrawScope.glow(color: Color, alpha: Float, center: Offset, radius: F
     radius, center,
 )
 
-private fun DrawScope.starField(seed: Int, count: Int, bottom: Float, color: Color, avoid: Rect) {
+internal fun DrawScope.starField(seed: Int, count: Int, bottom: Float, color: Color, avoid: Rect) {
     val random = Random(seed)
     repeat(count) {
         val at = Offset(random.nextFloat() * 360f, 3f + random.nextFloat() * (bottom - 3f))
@@ -293,28 +294,29 @@ private fun DrawScope.starField(seed: Int, count: Int, bottom: Float, color: Col
 }
 
 /** A bright star with four soft rays. */
-private fun DrawScope.sparkle(at: Offset, reach: Float, color: Color) {
+internal fun DrawScope.sparkle(at: Offset, reach: Float, color: Color) {
     glow(color, .35f, at, reach * 1.3f)
     drawLine(color, at - Offset(reach, 0f), at + Offset(reach, 0f), .45f, StrokeCap.Round, alpha = .55f)
     drawLine(color, at - Offset(0f, reach), at + Offset(0f, reach), .45f, StrokeCap.Round, alpha = .55f)
     drawCircle(color, reach * .26f, at)
 }
 
-/** A long flat evening cloud made of soft overlapping lenses. */
-private fun DrawScope.cloud(center: Offset, width: Float, color: Color, alpha: Float) {
-    listOf(
-        floatArrayOf(0f, 0f, 1f, 5f), floatArrayOf(-.2f, -2.6f, .55f, 4.6f), floatArrayOf(.2f, 2.4f, .7f, 3.6f),
-    ).forEach { (dx, dy, part, height) ->
-        val w = width * part
-        val left = center.x + dx * width - w / 2f
-        drawOval(
-            Brush.horizontalGradient(0f to color.copy(alpha = 0f), .5f to color, 1f to color.copy(alpha = 0f), startX = left, endX = left + w),
-            Offset(left, center.y + dy - height / 2f), Size(w, height), alpha,
-        )
+/** A heap of round tops on a flat base, fading a little towards it. */
+internal fun DrawScope.cloud(center: Offset, width: Float, color: Color, alpha: Float) {
+    val tall = width * .36f
+    val left = center.x - width / 2f
+    val base = center.y + tall / 2f
+    val body = Path().apply {
+        addRoundRect(RoundRect(Rect(left, base - width * .17f, left + width, base), CornerRadius(width * .085f)))
+        for ((x, radius) in listOf(.27f to .13f, .5f to .19f, .73f to .14f))
+            addOval(Rect(Offset(left + width * x, base - width * .15f), width * radius))
+    }
+    clipRect(bottom = base) {
+        drawPath(body, Brush.verticalGradient(listOf(color, color.copy(alpha = color.alpha * .55f)), base - tall, base), alpha)
     }
 }
 
-private fun DrawScope.pine(x: Float, base: Float, height: Float, color: Color) {
+internal fun DrawScope.pine(x: Float, base: Float, height: Float, color: Color) {
     val half = height * .24f
     val tree = Path().apply {
         moveTo(x, base - height)

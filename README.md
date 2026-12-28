@@ -41,7 +41,7 @@ Renders books directly (not a WebView wrapper) while respecting publisher CSS, i
 Daily reading goals, streaks, quotes, and highlights, alongside a [Reading Queue](docs/reading-queue.md) and [Reading Log](docs/reading-log.md) for both digital and paper books — with statuses (*Reading, Finished, Abandoned*), reading dates, reviews, ratings, and rereads.
 
 **Local-First & Easy Backups**<br />
-No accounts, ads, or telemetry. Export full backups (with book files) or lightweight data-only snapshots, or schedule automatic backups to any local or synced folder (e.g., Google Drive or Dropbox).
+No accounts, ads, or telemetry. What Statistics learns about your reading stays on your device and in your own backups. Export full backups (with book files) or lightweight data-only snapshots, or schedule automatic backups to any local or synced folder (e.g., Google Drive or Dropbox).
 
 ---
 

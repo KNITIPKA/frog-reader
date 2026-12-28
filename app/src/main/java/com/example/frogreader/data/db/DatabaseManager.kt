@@ -404,7 +404,7 @@ object DatabaseManager {
         Room.databaseBuilder<FrogReaderDatabase>(name = dbFile.absolutePath)
             .setDriver(BundledSQLiteDriver())
             .addMigrations(DatabaseMigrations.MIGRATION_1_2, DatabaseMigrations.MIGRATION_2_3, DatabaseMigrations.MIGRATION_3_4,
-                DatabaseMigrations.MIGRATION_4_5, DatabaseMigrations.MIGRATION_5_6)
+                DatabaseMigrations.MIGRATION_4_5, DatabaseMigrations.MIGRATION_5_6, DatabaseMigrations.MIGRATION_6_7)
             .setJournalMode(journalMode)
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(object : RoomDatabase.Callback() {

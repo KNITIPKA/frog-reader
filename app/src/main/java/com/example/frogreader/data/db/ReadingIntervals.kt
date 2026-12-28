@@ -75,6 +75,9 @@ interface IntervalDao {
     @Query("SELECT * FROM reading_intervals WHERE day = :day ORDER BY started ASC")
     suspend fun onDay(day: String): List<ReadingInterval>
 
+    @Query("SELECT * FROM reading_intervals WHERE day BETWEEN :from AND :through ORDER BY started ASC")
+    suspend fun between(from: String, through: String): List<ReadingInterval>
+
     @Query("SELECT * FROM reading_intervals ORDER BY started ASC")
     suspend fun history(): List<ReadingInterval>
 

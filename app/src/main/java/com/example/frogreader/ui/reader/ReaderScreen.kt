@@ -92,6 +92,7 @@ import com.example.frogreader.data.PageTurnAnimation
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.ReadingRestart
 import com.example.frogreader.data.ReadingMode
+import com.example.frogreader.data.db.TraceKind
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
@@ -569,6 +570,8 @@ private fun ReaderContent(
         }
     }
 
+    LaunchedEffect(viewModel, appSettings.theme) { viewModel.noticeLook(appSettings.theme.name) }
+
     // Volume-key page turning: the activity forwards key presses into this
     // flow. A flow (not a state read by a LaunchedEffect key) so consuming an
     // event never restarts the effect and cancels the scroll it just started.
@@ -656,10 +659,12 @@ private fun ReaderContent(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     resumed = true
+                    viewModel.bookOnScreen(true)
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     resumed = false
                     viewModel.setReadingActive(false)
+                    viewModel.bookOnScreen(false)
                 }
                 else -> Unit
             }
@@ -668,6 +673,7 @@ private fun ReaderContent(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.setReadingActive(false)
+            viewModel.bookOnScreen(false)
         }
     }
     val panelClosed by remember(panelFraction) { derivedStateOf { panelFraction.floatValue <= 0.01f } }
@@ -1116,6 +1122,7 @@ private fun ReaderContent(
     // using stale coordinates after such a change.
     val latestOnNote = rememberUpdatedState<(String, NoteDocument) -> Unit> { key, note ->
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        viewModel.noticeUse(TraceKind.NOTE)
         val previous = noteToShow
         if (previous != null) {
             viewModel.rememberNavigationOrigin(currentReturnLocation())
@@ -1159,6 +1166,7 @@ private fun ReaderContent(
             onShowChrome()
             searchInput = TextFieldValue(query, selection = TextRange(query.length))
             searchVisible = true
+            viewModel.noticeUse(TraceKind.FIND)
         }
     }
     val latestOnMarkdownAbbr = rememberUpdatedState<(String) -> Unit> { expansion ->
@@ -1420,12 +1428,15 @@ private fun ReaderContent(
                 selection.clear()
             },
             onTranslate = {
+                viewModel.noticeUse(TraceKind.TRANSLATE)
                 translateSelection(selectedText())
             },
             onDefine = {
+                viewModel.noticeUse(TraceKind.DEFINE)
                 defineSelection(selectedText())
             },
             onExternalSearch = {
+                viewModel.noticeUse(TraceKind.WEB)
                 searchSelection(selectedText())
             },
             onCopy = {
@@ -1435,6 +1446,7 @@ private fun ReaderContent(
                         clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(ready.book.title, selected)))
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    viewModel.noticeUse(TraceKind.COPY)
                 }
                 selection.clear()
             },
@@ -1504,6 +1516,7 @@ private fun ReaderContent(
             onSearch = {
                 searchInput = searchInput.selectEntireSearchQuery()
                 searchVisible = true
+                viewModel.noticeUse(TraceKind.FIND)
             },
             onBack = onBack,
             onCloseSearch = { searchVisible = false },

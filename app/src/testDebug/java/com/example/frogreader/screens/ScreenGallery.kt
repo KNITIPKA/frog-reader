@@ -12,6 +12,7 @@ import com.example.frogreader.data.AppTheme
 import com.example.frogreader.data.LibraryViewMode
 import com.example.frogreader.R
 import com.example.frogreader.ui.stats.PersonaCard
+import com.example.frogreader.ui.stats.insights.Phrase
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -378,8 +379,12 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             click("Statistics")
             settle(2_500)
             shot("03_stats_overview")
-            scroll(1_900f)
-            shot("03_stats_overview_end")
+            repeat(5) { page ->
+                drag(.5f, .8f, .3f, steps = 20, lift = false)
+                settle()
+                lift(.5f, .3f)
+                shot("03_stats_overview_$page")
+            }
             click("Activity")
             shot("04_stats_activity")
             click("Timeline")
@@ -765,19 +770,8 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "book-quotes" to { bookQuotes(theme) },
         "genres" to { genreTags(theme) },
         "canvas" to { canvasBoard(theme) },
-        "personas" to {
-            show {
-                FrogReaderTheme(theme) {
-                    Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                        PersonaCard(R.string.profile_style_chapter, R.string.stats_style_note_chapter_night)
-                        PersonaCard(R.string.profile_style_weekend, R.string.stats_style_note_weekend)
-                        PersonaCard(R.string.profile_style_sprint, R.string.stats_style_note_sprint)
-                    }
-                }
-            }
-            shot("14_personas")
-            restart()
-        },
+        "insights" to { allInsights(theme) },
+        "personas" to { personas(theme) },
     )
 }
 

@@ -13,6 +13,7 @@ import com.example.frogreader.data.model.ReadingLogEntry
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
+import com.example.frogreader.testfixtures.TracedReader
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -84,6 +85,7 @@ internal class SampleLibrary(private val app: FrogReaderApp, private val coverSo
         repo.createShelf(listOf("solaris", "secrethistory", "littleprince", "earthsea", "invisiblecities"), "Classics & Sci-Fi")
         refreshCoverIndex()
         recordSessions()
+        recordTraces()
         queue()
     }
 
@@ -188,6 +190,22 @@ internal class SampleLibrary(private val app: FrogReaderApp, private val coverSo
         app.bookRepository.recordReadingTimeForReading(
             "dune", 24 * 60L, "log-dune", today, millis(0, 1), app.statsRepository, millis(0, 1), .62f, .64f, "sample-today",
         )
+    }
+
+    /** The finer trail of the same sessions, for the cards about pace and habits. */
+    private suspend fun recordTraces() {
+        val reader = TracedReader(1)
+        val traces = samples.filter { it.percent > 0 && it.format != BookFormat.PDF }.flatMapIndexed { index, sample ->
+            val hour = listOf(21, 23, 8, 13, 18, 22)[index % 6]
+            (minOf(sample.startedDaysAgo, 24) downTo maxOf(1, sample.openedDaysAgo)).filter { it % 3 != 0 }.flatMapIndexed { i, ago ->
+                reader.sitting(
+                    sample.id, millis(ago, hour, 35 + index), 9 + (ago * 5 + index * 3) % 20, if (sample.id == "karamazov") 176.0 else 243.0,
+                    firstPage = i * 12, pages = sample.pages, cold = .84, endAtChapter = (i + index) % 4 != 0,
+                    backs = if (sample.id == "piranesi") 3 else 0, lookups = if (sample.id == "karamazov") 2 else 0,
+                )
+            }
+        }.sortedBy { it.at }
+        app.readingTraces.record { traces }.join()
     }
 
     private suspend fun queue() {

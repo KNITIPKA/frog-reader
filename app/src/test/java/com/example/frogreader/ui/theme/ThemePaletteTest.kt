@@ -21,6 +21,8 @@ import com.example.frogreader.ui.reader.verdictInk
 import com.example.frogreader.ui.reader.selectionMenuPalette
 import kotlin.math.pow
 import kotlin.math.sqrt
+import com.example.frogreader.ui.stats.insights.InsightInk
+import com.example.frogreader.ui.stats.insights.InsightTopic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -44,6 +46,17 @@ class ThemePaletteTest {
         }
     }
 
+
+    @Test
+    fun `words on the cards of Overview are readable in every topic`() {
+        for (theme in AppTheme.entries) for (topic in InsightTopic.entries) {
+            val ink = InsightInk(colorSchemeFor(theme), topic.color)
+            for ((name, color) in listOf("label" to ink.label, "text" to ink.text, "quiet" to ink.quiet)) assertContrast("$theme $topic $name", color, ink.card)
+            assertContrast("$theme $topic words on a picture", ink.card, ink.fill)
+            assertContrast("$theme $topic words on a soft picture", ink.text, ink.soft)
+            assertContrast("$theme $topic value on a pale picture", ink.text, ink.faint)
+        }
+    }
 
     @Test
     fun `Midnight quote fills remain visible against the black reading page`() {

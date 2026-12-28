@@ -72,6 +72,7 @@ import androidx.pdf.view.PdfSharedCacheDocument
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.MainActivity
 import com.example.frogreader.R
+import com.example.frogreader.data.db.TraceKind
 import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.*
 import com.example.frogreader.data.pdf.PdfCapabilities
@@ -166,15 +167,18 @@ internal fun PdfReaderScreen(
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 model.savePosition()
                 model.setReadingActive(false)
-            }
+                model.bookOnScreen(false)
+            } else if (event == Lifecycle.Event.ON_RESUME) model.bookOnScreen(true)
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
             model.savePosition()
             model.setReadingActive(false)
+            model.bookOnScreen(false)
         }
     }
+    LaunchedEffect(model, theme) { model.noticeLook(theme.name) }
     DisposableEffect(activity, appSettings.keepScreenOn, resumed, state) {
         val window = activity?.window
         if (appSettings.keepScreenOn && resumed && state is PdfReaderState.Ready) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -222,7 +226,7 @@ internal fun PdfReaderScreen(
                     book?.let { liveBook ->
                         PdfReadingSurface(
                             current.document, liveBook, model, colors, chrome, { chrome = !chrome },
-                            searchVisible, { searchVisible = it }, panel, { panel = it },
+                            searchVisible, { searchVisible = it; if (it) model.noticeUse(TraceKind.FIND) }, panel, { panel = it },
                             resumed && panel == 0 && !searchVisible && !finished && !saveError,
                             initialQuoteId, initialBookmarkId, snackbar, copy, onBack, contentMotion,
                             drawerOpen, { drawerOpen = it }, brightness, changeBrightness,
@@ -1212,7 +1216,10 @@ internal fun PdfReadingSurface(
                 viewer = viewer, viewport = size, colors = colors, quotes = book.quotes,
                 onRemoveQuotes = model::removeQuotes, onQuote = model::addQuote, onRecolor = model::setQuoteColor,
                 onNote = { noteDraft = it },
-                copy = copy, translate = translate, define = define, externalSearch = externalSearch,
+                copy = { model.noticeUse(TraceKind.COPY); copy(it) },
+                translate = { model.noticeUse(TraceKind.TRANSLATE); translate(it) },
+                define = { model.noticeUse(TraceKind.DEFINE); define(it) },
+                externalSearch = { model.noticeUse(TraceKind.WEB); externalSearch(it) },
                 sourcePageIndex = singlePageIndex.takeIf { singlePage },
             )
         }

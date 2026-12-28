@@ -34,10 +34,12 @@ Settled design decisions are in [docs/design-system.md](docs/design-system.md).
 
 ## Data
 
-Everything about the library lives in one SQLite database, `files/databases/frogreader.db`: books, progress, folders, quotes, bookmarks, the queue, the reading log, daily statistics, reading intervals and search indexes. It uses Room 3 with `BundledSQLiteDriver`, WAL and foreign keys. Schemas are exported to `app/schemas/`.
+Everything about the library lives in one SQLite database, `files/databases/frogreader.db`: books, progress, folders, quotes, bookmarks, the queue, the reading log, daily statistics, reading intervals, reading traces and search indexes. It uses Room 3 with `BundledSQLiteDriver`, WAL and foreign keys. Schemas are exported to `app/schemas/`.
 
 - `BookRepository` exposes whole `Book` objects. It compares old and new values and writes only the changed rows in a transaction.
 - Searchable tables have `doc_id INTEGER PRIMARY KEY AUTOINCREMENT` and a separate text `id`. FTS5 indexes point at `doc_id`, which `VACUUM` does not change.
+- `ReadingTracer` (`ui/reader/`) notices how text is read: time per page, turning back, jumps, stops, look-ups. It keeps traces in memory and `ReadingTraceRepository` writes them when reading pauses, or every 40. They are never sent anywhere. `TextMix.kt` tells dialogue from the author's words by quotation marks and dashes; it runs with the write, off the main thread, because a page costs 0.03-0.07 ms warm but 7 ms the first time. Rust was measured for this and not used: there is nothing left to win.
+- `ui/stats/insights/` turns intervals, traces and the log into Overview cards. Every detector returns one checked fact or null; `InsightFinder.kt` picks up to six by strength, topic and how recently each was seen. A new card is a detector, an `InsightKind`, its text in `stats_insights.xml`, its own `Figure` (put together in `InsightScene.kt`, drawn in `InsightDrawings.kt`, large scenes in `InsightPanoramas.kt` and `InsightLandscapes.kt`), and a test that random data does not trigger it.
 - App settings are in DataStore through `SettingsRepository`.
 - `AtomicJsonFile` remains only for first-launch state and the PDF outline cache. New user data does not go there.
 - Book files, covers and fonts are private files. Parsed content and page caches are in the cache directory and can be rebuilt from the book.

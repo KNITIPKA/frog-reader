@@ -18,11 +18,16 @@ import com.example.frogreader.data.*
 import com.example.frogreader.data.model.*
 import com.example.frogreader.data.pdf.PdfCapabilities
 import com.example.frogreader.data.pdf.PdfOutlineRepository
+import com.example.frogreader.data.db.ReadingTrace
+import com.example.frogreader.data.db.TraceKind
 import com.example.frogreader.data.translation.ExternalTextAction
+import com.example.frogreader.ui.reader.PdfTracedText
+import com.example.frogreader.ui.reader.ReaderPlace
 import com.example.frogreader.ui.reader.ReaderReadingSession
 import com.example.frogreader.ui.reader.ReaderReadingWriteQueue
 import com.example.frogreader.ui.reader.ReaderCompletionReviewState
 import com.example.frogreader.ui.reader.ReaderReviewDraft
+import com.example.frogreader.ui.reader.ReadingTracer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
@@ -58,6 +63,7 @@ internal class PdfReaderViewModel(
     nowMillis: () -> Long = SystemClock::elapsedRealtime,
     private val textAvailable: (() -> Boolean)? = null,
     private val outlineLoader: suspend (File, String?, String?, Int) -> PdfOutline = PdfOutlineRepository(context)::load,
+    recordTraces: (() -> List<ReadingTrace>) -> Unit = {},
 ) : ViewModel() {
     /** In-memory generation for restoring a pending note editor after process recreation. */
     val writeSessionId: String = UUID.randomUUID().toString()
@@ -102,6 +108,10 @@ internal class PdfReaderViewModel(
     private var writer: Job? = null
     private val writes = ReaderReadingWriteQueue()
     private val clock = ReaderReadingSession(nowMillis)
+    private val tracer = ReadingTracer(
+        bookId, PdfTracedText(), nowMillis,
+        enabled = { !earlier.isEarlier && !restarting }, write = recordTraces,
+    )
 
     fun load(password: String? = null) {
         loadJob?.cancel()
@@ -193,7 +203,15 @@ internal class PdfReaderViewModel(
         currentLocation = PdfCapabilities.normalizeLocation(location, pageCount)
         currentPageOffsetFraction = pageOffsetFraction.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
         observedFraction = PdfCapabilities.progressFraction(location.pageIndex, pageCount, currentPageOffsetFraction)
+        tracer.moved(ReaderPlace(location.pageIndex), observedFraction)
     }
+
+    /** The document has gone off the screen or is back on it. Panels over the page are neither. */
+    fun bookOnScreen(shown: Boolean) = if (shown) tracer.came() else tracer.left()
+
+    fun noticeUse(kind: TraceKind) = tracer.used(kind)
+
+    fun noticeLook(theme: String) = tracer.looks(theme)
 
     fun savePosition() {
         if (earlier.isEarlier || restarting || _navigation.value != null || finishRequested) return
@@ -213,6 +231,7 @@ internal class PdfReaderViewModel(
     fun setReadingActive(active: Boolean) {
         if (active && intervalStart == null) intervalStart = book.value?.progress?.fraction
         clock.setRunning(active && !restarting && !finishRequested)
+        tracer.running(active && !restarting && !finishRequested)
         if (!active || earlier.isEarlier) flushTime()
     }
 
@@ -303,6 +322,7 @@ internal class PdfReaderViewModel(
 
     private fun goTo(location: DocumentLocation.Pdf) {
         clock.reset()
+        tracer.forget()
         intervalStart = null
         observedFraction = null
         currentLocation = null
@@ -496,7 +516,8 @@ internal class PdfReaderViewModel(
     companion object {
         fun factory(bookId: String) = viewModelFactory { initializer {
             val app = this[APPLICATION_KEY] as FrogReaderApp
-            PdfReaderViewModel(app, app.bookRepository, app.settingsRepository, app.statsRepository, bookId)
+            PdfReaderViewModel(app, app.bookRepository, app.settingsRepository, app.statsRepository, bookId,
+                recordTraces = { app.readingTraces.record(it) })
         } }
     }
 }

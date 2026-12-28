@@ -69,7 +69,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +94,10 @@ import com.example.frogreader.ui.library.libraryHeaderCorner
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.stats.readingTime
+import com.example.frogreader.ui.stats.ReadingStyle
+import com.example.frogreader.ui.stats.rememberReadingStyle
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
@@ -263,7 +265,7 @@ internal fun ProfileDashboard(
                 ProfileCard(
                     name = settings.profileName,
                     avatar = avatar,
-                    readingStyle = remember(stats, today) { profileReadingStyle(stats, today) },
+                    readingStyle = rememberReadingStyle(stats, today)?.style,
                     lastReadAtMillis = stats.lastReadAtMillis,
                     nowMillis = nowMillis,
                     onPickAvatar = onPickAvatar,
@@ -330,26 +332,13 @@ internal fun ProfileDashboard(
     }
 }
 
-// Use completed days only so a few minutes today cannot change the tagline mid-session.
-internal fun profileReadingStyle(stats: ReadingStats, today: LocalDate): Int {
-    val days = (1L..28L).map { today.minusDays(it) }.filter { stats.secondsOn(it) > 0 }
-    if (days.size < 3) return R.string.profile_style_chapter
-    val seconds = days.sumOf { stats.secondsOn(it) }
-    val weekend = days.filter { it.dayOfWeek.value >= 6 }.sumOf { stats.secondsOn(it) }
-    return when {
-        weekend > seconds / 2 -> R.string.profile_style_weekend
-        seconds / days.size < 15 * 60 -> R.string.profile_style_sprint
-        else -> R.string.profile_style_chapter
-    }
-}
-
 @Composable
 internal fun ProfileCard(
     name: String,
     avatar: Bitmap?,
     onSaveName: (String) -> Unit,
     onPickAvatar: () -> Unit,
-    readingStyle: Int,
+    readingStyle: ReadingStyle?,
     lastReadAtMillis: Long? = null,
     nowMillis: Long = System.currentTimeMillis(),
     onNameEditorBoundsChanged: (Rect?) -> Unit = {},
@@ -390,7 +379,7 @@ internal fun ProfileCard(
                     onEditorBoundsChanged = onNameEditorBoundsChanged,
                     isActive = isActive,
                 )
-                Text(stringResource(readingStyle), color = scheme.primary, fontWeight = FontWeight.SemiBold,
+                Text(readingStyle?.let { stringResource(it.title) }.orEmpty(), color = scheme.primary, fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ProfileLastRead(lastReadAtMillis, nowMillis)
             }
@@ -481,7 +470,7 @@ private fun ProfileHighlights(
                             )
                         } }
                         Text(
-                            pluralStringResource(R.plurals.profile_finished, finished, finished),
+                            pluralText(R.plurals.profile_finished, finished, finished),
                             color = scheme.onSurfaceVariant,
                             fontSize = 12.5.sp,
                             lineHeight = 16.sp,

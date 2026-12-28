@@ -205,6 +205,7 @@ class RepositoryStorageIntegrityTest {
                         val db = File(dest,"v3.db").apply { writeBytes(input.readBytes()) }
                         androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(db.path).use { sqlite ->
                             for (sql in listOf("ALTER TABLE reading_log DROP COLUMN page_count", "ALTER TABLE shelves DROP COLUMN folder_color",
+                                "DROP TABLE reading_traces", "DROP TABLE insight_views",
                                 "DROP TABLE session_marks", "DROP TABLE reading_intervals","ALTER TABLE books DROP COLUMN archived",
                                 "DROP TABLE IF EXISTS room_master_table", "PRAGMA user_version=3")) {
                                 sqlite.prepare(sql).use { it.step() }

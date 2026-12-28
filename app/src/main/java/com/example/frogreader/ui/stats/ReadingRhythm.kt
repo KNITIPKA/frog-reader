@@ -29,7 +29,8 @@ import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.db.ReadingInterval
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
-import com.example.frogreader.ui.profile.profileReadingStyle
+import com.example.frogreader.ui.stats.insights.Phrase
+import com.example.frogreader.ui.stats.insights.text
 import com.example.frogreader.ui.theme.cardInsetSurface
 import java.time.DayOfWeek
 import java.time.Instant
@@ -114,36 +115,24 @@ internal fun computeDaySplitRhythm(rows: List<ReadingInterval>, zone: ZoneId): D
 }
 
 @Composable
-internal fun ReadingPortrait(stats: ReadingStats, today: LocalDate, rhythm: Rhythm? = null, ready: Boolean = true) {
+internal fun ReadingPortrait(stats: ReadingStats, today: LocalDate) {
     val hasAnyReading = remember(stats, today) {
         weekdayTotals(stats, today).sum() > 0L || stats.dailySeconds.any { (k, v) -> v > 0L && k <= today.toString() }
     }
     if (!hasAnyReading) return
-    val style = remember(stats, today) { profileReadingStyle(stats, today) }
-    val peakHour = remember(rhythm) {
-        val peak = rhythm?.hours?.maxOrNull() ?: 0L
-        if (peak > 0L) rhythm?.hours?.indexOf(peak) else null
-    }
-    val noteRes = when (style) {
-        R.string.profile_style_weekend -> R.string.stats_style_note_weekend
-        R.string.profile_style_sprint -> R.string.stats_style_note_sprint
-        else -> when {
-            peakHour != null && (peakHour >= 21 || peakHour <= 2) -> R.string.stats_style_note_chapter_night
-            peakHour != null && peakHour in 5..11 -> R.string.stats_style_note_chapter_morning
-            else -> R.string.stats_style_note_chapter_steady
-        }
-    }
-    PersonaCard(style, noteRes, showNote = ready)
+    val known = rememberReadingStyle(stats, today)
+    if (known != null) PersonaCard(known) else Spacer(Modifier.height(PersonaHeight))
 }
 
+private val PersonaHeight = 164.dp
+
 @Composable
-internal fun PersonaCard(styleRes: Int, noteRes: Int, showNote: Boolean = true) {
-    val art = remember(styleRes) { PersonaArt.of(styleRes) }
-    val noteAlpha = animateFloatAsState(if (showNote) 1f else 0f, FrogMotion.fadeAlpha, label = "personaNote")
+internal fun PersonaCard(known: StyleOfReader) {
+    val art = remember(known.style) { PersonaArt.of(known.style) }
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 164.dp)
+            .heightIn(min = PersonaHeight)
             .clip(RoundedCornerShape(24.dp))
             .then(remember(art) { art.background() })
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -158,7 +147,7 @@ internal fun PersonaCard(styleRes: Int, noteRes: Int, showNote: Boolean = true) 
             color = art.eyebrow,
         )
         Text(
-            stringResource(styleRes),
+            stringResource(known.style.title),
             fontFamily = FontFamily.Serif,
             fontSize = 32.sp,
             lineHeight = 34.sp,
@@ -168,12 +157,13 @@ internal fun PersonaCard(styleRes: Int, noteRes: Int, showNote: Boolean = true) 
             modifier = Modifier.fillMaxWidth(0.66f),
         )
         Text(
-            stringResource(noteRes),
+            known.note.text(),
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
             fontWeight = FontWeight.Medium,
             color = art.ink,
-            modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = noteAlpha.value },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(.58f).padding(top = 2.dp),
         )
     }
 }

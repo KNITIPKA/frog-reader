@@ -232,7 +232,7 @@ class DatabaseIntegrityTest {
         val db = DatabaseManager.getDatabase(root)
         db.bookDao().saveBookEntity(book("schema-fixture"))
         assertEquals("Title schema-fixture", db.bookDao().getBookById("schema-fixture")?.title)
-        assertEquals(6L, inspect(root) { it.longValue("PRAGMA user_version") })
+        assertEquals(7L, inspect(root) { it.longValue("PRAGMA user_version") })
     }
 
     @Test
@@ -253,6 +253,8 @@ class DatabaseIntegrityTest {
         inspect(root) { connection ->
             // v1 and v2 share table layouts. Reproduce v1's derived decomposed-Unicode text,
             // while leaving the exact source data and every stable integer key untouched.
+            connection.execSQL("DROP TABLE reading_traces")
+            connection.execSQL("DROP TABLE insight_views")
             connection.execSQL("DROP TABLE session_marks")
             connection.execSQL("DROP TABLE reading_intervals")
             connection.execSQL("ALTER TABLE books DROP COLUMN archived")
@@ -274,7 +276,7 @@ class DatabaseIntegrityTest {
         assertEquals(0.6f, db.bookDao().getProgressByBookId("preserved")?.fraction)
         assertEquals(123L, db.statsAndAchievementsDao().getDailyStat("2026-10-29")?.seconds)
         inspect(root) { connection ->
-            assertEquals(6L, connection.longValue("PRAGMA user_version"))
+            assertEquals(7L, connection.longValue("PRAGMA user_version"))
             DatabaseIntegrityChecks.validateSearchIndexes(connection)
             for (table in DatabaseSearchTables.all) {
                 assertEquals(table.fts, 1L, connection.longValue("SELECT count(*) FROM ${table.fts} WHERE ${table.fts} MATCH 'їжа'"))
@@ -291,6 +293,8 @@ class DatabaseIntegrityTest {
         ))
         DatabaseManager.closeForFilesRoot(root)
         inspect(root) { connection ->
+            connection.execSQL("DROP TABLE reading_traces")
+            connection.execSQL("DROP TABLE insight_views")
             connection.execSQL("ALTER TABLE reading_log DROP COLUMN page_count")
             connection.execSQL("PRAGMA user_version = 5")
         }
@@ -300,9 +304,39 @@ class DatabaseIntegrityTest {
         assertEquals(docId, migrated.getLogDocId("log"))
         assertEquals(listOf("Paper", "Kept", 7, .16f, null), listOf(entry.title, entry.review, entry.ratingHalfStars, entry.progressFraction, entry.pageCount))
         inspect(root) { connection ->
-            assertEquals(6L, connection.longValue("PRAGMA user_version"))
+            assertEquals(7L, connection.longValue("PRAGMA user_version"))
             DatabaseIntegrityChecks.validateSearchIndexes(connection)
         }
+    }
+
+    @Test
+    fun `traces of reading get their tables beside everything kept before`() = runBlocking {
+        val root = newRoot()
+        val old = DatabaseManager.getDatabase(root)
+        old.bookDao().saveBookEntity(book("a"))
+        old.intervalDao().append(ReadingInterval("i", "s", "a", "log", 0, 60_000, "2026-12-01", 60, .1f, .2f))
+        DatabaseManager.closeForFilesRoot(root)
+        inspect(root) { connection ->
+            connection.execSQL("DROP TABLE reading_traces")
+            connection.execSQL("DROP TABLE insight_views")
+            connection.execSQL("PRAGMA user_version = 6")
+        }
+
+        val migrated = DatabaseManager.getDatabase(root)
+        assertEquals(1, migrated.intervalDao().history().size)
+        val dao = migrated.traceDao()
+        fun page(book: String, at: Long) = ReadingTrace(bookId = book, at = at, kind = TraceKind.PAGE.name, place = .1f, chapter = 0, words = 250, millis = 60_000)
+        dao.append(listOf(page("a", 1), page("a", 2), page("a", 3)))
+        assertEquals(listOf(3L, 2L), dao.latest(2).map { it.at })
+        assertEquals(750L, dao.wordsRead())
+        assertTrue("a book that is gone takes no traces", runCatching { dao.append(listOf(page("gone", 4))) }.isFailure)
+        dao.seen("SPEED", "2026-12-01"); dao.seen("SPEED", "2026-12-01"); dao.seen("SPEED", "2026-12-02"); dao.opened("SPEED")
+        assertEquals(listOf(InsightView("SPEED", 2, "2026-12-02", 1)), dao.views())
+        // Everyday writes to a book must not take its traces along; removing it must.
+        migrated.bookDao().saveBookEntity(book("a").copy(title = "Renamed"))
+        assertEquals(3, dao.latest(10).size)
+        migrated.bookDao().deleteBookCascadeWithFts("a")
+        assertEquals(0, dao.latest(10).size)
     }
 
     @Test
@@ -314,6 +348,8 @@ class DatabaseIntegrityTest {
         old.bookDao().saveBookEntity(book("first", "shelf"))
         DatabaseManager.closeForFilesRoot(root)
         inspect(root) { connection ->
+            connection.execSQL("DROP TABLE reading_traces")
+            connection.execSQL("DROP TABLE insight_views")
             connection.execSQL("DROP TABLE session_marks")
             connection.execSQL("DROP TABLE reading_intervals")
             connection.execSQL("ALTER TABLE books DROP COLUMN archived")

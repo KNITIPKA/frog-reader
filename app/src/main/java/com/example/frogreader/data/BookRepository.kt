@@ -367,6 +367,10 @@ open class BookRepository(
         }
     }
 
+    suspend fun readingIntervals(from: LocalDate, through: LocalDate): List<ReadingInterval> = withContext(Dispatchers.IO) {
+        DatabaseManager.withSwapLock(filesRoot) { db -> db.intervalDao().between(from.toString(), through.toString()) }
+    }
+
     private val _books = MutableStateFlow<List<Book>>(emptyList())
     private val _shelves = MutableStateFlow<List<Shelf>>(emptyList())
     private val _readingQueue = MutableStateFlow<List<ReadingQueueEntry>>(emptyList())

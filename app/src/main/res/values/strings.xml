@@ -1013,32 +1013,7 @@
         <item quantity="other">%1$d active days</item>
     </plurals>
     <string name="stats_this_year_count">%1$d this year</string>
-    <string name="stats_style_note_chapter_night">Late evenings are your favorite time to read.</string>
-    <string name="stats_style_note_chapter_morning">Quiet mornings set your reading pace.</string>
-    <string name="stats_style_note_chapter_steady">Steady chapters, one sitting at a time.</string>
-    <string name="stats_style_note_weekend">Your longest chapters happen on weekends.</string>
-    <string name="stats_style_note_sprint">You turn spare minutes into chapters.</string>
-    <string name="stats_insight_late_eyebrow">LATE-NIGHT PULL</string>
-    <plurals name="stats_insight_past_midnight">
-        <item quantity="one">Past midnight %1$d time</item>
-        <item quantity="other">Past midnight %1$d times</item>
-    </plurals>
-    <plurals name="stats_insight_late_sessions">
-        <item quantity="one">Late-night reading · %1$d session</item>
-        <item quantity="other">Late-night reading · %1$d sessions</item>
-    </plurals>
-    <string name="stats_insight_latest_finish">Latest finish at %1$s</string>
-    <string name="stats_insight_latest_finish_topic">Latest finish at %1$s · Often %2$s</string>
-    <string name="stats_insight_peak_eyebrow">PEAK READING HOUR</string>
-    <string name="stats_insight_peak_title">Most active around %1$s</string>
-    <string name="stats_insight_peak_sub">%1$s read in this hour</string>
-    <string name="stats_insight_moods_eyebrow">TWO READING MOODS</string>
-    <string name="stats_insight_moods_title">Different books by daylight</string>
-    <string name="stats_insight_daytime">Daytime</string>
-    <string name="stats_insight_late_night">Evening &amp; night</string>
-    <string name="stats_insight_weekend_eyebrow">WEEKEND ESCAPE</string>
-    <string name="stats_insight_weekend_title">%1$d%% happens on Sat–Sun</string>
-    <string name="stats_top_book_eyebrow">COULDN’T PUT DOWN</string>
+    <string name="stats_top_book_eyebrow">MOST TIME TOGETHER</string>
     <string name="stats_top_book_longest">Longest sitting · %1$s</string>
     <plurals name="stats_sessions_count">
         <item quantity="one">%1$d session</item>
@@ -1050,7 +1025,7 @@
     <string name="stats_window_evening">Evening</string>
     <string name="stats_window_late_night">Late night</string>
     <string name="stats_avg_sessions">~%1$s sessions</string>
-    <string name="stats_favorite_day">%1$ss are your favorite</string>
+    <string name="stats_favorite_day">You read most on %1$ss</string>
     <string name="stats_avg_short">~%1$s avg</string>
     <string name="stats_best_streak_short">Best streak</string>
     <string name="stats_saved_notes_short">Saved notes</string>

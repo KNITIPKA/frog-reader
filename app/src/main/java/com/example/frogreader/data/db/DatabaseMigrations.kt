@@ -6,6 +6,20 @@ import androidx.sqlite.execSQL
 import com.example.frogreader.data.search.SearchTextNormalizer
 
 object DatabaseMigrations {
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("""CREATE TABLE reading_traces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, bookId TEXT NOT NULL, at INTEGER NOT NULL,
+                kind TEXT NOT NULL, place REAL NOT NULL, chapter INTEGER NOT NULL, words INTEGER NOT NULL,
+                millis INTEGER NOT NULL, detail TEXT, spoken INTEGER NOT NULL DEFAULT 0, sentences INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            connection.execSQL("CREATE INDEX index_reading_traces_bookId ON reading_traces(bookId)")
+            connection.execSQL("CREATE INDEX index_reading_traces_at ON reading_traces(at)")
+            connection.execSQL("""CREATE TABLE insight_views (kind TEXT NOT NULL PRIMARY KEY, days INTEGER NOT NULL,
+                lastDay TEXT NOT NULL, opened INTEGER NOT NULL)""")
+        }
+    }
+
     val MIGRATION_5_6 = object : Migration(5, 6) {
         override suspend fun migrate(connection: SQLiteConnection) {
             connection.execSQL("ALTER TABLE reading_log ADD COLUMN page_count INTEGER")

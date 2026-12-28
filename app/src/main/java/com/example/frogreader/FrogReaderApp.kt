@@ -22,6 +22,7 @@ import com.example.frogreader.ui.reader.ReaderWarmup
 import com.example.frogreader.ui.reader.pdf.PdfSandboxWarmup
 import java.io.File
 import com.example.frogreader.data.BookRepository
+import com.example.frogreader.data.ReadingTraceRepository
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.diagnostics.ReaderDiagnosticsTracker
@@ -41,6 +42,7 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration
     val bookRepository: BookRepository by lazy { BookRepository(this, asyncInitialLoad = true) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
     val statsRepository: StatsRepository by lazy { StatsRepository(this, asyncInitialLoad = true) }
+    val readingTraces: ReadingTraceRepository by lazy { ReadingTraceRepository(filesDir) }
     val readerDiagnostics = ReaderDiagnosticsTracker()
     val backupRepository: BackupRepository by lazy {
         BackupRepository(this, bookRepository, statsRepository, settingsRepository)
