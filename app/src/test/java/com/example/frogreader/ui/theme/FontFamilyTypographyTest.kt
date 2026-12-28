@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -146,8 +147,9 @@ class FontFamilyTypographyTest {
     }
 
     @Test fun `publisher static files sharing weight and style keep distinct CSS widths`() {
-        val normal = temporary.newFile("Normal.ttf")
-        val condensed = temporary.newFile("Condensed.ttf")
+        val source = fixture("liberationsans_regular.ttf").readBytes()
+        val normal = temporary.newFile("Normal.ttf").apply { writeBytes(source) }
+        val condensed = temporary.newFile("Condensed.ttf").apply { writeBytes(source) }
         val family = publisherFontFamily(listOf(
             BookFont("book", normal.path, false, false),
             BookFont("book", condensed.path, false, false, stretchMin = 75f),
@@ -156,6 +158,14 @@ class FontFamilyTypographyTest {
         assertEquals(safeCustomFont(condensed, 400, false, 400, false, emptyMap()), regular(small))
         val normalAgain = resolveFontTypography(small, 18f, FontTypography(stretchPercent = 100f))
         assertEquals(safeCustomFont(normal, 400, false, 400, false, emptyMap()), regular(normalAgain))
+    }
+
+    @Test fun `a damaged font of a book is left out and its font for code is told by the file`() {
+        val damaged = temporary.newFile("Damaged.ttf").apply { writeText("not a font") }
+        assertNull(publisherFontFamily(listOf(BookFont("book", damaged.path, false, false))))
+        fun family(name: String) = publisherFontFamily(listOf(BookFont("book", fixture(name).path, false, false)))!!
+        assertTrue(isMonospaceFamily(family("liberationmono_regular.ttf")))
+        assertFalse(isMonospaceFamily(family("liberationserif_regular.ttf")))
     }
 
     @Test fun `manual imported Thin preserves selected width while explicit book variation can override either coordinate`() {

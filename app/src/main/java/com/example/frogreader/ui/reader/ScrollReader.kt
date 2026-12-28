@@ -674,7 +674,7 @@ internal fun ScrollReader(
                     Spacer(Modifier.fillMaxWidth().height(180.dp))
                     return@items
                 }
-                if (readerItem.suppressedByPublisherFloat && settings.bookStyles) {
+                if (readerItem.isLeftOut(settings.bookStyles)) {
                     return@items
                 }
                 if (readerItem.publisherBoxes.isHiddenByMarkdownCollapsible(
@@ -683,6 +683,9 @@ internal fun ScrollReader(
                     )
                 ) {
                     return@items
+                }
+                if (index > 0) {
+                    BlankLinesBefore(readerItem.element, readerItem.publisherBoxes, settings, appSettings, fontSize, colors, contentWidth)
                 }
                 RenderPart(
                     element = readerItem.element,

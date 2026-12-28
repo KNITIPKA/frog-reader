@@ -32,7 +32,7 @@ internal class ReaderChapterItems(
         // A lock belongs to one chapter only: preparing a distant chapter on
         // Default must not block access to the chapter currently on screen.
         lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            prepareChapter(chapter, index, chapterStarts[index], adjustElement)
+            prepareChapter(chapter, index, chapterStarts[index], cover, adjustElement)
         }
     }
 
@@ -55,13 +55,13 @@ internal class ReaderChapterItems(
         return preparedChapters[chapter].value.floatTargetsBySource[sourceIndex]
     }
 
-    /** True only when the chapter owning [index] is already prepared and suppresses it via a publisher float. */
-    fun isSuppressedFloatIfPrepared(index: Int): Boolean {
+    /** True only when the chapter owning [index] is already prepared and leaves it out of the flow. */
+    fun isLeftOutIfPrepared(index: Int, bookStyles: Boolean): Boolean {
         if (index !in coverCount until size) return false
         val chapter = ReaderNavigationPolicy.chapterIndexAt(chapterStarts, index)
         val prepared = preparedChapters[chapter]
         if (!prepared.isInitialized()) return false
-        return prepared.value.items[index - chapterStarts[chapter]].suppressedByPublisherFloat
+        return prepared.value.items[index - chapterStarts[chapter]].isLeftOut(bookStyles)
     }
 }
 
@@ -74,6 +74,8 @@ internal fun prepareChapter(
     chapter: Chapter,
     chapterIndex: Int,
     itemOffset: Int,
+    /** What the reader shows before the book, so that the book does not begin with it once more. */
+    cover: ReaderItem?,
     adjustElement: (ContentElement) -> ContentElement,
 ): PreparedReaderChapter {
     val elements = chapter.elements.map(adjustElement)
@@ -85,6 +87,7 @@ internal fun prepareChapter(
             }
         }
     }
+    val repeatedCover = if (chapterIndex == 0) repeatedCoverIndex(cover, elements) else null
     val items = elements.mapIndexed { elementIndex, element ->
         val plannedFloat = plan.floatByTarget[elementIndex]
         ReaderItem(
@@ -106,6 +109,7 @@ internal fun prepareChapter(
             },
             suppressedByPublisherFloat = elementIndex in plan.suppressedElements,
             publisherClearBefore = plan.clearBefore[elementIndex],
+            repeatsCover = elementIndex == repeatedCover,
         )
     }
     return PreparedReaderChapter(items, floatTargetsBySource)

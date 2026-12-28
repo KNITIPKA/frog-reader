@@ -246,6 +246,7 @@ private fun StringBuilder.readingSettings(settings: ReaderSettings, customFontAv
     line("Justify", yesNo(settings.justify))
     line("Hyphenation", yesNo(settings.hyphenation))
     line("Publisher styles", yesNo(settings.bookStyles))
+    line("Changed over publisher styles", settings.changedBookChoices.joinToString { it.name }.ifEmpty { "nothing" })
     line("Drop caps", yesNo(settings.dropCaps))
     line("Hide footnote markers", yesNo(settings.hideFootnotes))
     line("Invert images setting", yesNo(settings.invertImages))

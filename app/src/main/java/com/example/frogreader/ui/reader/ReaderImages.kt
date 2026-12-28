@@ -140,17 +140,6 @@ internal fun plainFloatImageHeightPx(
     ).coerceAtLeast(1)
 }
 
-/** Target pixel dimensions for an inline `0.9em` image inside text flow. */
-internal fun inlineImageDimensionsPx(
-    path: String,
-    fontSizePx: Float,
-): Pair<Int, Int> {
-    val aspect = (imageAspectRatio(path) ?: 1f).coerceAtLeast(0.05f)
-    val heightPx = (fontSizePx.coerceAtLeast(1f) * INLINE_IMAGE_HEIGHT_EM).roundToInt().coerceAtLeast(1)
-    val widthPx = (heightPx / aspect).roundToInt().coerceAtLeast(1)
-    return widthPx to heightPx
-}
-
 /** Extracts all raw image file paths referenced by [item] without measuring layout. */
 internal fun readerItemImagePaths(item: ReaderItem): List<String> {
     val result = ArrayList<String>(2)
@@ -201,7 +190,7 @@ internal fun readerItemImageTargets(
     settings: ReaderSettings,
     fontSize: Float,
 ): List<ReaderImageTarget> = with(density) {
-    if (item.suppressedByPublisherFloat && settings.bookStyles) return emptyList()
+    if (item.isLeftOut(settings.bookStyles)) return emptyList()
     val rawPaths = readerItemImagePaths(item)
     if (rawPaths.isEmpty()) return emptyList()
 
@@ -209,7 +198,7 @@ internal fun readerItemImageTargets(
     val fontSizePx = fontSize.sp.toPx()
     val maxImageHeightPx = ReaderMetrics.maxImageHeight.roundToPx()
     val boxGeometry = publisherBoxGeometry(
-        boxes = item.publisherBoxes,
+        boxes = ReaderMetrics.publisherBoxes(item.publisherBoxes, item.element, settings),
         columnWidthPx = columnWidthPx,
         fontSizePx = fontSizePx,
         partStartsElement = true,
@@ -222,11 +211,11 @@ internal fun readerItemImageTargets(
     val exactTextWidthPx = (boxGeometry.contentWidthPx - startInset.roundToPx() - endInset.roundToPx())
         .coerceAtLeast(1)
 
-    fun collectInlineTargets(text: AnnotatedString, textFontSizePx: Float) {
+    fun collectInlineTargets(text: AnnotatedString, textFontSizePx: Float, room: InlineImageRoom? = null) {
         val marks = text.getStringAnnotations(INLINE_IMAGE_TAG, 0, text.length)
         for (mark in marks) {
             if (mark.item.isNotEmpty()) {
-                val (w, h) = inlineImageDimensionsPx(mark.item, textFontSizePx)
+                val (w, h) = inlineImageSizePx(text, mark, textFontSizePx, room, settings.bookStyles)
                 targets += ReaderImageTarget(mark.item, w, h)
             }
         }
@@ -286,12 +275,12 @@ internal fun readerItemImageTargets(
                 )
             }
             val scale = element.block?.fontScale ?: 1f
-            collectInlineTargets(element.text, fontSizePx * scale)
+            collectInlineTargets(element.text, fontSizePx * scale, InlineImageRoom.of(exactTextWidthPx, viewportHeightPx, density))
         }
 
         is ContentElement.Heading -> {
             val scale = element.block?.fontScale ?: ReaderMetrics.headingScale(element.level)
-            collectInlineTargets(element.styledText, fontSizePx * scale)
+            collectInlineTargets(element.styledText, fontSizePx * scale, InlineImageRoom.of(exactTextWidthPx, viewportHeightPx, density))
         }
 
         is ContentElement.Table -> {
@@ -413,11 +402,11 @@ internal fun bookPageImageTargets(
     val fontSizePx = fontSize.sp.toPx()
     val maxImageHeightPx = ReaderMetrics.maxImageHeight.roundToPx()
 
-    fun collectInlineTargets(text: AnnotatedString, textFontSizePx: Float) {
+    fun collectInlineTargets(text: AnnotatedString, textFontSizePx: Float, room: InlineImageRoom? = null) {
         val marks = text.getStringAnnotations(INLINE_IMAGE_TAG, 0, text.length)
         for (mark in marks) {
             if (mark.item.isNotEmpty()) {
-                val (w, h) = inlineImageDimensionsPx(mark.item, textFontSizePx)
+                val (w, h) = inlineImageSizePx(text, mark, textFontSizePx, room, settings.bookStyles)
                 targets += ReaderImageTarget(mark.item, w, h)
             }
         }
@@ -425,7 +414,7 @@ internal fun bookPageImageTargets(
 
     for (part in page.parts) {
         val boxGeometry = publisherBoxGeometry(
-            boxes = part.publisherBoxes,
+            boxes = ReaderMetrics.publisherBoxes(part.publisherBoxes, part.element, settings),
             columnWidthPx = columnWidthPx,
             fontSizePx = fontSizePx,
             partStartsElement = part.publisherStartsElement,
@@ -491,12 +480,12 @@ internal fun bookPageImageTargets(
 
             is ContentElement.Paragraph -> {
                 val scale = element.block?.fontScale ?: 1f
-                collectInlineTargets(part.text ?: element.text, fontSizePx * scale)
+                collectInlineTargets(part.text ?: element.text, fontSizePx * scale, InlineImageRoom.of(exactTextWidthPx, viewportHeightPx, density))
             }
 
             is ContentElement.Heading -> {
                 val scale = element.block?.fontScale ?: ReaderMetrics.headingScale(element.level)
-                collectInlineTargets(part.text ?: element.styledText, fontSizePx * scale)
+                collectInlineTargets(part.text ?: element.styledText, fontSizePx * scale, InlineImageRoom.of(exactTextWidthPx, viewportHeightPx, density))
             }
 
             is ContentElement.Table -> {

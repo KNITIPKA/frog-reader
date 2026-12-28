@@ -45,14 +45,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Verifies FRB schema revision 9 (`ChunkedContentCache.MODEL_VERSION == 11`) cross-boundary
+ * Verifies FRB schema revision 9 (`ChunkedContentCache.MODEL_VERSION == 13`) cross-boundary
  * wire parity between Rust `frb_model` and Kotlin `FrbModelCodec`, default-omission behavior,
  * native Rust search decoding over JNI, and stale `MODEL_VERSION = 9` cache invalidation.
  */
 class MarkdownFrbSchemaRoundTripTest {
 
     @Test fun `version constants and semantic Markdown annotation tags match contract`() {
-        assertEquals(11, ChunkedContentCache.MODEL_VERSION)
+        assertEquals(14, ChunkedContentCache.MODEL_VERSION)
         assertEquals(9, FrbModelCodec.SCHEMA_REVISION)
         assertEquals("frogreader:hl", MARKDOWN_HIGHLIGHT_TAG)
         assertEquals("frogreader:syntax", MARKDOWN_SYNTAX_TAG)

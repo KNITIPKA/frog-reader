@@ -69,6 +69,14 @@ class PublisherStyleTest {
     }
 
     @Test
+    fun `justified text is hyphenated unless the book forbids it`() {
+        fun hyphenation(block: BlockStyle) = publisherStyleOf(content(listOf(paragraph(block = block))))?.hyphenation
+        assertEquals(true, hyphenation(BlockStyle(align = BlockAlign.JUSTIFY)))
+        assertEquals(false, hyphenation(BlockStyle(align = BlockAlign.JUSTIFY, hyphens = false)))
+        assertNull(hyphenation(BlockStyle(align = BlockAlign.START)))
+    }
+
+    @Test
     fun `embedded font is reported with its file`() {
         val embedded = publisherStyleOf(
             content(

@@ -876,12 +876,12 @@ impl<'a> FrbChapterDecoder<'a> {
 
     fn skip_block_style(&mut self) -> Result<(), String> {
         self.read_interned(StyleTable::BlockStyle, |r| {
-            r.read_record(32, |r, tag| match tag {
+            r.read_record(34, |r, tag| match tag {
                 1 => r.read_nullable(|r| r.skip_enum(6)),
                 2 | 3 | 13 | 22 => r.read_nullable(|r| r.read_bool().map(|_| ())),
                 4 | 14 | 21 => r.read_nullable(|r| r.skip_fixed(4)),
-                5..=12 | 16 | 17 => r.skip_fixed(4),
-                15 | 18 | 19 | 23 => r.read_bool().map(|_| ()),
+                5..=12 | 16 | 17 | 33 => r.skip_fixed(4),
+                15 | 18 | 19 | 23 | 34 => r.read_bool().map(|_| ()),
                 20 | 26 | 30 => r.read_nullable(|r| r.read_string().map(|_| ())),
                 24 => r.read_nullable(|r| r.skip_first_letter_style()),
                 25 => r.read_nullable(|r| r.skip_float_image()),
@@ -1074,11 +1074,12 @@ impl<'a> FrbChapterDecoder<'a> {
     }
 
     fn skip_image(&mut self) -> Result<(), String> {
-        self.read_record(15, |r, tag| match tag {
+        self.read_record(17, |r, tag| match tag {
             1 => r.read_string().map(|_| ()),
             2..=4 | 8..=11 => r.read_nullable(|r| r.skip_fixed(4)),
             5 | 15 => r.read_nullable(|r| r.read_string().map(|_| ())),
-            6 | 7 | 12 | 14 => r.read_bool().map(|_| ()),
+            6 | 7 | 12 | 14 | 17 => r.read_bool().map(|_| ()),
+            16 => r.skip_fixed(4),
             13 => r.read_nullable(|r| r.read_i32().map(|_| ())),
             _ => unreachable!(),
         })

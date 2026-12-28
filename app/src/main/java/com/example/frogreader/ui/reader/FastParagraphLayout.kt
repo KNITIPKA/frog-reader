@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextIndent
-import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -141,6 +140,7 @@ internal class FastParagraphMeasurer(
         density: Density,
         bookFonts: Map<String, FontFamily> = emptyMap(),
         publisherStyles: Boolean = true,
+        viewportHeightPx: Int? = null,
     ): MeasuredParagraph = measureDirectOrNull(
         text = text,
         style = style,
@@ -155,6 +155,7 @@ internal class FastParagraphMeasurer(
         density = density,
         bookFonts = bookFonts,
         publisherStyles = publisherStyles,
+        viewportHeightPx = viewportHeightPx,
     ).toMeasuredParagraph()
 
     fun measureDirectOrNull(
@@ -168,6 +169,7 @@ internal class FastParagraphMeasurer(
         if (Build.VERSION.SDK_INT < 28) return null
         if (maxWidthPx <= 0 || text.isEmpty()) return null
         if (text.paragraphStyles.isNotEmpty()) return null
+        if (text.outgrowsLines(style)) return null
 
         val scratch = scratch()
         val resolvedPlan = resolveTypographyFast(
@@ -211,8 +213,8 @@ internal class FastParagraphMeasurer(
         if (layoutStyle.textGeometricTransform != null) return null
         if (layoutStyle.baselineShift != null) return null
         if (layoutStyle.shadow != null) return null
-        val textMotion = layoutStyle.textMotion
-        if (textMotion != null && textMotion != TextMotion.Static) return null
+        // The paint below is set up for exactly these letter widths.
+        if (layoutStyle.textMotion != LETTER_WIDTHS) return null
 
         val includeFontPadding = layoutStyle.platformStyle?.paragraphStyle?.includeFontPadding ?: false
         if (includeFontPadding) return null
@@ -834,8 +836,9 @@ internal class FastParagraphMeasurer(
     /** Per-thread lock-free scratch state; holds no reference to [FastParagraphMeasurer]. */
     private class WorkerScratch {
         val paint: TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            flags = flags and Paint.SUBPIXEL_TEXT_FLAG.inv() and Paint.LINEAR_TEXT_FLAG.inv()
-            hinting = Paint.HINTING_ON
+            // What Compose does for [LETTER_WIDTHS].
+            flags = flags or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
+            hinting = Paint.HINTING_OFF
         }
         val defaultTextLocales: android.os.LocaleList = paint.textLocales
 

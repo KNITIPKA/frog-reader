@@ -83,6 +83,27 @@ data class PublisherBoxStyle(
     val isDefault: Boolean
         get() = this == DEFAULT
 
+    /**
+     * What a book may decide about its pages as a whole. The side margins belong to the reader, who
+     * sets them in the panel: together with those of the book they leave a narrow strip of text. Only
+     * a page with a color of its own needs some room between its edge and the text.
+     */
+    fun ofPage() = PublisherBoxStyle(
+        backgroundColorArgb = backgroundColorArgb,
+        paddingLeftEm = if (backgroundColorArgb != null) 1f else 0f,
+        paddingRightEm = if (backgroundColorArgb != null) 1f else 0f,
+        marginTopEm = marginTopEm,
+        marginBottomEm = marginBottomEm,
+        paddingTopEm = paddingTopEm,
+        paddingBottomEm = paddingBottomEm,
+        pageBreakBefore = pageBreakBefore,
+        pageBreakAfter = pageBreakAfter,
+        minHeightEm = minHeightEm,
+        minHeightViewportFrac = minHeightViewportFrac,
+        minHeightOffsetEm = minHeightOffsetEm,
+        centerContentVertically = centerContentVertically,
+    )
+
     companion object {
         val DEFAULT = PublisherBoxStyle()
     }

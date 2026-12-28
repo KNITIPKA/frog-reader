@@ -782,7 +782,7 @@ internal class ChunkedContentCache(
         const val MAX_OPENING_BYTES = 8L * 1024 * 1024
         const val MAX_INDEX_BYTES = 8L * 1024 * 1024
         // Bump when parser/model changes make previously decoded content stale.
-        internal const val MODEL_VERSION = 11
+        internal const val MODEL_VERSION = 14
         // Markdown rendering changes can invalidate parsed Markdown alone.
         internal const val MARKDOWN_RENDERER_VERSION = 2
         internal const val TXT_PARSER_VERSION = 1

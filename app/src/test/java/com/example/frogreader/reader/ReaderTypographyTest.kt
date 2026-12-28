@@ -299,7 +299,7 @@ class ReaderTypographyTest {
             p {font-family:'Literata';} span {font-family:serif;} i {font-family:monospace;}
         """)
         val publisher = plan(paragraph)
-        assertEquals(FontFamily.Serif, familyAt(publisher, "Serif"))
+        assertEquals(axes("opsz" to 20f, "wght" to 400f), variation(familyAt(publisher, "Serif")))
         assertEquals(FontFamily.Monospace, familyAt(publisher, "Mono"))
         assertEquals(FontFamily.Monospace, familyAt(publisher, "code"))
         val preferences = settings.copy(bookStyles = false, font = ReaderFont.SANS)
@@ -308,7 +308,7 @@ class ReaderTypographyTest {
         assertEquals(axes("wdth" to 100f, "wght" to 400f), variation(familyAt(reader, "Mono"), italic = true))
         assertEquals(FontFamily.Monospace, familyAt(reader, "code"))
         val pre = this.paragraph("<pre>preformatted</pre>", "pre {font-family:serif;}")
-        assertEquals(FontFamily.Serif, familyAt(plan(pre), "preformatted"))
+        assertEquals(axes("opsz" to 20f, "wght" to 400f), variation(familyAt(plan(pre), "preformatted")))
         assertEquals(FontFamily.Monospace, familyAt(plan(pre, preferences), "preformatted"))
     }
 
@@ -323,7 +323,7 @@ class ReaderTypographyTest {
         val publisher = plan(code)
         assertEquals(FontFamily.Monospace, familyAt(publisher, "code"))
         assertEquals(FontFamily.Monospace, familyAt(publisher, "nested"))
-        assertEquals(FontFamily.Serif, familyAt(publisher, "reset"))
+        assertEquals(axes("opsz" to 20f, "wght" to 400f), variation(familyAt(publisher, "reset")))
         assertEquals(FontFamily.Monospace, familyAt(plan(paragraphs.last()), "preformatted"))
         val preferences = settings.copy(bookStyles = false, font = ReaderFont.SANS)
         assertEquals(FontFamily.Monospace, familyAt(plan(code, preferences), "reset"))
@@ -339,13 +339,26 @@ class ReaderTypographyTest {
         val publisher = plan(paragraph)
         assertEquals(FontFamily.Monospace, familyAt(publisher, "["))
         assertEquals(FontFamily.Monospace, familyAt(publisher, "reading"))
-        assertEquals(FontFamily.Serif, familyAt(publisher, "]"))
+        assertEquals(axes("opsz" to 20f, "wght" to 400f), variation(familyAt(publisher, "]")))
         val reading = rubyInlineSourceRanges(paragraph.text).single().ruby.readingText()
         val readingStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         assertEquals(FontFamily.Monospace, familyAt(
             readerTypographyPlan(reading, readingStyle, Density(2f), true), "reading"))
         val reader = plan(paragraph, settings.copy(bookStyles = false, font = ReaderFont.SANS))
         assertEquals(FontFamily.Monospace, familyAt(reader, "]"))
+    }
+
+    @Test
+    fun `a general kind of font has letters for the text it is asked for`() {
+        fun piece(family: String, text: String) = familyAt(plan(paragraph("<p>Body <span>$text</span></p>", "span {font-family:$family;}")), text)
+        assertEquals(axes("opsz" to 20f, "wght" to 400f), variation(piece("serif", "Слово")))
+        assertEquals(axes("wdth" to 100f, "wght" to 400f), variation(piece("Verdana", "Слово")))
+        // Neither font of the app has Hebrew; the system has a serif and a sans-serif for it.
+        assertEquals(FontFamily.Serif, piece("serif", "בראשית"))
+        assertEquals(FontFamily.SansSerif, piece("sans-serif", "בראשית"))
+        // The handwriting of the system is Latin only: other text stays in the font around it.
+        assertEquals(FontFamily.Cursive, piece("cursive", "Letter"))
+        assertEquals(piece("inherit", "Письмо"), piece("cursive", "Письмо"))
     }
 
     private fun writeVariableEpub(target: File, font: ByteArray) {

@@ -40,7 +40,21 @@ import java.util.IdentityHashMap
  * unsupported pseudo-class drops only itself, not its comma-group siblings —
  * stricter than the spec, kinder to books.
  */
-class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) : AutoCloseable {
+class CssResolver private constructor(
+    sheets: List<Sheet>,
+    private val viewport: Viewport?,
+    /** Families found before, for another variant of the same sheets. */
+    knownFamilies: Set<String>?,
+    /** Whether the book has a font file, by the directory of the sheet and the address as written. */
+    hasFont: ((baseDir: String, src: String) -> Boolean)?,
+) : AutoCloseable {
+
+    constructor(
+        sheets: List<Sheet>,
+        viewport: Viewport? = null,
+        hasFont: ((baseDir: String, src: String) -> Boolean)? = null,
+    ) : this(sheets, viewport, null, hasFont)
+
 
     /** Optional known CSS viewport. No parse-time guess is made for device size. */
     class Viewport(val widthPx: Float, val heightPx: Float? = null, val dark: Boolean? = null)
@@ -373,6 +387,7 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
     }
 
     private val mutableFontFaces = mutableListOf<FontFace>()
+    private val hasFontFile = hasFont
     private val fontFaceKeys = mutableSetOf<String>()
     private val rules = RulePool(0)
     private val firstLetterRules = RulePool(1)
@@ -459,11 +474,21 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
     internal val hasPageBreakBeforeRules: Boolean
     private val hasFlexCenteringRules: Boolean
 
+    /** Of the fonts the book has. */
+    private val fontFamilies: Set<String>
+
     init {
         for (sheet in sheets) {
             if (!canAcceptStylesheetRules()) break
             parsingNamespaces.clear()
             addSheetRules(sheet.syntax, sheet.baseDir)
+        }
+        fontFamilies = knownFamilies ?: mutableFontFaces.mapTo(HashSet()) { it.family }
+        rulePools.forEach { pool ->
+            pool.entries.replaceAll { rule ->
+                val declarations = rule.declarations.withAvailableFonts()
+                if (declarations === rule.declarations) rule else Rule(rule.selector, rule.order, declarations)
+            }
         }
         var displayRules = false
         var pageBreakBeforeRules = false
@@ -633,7 +658,7 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
     fun resolverAtMaxWidth(widthCssPx: Float): CssResolver? {
         if (widthCssPx !in simpleMaxWidthBreakpoints) return null
         return responsiveResolvers.getOrPut(widthCssPx) {
-            CssResolver(sourceSheets, Viewport(widthPx = widthCssPx))
+            CssResolver(sourceSheets, Viewport(widthPx = widthCssPx), fontFamilies, null)
         }
     }
 
@@ -643,6 +668,8 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
         val resolver = darkImageResolver ?: CssResolver(
             sourceSheets,
             Viewport(widthPx = Float.NaN, dark = true),
+            fontFamilies,
+            null,
         ).also { darkImageResolver = it }
         return resolver.computed(element)
     }
@@ -1029,7 +1056,7 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
 
     private fun declarationsForInlineStyle(style: String): InlineStyle {
         inlineDeclarations[style]?.let { return it }
-        val declarations = compileDeclarations(RustCssSyntax.inline(style), stylesheet = false)
+        val declarations = compileDeclarations(RustCssSyntax.inline(style), stylesheet = false).withAvailableFonts()
         val propertyIds = if (rules.size == 0) emptyMap() else selectorProgram.propertyIds
         val inline = InlineStyle(declarations, propertyIds)
         // Use the maximum UTF-16 storage of a Java String without allocating
@@ -1255,6 +1282,18 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
         }
     }
 
+    private fun List<Pair<String, Declaration>>.withAvailableFonts(): List<Pair<String, Declaration>> {
+        if (none { it.first == "font-family" }) return this
+        return map { (property, declaration) ->
+            val family = if (property == "font-family") availableFamily(declaration.value, fontFamilies) else null
+            property to (family?.let { RustCssValues.Declaration(it, declaration.important, declaration.expansion) } ?: declaration)
+        }
+    }
+
+    /** See [CssFontFamilies.available]. */
+    private fun availableFamily(value: String, embedded: Set<String>): String? =
+        if ("var(" in value) null else CssFontFamilies.available(commaSlices(value).mapNotNull(::firstFamilyName), embedded)
+
     /** Commas inside strings and functions are part of the same value. */
     private fun commaSlices(text: String): List<String> {
         val result = ArrayList<String>(minOf(MAX_COMMA_LIST_ITEMS, 8))
@@ -1404,7 +1443,8 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
     private fun parseFontFace(declarations: Map<String, Declaration>, baseDir: String) {
         val family = declarations["font-family"]?.let { firstFamilyName(it.value) } ?: return
         val src = declarations["src"]?.value ?: return
-        val url = fontUrlRegex.find(src)?.groupValues?.get(1) ?: return
+        // Converters leave rules for fonts they have thrown out, and lists of several formats of which the book has one.
+        val url = CssFontFamilies.files(src).firstOrNull { hasFontFile?.invoke(baseDir, it) != false } ?: return
         val weights = declarations["font-weight"]?.value?.trim()?.lowercase()
             ?.split(whitespaceRegex)?.mapNotNull { cssFontWeight(it, 400) } ?: listOf(400)
         val weightMin = weights.minOrNull() ?: 400
@@ -1490,6 +1530,7 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
 
         val EMPTY_INT_ARRAY = IntArray(0)
         const val BLACK_ARGB: Int = -0x1000000
+
         const val MAX_BOX_INLINE_EM = 8f
         const val MAX_BOX_INLINE_FRAC = 0.45f
         const val MAX_GROUP_RULE_DEPTH = 64
@@ -1533,7 +1574,6 @@ class CssResolver(sheets: List<Sheet>, private val viewport: Viewport? = null) :
         val BLOCK_LEVEL_DISPLAY_VALUES = setOf(
             "block", "flow-root", "flex", "grid", "list-item", "table",
         )
-        val fontUrlRegex = Regex("""url\(\s*['"]?([^'")]+)['"]?\s*\)""")
         val namespaceRuleRegex = Regex(
             """(?i)^@namespace\s+([\w-]+)\s+(?:url\(\s*["']?([^\s"')]+)["']?\s*\)|["']([^"']+)["'])$""",
         )

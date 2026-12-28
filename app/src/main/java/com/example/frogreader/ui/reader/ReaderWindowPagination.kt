@@ -120,7 +120,7 @@ internal suspend fun ReaderViewModel.layOutOpening(context: Context, viewport: R
     val environment = viewport.environment
     val spec = PaginationSpec(
         size.width, size.height, viewport.density, settings, settings.fontSizeSp,
-        bookFonts = ready.bookFonts,
+        bookFonts = ready.fontsFor(settings),
         embeddedFontSignature = ready.embeddedFontSignature,
         language = ready.language,
         toggledCollapsibleIds = toggledCollapsibleIds.value,

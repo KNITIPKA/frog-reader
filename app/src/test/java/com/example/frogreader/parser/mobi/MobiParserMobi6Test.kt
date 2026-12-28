@@ -62,7 +62,7 @@ class MobiParserMobi6Test {
         MobiBuilder.buildMobi6(
             target = file,
             html = """
-                <html><body text="#006400" bgcolor="linen">
+                <html><body text="#006400" bgcolor="lightskyblue">
                   <p style="background-color:aliceblue">Plain
                     <font color="rebeccapurple" bgcolor="#ff08">accent</font>.</p>
                   <table bgcolor="navy"><tr bgcolor="teal">
@@ -92,7 +92,7 @@ class MobiParserMobi6Test {
         assertEquals(0, paragraphBox.startElement)
         assertEquals(1, paragraphBox.endElementExclusive)
         val bodyBox = chapter.publisherBoxes.single {
-            it.style.backgroundColorArgb == 0xfffaf0e6.toInt()
+            it.style.backgroundColorArgb == 0xff87cefa.toInt()
         }
         assertEquals(0, bodyBox.startElement)
         assertEquals(chapter.elements.size, bodyBox.endElementExclusive)

@@ -41,6 +41,7 @@ pub(crate) const LINK_TAG: &str = "internalLink";
 pub(crate) const EXTERNAL_LINK_TAG: &str = "externalLink";
 pub(crate) const INLINE_IMAGE_TAG: &str = "inlineImage";
 pub(crate) const INLINE_IMAGE_ALT_TAG: &str = "inlineImageAlt";
+pub(crate) const INLINE_IMAGE_WIDTH_TAG: &str = "inlineImageWidth";
 pub(crate) const INLINE_IMAGE_CHAR: char = '\u{FFFC}';
 pub(crate) const BIDI_TAG: &str = "frogreader:bidi";
 pub(crate) const HIDDEN_TEXT_TAG: &str = "frogreader:hidden";
@@ -717,11 +718,21 @@ pub(crate) struct FrbBlockStyle {
     pub font_feature_settings: Option<String>,
     pub font_weight: Option<i32>,
     pub font_typography: Option<Box<FrbFontTypography>>,
+    /// Empty paragraphs that stood before this block, in lines.
+    pub blank_lines_before: f32,
+    /// The block opens a new file of the book inside a chapter.
+    pub starts_file: bool,
 }
 
 impl FrbBlockStyle {
     pub(crate) fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// What the book wants done with long words. Justified text needs hyphens, or it fills with gaps.
+    pub(crate) fn hyphenates(&self) -> Option<bool> {
+        self.hyphens
+            .or((self.align == Some(FrbBlockAlign::Justify)).then_some(true))
     }
 }
 
@@ -759,6 +770,8 @@ impl PartialEq for FrbBlockStyle {
             && self.font_feature_settings == other.font_feature_settings
             && self.font_weight == other.font_weight
             && self.font_typography == other.font_typography
+            && f32_eq(self.blank_lines_before, other.blank_lines_before)
+            && self.starts_file == other.starts_file
     }
 }
 
@@ -798,6 +811,8 @@ impl Hash for FrbBlockStyle {
         self.font_feature_settings.hash(state);
         self.font_weight.hash(state);
         self.font_typography.hash(state);
+        hash_f32(self.blank_lines_before, state);
+        self.starts_file.hash(state);
     }
 }
 
@@ -1104,6 +1119,10 @@ pub(crate) struct FrbImageElement {
     pub dark_mode_background_argb: Option<i32>,
     pub dark_mode_background_current_color: bool,
     pub mermaid_source: Option<String>,
+    /// Empty paragraphs that stood before this picture, in lines.
+    pub blank_lines_before: f32,
+    /// The picture opens a new file of the book inside a chapter.
+    pub starts_file: bool,
 }
 
 impl FrbImageElement {
@@ -1124,6 +1143,8 @@ impl FrbImageElement {
             dark_mode_background_argb: None,
             dark_mode_background_current_color: false,
             mermaid_source: None,
+            blank_lines_before: 0.0,
+            starts_file: false,
         }
     }
 }
@@ -1148,6 +1169,8 @@ impl PartialEq for FrbImageElement {
             && self.dark_mode_background_argb == other.dark_mode_background_argb
             && self.dark_mode_background_current_color == other.dark_mode_background_current_color
             && self.mermaid_source == other.mermaid_source
+            && f32_eq(self.blank_lines_before, other.blank_lines_before)
+            && self.starts_file == other.starts_file
     }
 }
 
@@ -1213,6 +1236,20 @@ pub(crate) enum FrbContentElement {
         height_em: f32,
     },
     Table(Box<FrbTableElement>),
+}
+
+impl FrbContentElement {
+    /// Remembers that a new file of the book begins here, in the middle of a chapter.
+    pub(crate) fn mark_file_start(&mut self) {
+        match self {
+            Self::Paragraph { block, .. } | Self::Heading { block, .. } => {
+                block.get_or_insert_default().starts_file = true;
+            }
+            Self::Table(table) => table.block.get_or_insert_default().starts_file = true,
+            Self::Image(image) => image.starts_file = true,
+            Self::Divider | Self::Spacer { .. } => {}
+        }
+    }
 }
 
 impl PartialEq for FrbContentElement {
@@ -2195,6 +2232,8 @@ impl<'a> FrbEncoder<'a> {
             self.write_u8(1);
             self.write_font_typography(typo);
         }
+        self.write_default_f32(33, style.blank_lines_before, 0.0);
+        self.write_default_bool(34, style.starts_file, false);
         self.write_end();
 
         if self.block_styles.size < FRB_MODEL_DICTIONARY_LIMIT {
@@ -2488,6 +2527,8 @@ impl<'a> FrbEncoder<'a> {
                 self.write_opt_i32(13, img.dark_mode_background_argb);
                 self.write_default_bool(14, img.dark_mode_background_current_color, false);
                 self.write_opt_string(15, img.mermaid_source.as_deref());
+                self.write_default_f32(16, img.blank_lines_before, 0.0);
+                self.write_default_bool(17, img.starts_file, false);
                 self.write_end(); // end Image
                 self.write_end(); // end polymorphic ContentElement
             }
@@ -3381,7 +3422,7 @@ fn compute_publisher_style(content: &FrbBookContent) -> Option<FrbPublisherStyle
             if let Some(lh) = block.line_height_mult {
                 line_height_votes.increment(F32Key::from_f32(lh));
             }
-            if let Some(h) = block.hyphens {
+            if let Some(h) = block.hyphenates() {
                 hyphen_votes.increment(h);
             }
             if let Some(f) = &block.font_family {
@@ -3744,6 +3785,8 @@ mod tests {
             font_feature_settings: Some("\"kern\" 1".into()),
             font_weight: Some(500),
             font_typography: Some(Box::new(typo)),
+            blank_lines_before: 2.0,
+            starts_file: true,
         };
 
         let border = FrbPublisherBorderSide {
@@ -3852,6 +3895,8 @@ mod tests {
                     dark_mode_background_argb: Some(0xFFFF_FFFFu32 as i32),
                     dark_mode_background_current_color: true,
                     mermaid_source: None,
+                    blank_lines_before: 1.0,
+                    starts_file: true,
                 })),
                 FrbContentElement::Divider,
                 FrbContentElement::Spacer { height_em: 1.0 },
@@ -4188,6 +4233,8 @@ mod tests {
             font_feature_settings: Some("\"kern\" 1".into()),
             font_weight: Some(500),
             font_typography: Some(Box::new(typo)),
+            blank_lines_before: 2.0,
+            starts_file: true,
         };
 
         let border = FrbPublisherBorderSide {
@@ -4340,6 +4387,8 @@ mod tests {
                     dark_mode_background_argb: Some(0xFFFF_FFFFu32 as i32),
                     dark_mode_background_current_color: true,
                     mermaid_source: None,
+                    blank_lines_before: 1.0,
+                    starts_file: true,
                 })),
                 FrbContentElement::Divider,
                 FrbContentElement::Spacer { height_em: 1.0 },
@@ -4494,14 +4543,14 @@ mod tests {
 
         // Exact byte lengths and CRC-32 checksums verified verbatim against Kotlin
         // `FrbModelCodec.encodeToBytes` in `FrbModelCodecTest.kt`.
-        assert_eq!(ch_bytes.len(), 1574);
-        assert_eq!(crc32fast::hash(&ch_bytes), 0xd8c8_065f);
+        assert_eq!(ch_bytes.len(), 1588);
+        assert_eq!(crc32fast::hash(&ch_bytes), 0x196d_ab43);
         assert_eq!(idx_bytes.len(), 550);
         assert_eq!(crc32fast::hash(&idx_bytes), 0x80a0_8724);
         assert_eq!(globals_bytes.len(), 480);
         assert_eq!(crc32fast::hash(&globals_bytes), 0x86ae_2c17);
-        assert_eq!(full_bytes.len(), 1950);
-        assert_eq!(crc32fast::hash(&full_bytes), 0x8bcb_b83e);
+        assert_eq!(full_bytes.len(), 1964);
+        assert_eq!(crc32fast::hash(&full_bytes), 0xed38_2915);
     }
 
     #[test]

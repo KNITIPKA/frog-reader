@@ -456,6 +456,7 @@ class CssResolverAdvancedTest {
             """
             #parent { font-style: italic; font-weight: bold; font-size: 24px;
                       line-height: 2; font-family: Old; }
+            @font-face { font-family: "New Face"; src: url(new.otf); }
             #child { font: normal 12px/1.2 "New Face", serif; }
             #var-parent { --child-font: normal 10px/1.1 Variable; font-weight: bold; }
             #var-child { font: var(--child-font); }

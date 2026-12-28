@@ -323,6 +323,9 @@ internal fun LinkedDocumentOverlay(
                 if (readerItem.publisherBoxes.isHiddenByMarkdownCollapsible(linkedToggledIds, settings.showMarkdownProperties)) {
                     return@items
                 }
+                if (index > 0) {
+                    BlankLinesBefore(readerItem.element, readerItem.publisherBoxes, settings, appSettings, fontSize, colors, contentWidth)
+                }
                 RenderPart(
                     element = readerItem.element,
                     textOverride = null,

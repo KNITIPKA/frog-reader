@@ -7,9 +7,7 @@ import com.example.frogreader.data.model.PublisherRowLayout
 import com.example.frogreader.data.parser.InlineTextBuilder
 import com.example.frogreader.ui.reader.TableGrid
 import com.example.frogreader.ui.reader.tableColumnGeometry
-import com.example.frogreader.ui.reader.tableCellInlineContent
 import com.example.frogreader.ui.reader.tableCellMinIntrinsicWidthPx
-import com.example.frogreader.ui.reader.tableCellPlaceholders
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -159,22 +157,6 @@ class TableGridTest {
         val barrier = booleanArrayOf(true, false, false, false)
         assertEquals(0, TableGrid.rowsThatFit(heights, barrier, 0, 150))
         assertEquals(2, TableGrid.rowsThatFit(heights, barrier, 0, 250))
-    }
-
-    @Test
-    fun `table cell inline images share placeholder geometry with drawing`() {
-        val builder = InlineTextBuilder()
-        builder.text("Before ")
-        builder.inlineImage("/tmp/table-cap.png", "decorative cap")
-        builder.text(" after")
-        val text = builder.build()
-
-        val placeholders = tableCellPlaceholders(text)
-        val content = tableCellInlineContent(text, invertImages = false)
-
-        assertEquals(1, placeholders.size)
-        assertEquals(setOf("/tmp/table-cap.png"), content.keys)
-        assertEquals(placeholders.single().item, content.getValue("/tmp/table-cap.png").placeholder)
     }
 
     @Test

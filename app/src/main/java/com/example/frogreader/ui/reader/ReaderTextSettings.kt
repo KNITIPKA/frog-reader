@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.frogreader.data.BookChoice
 import com.example.frogreader.R
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.PublisherStyle
@@ -90,7 +91,7 @@ internal fun ReaderTextSettings(
                 lineHeight, "%.1f".format(LocalConfiguration.current.locales[0], lineHeight), 1.2f..2f, colors, shape, modifier,
                 ReaderGlyphs.Closer, ReaderGlyphs.Apart, R.string.reader_decrease_line_spacing, R.string.reader_increase_line_spacing,
             ) { by ->
-                edits.update(dictated = book?.lineHeight != null) {
+                edits.update(BookChoice.LINE_HEIGHT, dictated = book?.lineHeight != null) {
                     it.copy(lineHeight = ((it.lineHeight * 10).roundToInt() + by).coerceIn(12, 20) / 10f)
                 }
             }
@@ -101,7 +102,7 @@ internal fun ReaderTextSettings(
                 paragraphs.toFloat(), paragraphs.toString(), 0f..ReaderSettings.MAX_PARAGRAPH_SPACING.toFloat(), colors, shape, modifier,
                 ReaderGlyphs.Closer, ReaderGlyphs.Apart, R.string.reader_decrease_paragraph_spacing, R.string.reader_increase_paragraph_spacing,
             ) { by ->
-                edits.update(dictated = bookParagraphs != null) {
+                edits.update(BookChoice.PARAGRAPH_SPACING, dictated = bookParagraphs != null) {
                     it.copy(paragraphSpacing = (it.paragraphSpacing + by).coerceIn(0, ReaderSettings.MAX_PARAGRAPH_SPACING))
                 }
             }

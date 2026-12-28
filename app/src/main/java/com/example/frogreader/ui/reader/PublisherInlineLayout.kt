@@ -12,6 +12,9 @@ import com.example.frogreader.data.model.ContentElement
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 
+/** Verse whose insets take more of the column than this is a figure made of words, like the tail in "Alice". */
+private const val SHAPED_INSET = .4f
+
 /** Immutable source leaves, shared by all fragments of one inline-block. */
 class PublisherInlineContent internal constructor(internal val leaves: List<PublisherInlineLeaf>) {
     internal val widths = ConcurrentHashMap<PublisherInlineWidthKey, Float>()
@@ -76,6 +79,7 @@ internal class PublisherInlineWidthResolver(
             val style = ReaderMetrics.textStyle(leaf.element, settings, size,
                 bookFonts = bookFonts, language = language)
                 .withPublisherHangingIndent(geometry, density)
+                .fittingTitle(leaf.element, width, measurer, density, bookFonts, settings.bookStyles)
             val bidi = BidiLayoutText.of(text)
             val layout = measurer.measureReader(bidi.display, style,
                 constraints = Constraints(maxWidth = width),
@@ -96,12 +100,15 @@ internal class PublisherInlineWidthResolver(
         val em = with(density) { fontSize.sp.toPx() }
         var scale = 1f
         boxes.forEachIndexed { index, box ->
-            if (!box.style.fitTextFlow || box.inlineContent == null) return@forEachIndexed
+            val content = box.inlineContent
+            if (!box.style.fitTextFlow || content == null) return@forEachIndexed
             val available = publisherBoxGeometry(
                 boxes.take(index + 1).map { it.copy(style = it.style.copy(shrinkToFit = false)) },
                 columnWidthPx, em,
                 partStartsElement = true, partEndsElement = true, enabled = settings.bookStyles,
             ).contentWidthPx
+            // Verse with ordinary indents wraps its long lines, in the size of the text around it.
+            if (content.leaves.none { insetsPx(it, em, available) > available * SHAPED_INSET }) return@forEachIndexed
             val preferred = preferredWidth(box, available) ?: return@forEachIndexed
             if (preferred > available) {
                 scale = minOf(scale, (available - 2f).coerceAtLeast(1f) / preferred)
@@ -109,6 +116,15 @@ internal class PublisherInlineWidthResolver(
         }
         return fontSize * scale
     }
+
+    private fun insetsPx(leaf: PublisherInlineLeaf, em: Float, availableWidthPx: Int): Float = leaf.boxes.sumOf { child ->
+        val style = child.style
+        if (!settings.bookStyles && style.hangingIndentEm == 0f) 0.0 else {
+            ((style.marginLeftEm + style.marginRightEm + style.paddingLeftEm + style.paddingRightEm) * em +
+                (style.marginLeftFrac + style.marginRightFrac + style.paddingLeftFrac + style.paddingRightFrac) * availableWidthPx)
+                .toDouble()
+        }
+    }.toFloat()
 
     private fun preferredWidth(box: ReaderPublisherBox, availableWidthPx: Int): Float? {
         val content = box.inlineContent ?: return null
@@ -127,14 +143,7 @@ internal class PublisherInlineWidthResolver(
             // Measure the natural width before responsive edge clamps. If
             // clipped geometry were measured here, fitting would falsely
             // conclude that even an overflowing verse already fits.
-            val insets = leaf.boxes.sumOf { child ->
-                val style = child.style
-                if (!settings.bookStyles && style.hangingIndentEm == 0f) 0.0 else {
-                    ((style.marginLeftEm + style.marginRightEm + style.paddingLeftEm + style.paddingRightEm) * em +
-                        (style.marginLeftFrac + style.marginRightFrac + style.paddingLeftFrac + style.paddingRightFrac) * availableWidthPx)
-                        .toDouble()
-                }
-            }.toFloat()
+            val insets = insetsPx(leaf, em, availableWidthPx)
             val style = ReaderMetrics.textStyle(
                 leaf.element, settings, fontSize,
                 bookFonts = bookFonts, language = language,

@@ -56,7 +56,7 @@ internal class IndexedReaderItems(
                 val descriptor = descriptors[chapterIndex]
                 require(chapter.elements.size == descriptor.elementCount && chapter.title == descriptor.title &&
                     chapter.depth == descriptor.depth) { "Chapter window does not match the global index" }
-                put(chapterIndex, prepareChapter(chapter, chapterIndex, chapterStarts[chapterIndex], adjustElement))
+                put(chapterIndex, prepareChapter(chapter, chapterIndex, chapterStarts[chapterIndex], cover, adjustElement))
             }
         }
         val start = if (window.firstElement == 0) 0 else window.firstElement + coverCount

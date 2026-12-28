@@ -101,4 +101,14 @@ class LanguageTagTest {
         assertNull(LanguageTag.detect("Привет."))
         assertNull(LanguageTag.detect(""))
     }
+
+    @Test
+    fun `an English paragraph marked Japanese by its converter is laid out as English`() {
+        assertEquals("en-us", LanguageTag.ofText("ja", "en-us") { "A plain English sentence." })
+        assertEquals("ja", LanguageTag.ofText("ja", "en-us") { "It says \u6226\u8A00 on the door." })
+        assertEquals("ja", LanguageTag.ofText("ja", "ja") { "An English line in a Japanese book." })
+        assertEquals("fr", LanguageTag.ofText("fr", "en-us") { "Bonjour" })
+        assertEquals("en-us", LanguageTag.ofText(null, "en-us") { null })
+        assertEquals("ja", LanguageTag.ofText("ja", null) { "Nothing else is known." })
+    }
 }

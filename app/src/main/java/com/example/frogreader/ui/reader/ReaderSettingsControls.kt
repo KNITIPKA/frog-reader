@@ -22,6 +22,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.data.BookChoice
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.ReaderSettings
@@ -57,9 +58,10 @@ fun ReaderSettingsControls(
 ) {
     // In publisher's formatting the book overrules the reader — the controls
     // show the book's answer so the mode's effect is visible.
-    val book = publisherStyle?.takeIf { settings.bookStyles }
-    val shownParagraphs = bookParagraphs?.takeIf { settings.bookStyles }
-    val edits = rememberReaderPublisherEdits(book, shownParagraphs, onUpdate)
+    val book = remember(publisherStyle, settings.bookStyles, settings.changedBookChoices) { publisherStyle?.under(settings) }
+    val shownParagraphs = bookParagraphs?.takeIf { settings.followsBook(BookChoice.PARAGRAPH_SPACING) }
+    val currentOnUpdate by rememberUpdatedState(onUpdate)
+    val edits = remember(book, shownParagraphs) { ReaderPublisherEdits(book, shownParagraphs) { currentOnUpdate(it) } }
     val paged = settings.readingMode == ReadingMode.PAGES
 
     val currentOnPeekStops by rememberUpdatedState(onPeekStops)
@@ -86,24 +88,27 @@ fun ReaderSettingsControls(
         SettingsGroup {
             SettingToggleRow(
                 ReaderGlyphs.Publisher, stringResource(R.string.reader_book_styles), colors, settings.bookStyles,
-                { value -> onUpdate { it.copy(bookStyles = value) } }, stringResource(R.string.reader_book_styles_subtitle),
+                { value -> onUpdate { it.withBookStyles(value) } }, stringResource(
+                    if (settings.bookStyles && settings.changedBookChoices.isNotEmpty()) R.string.reader_book_styles_changed
+                    else R.string.reader_book_styles_subtitle,
+                ),
             )
         }
         Spacer(Modifier.height(8.dp))
         SettingsGroup {
             SettingToggleRow(
                 ReaderGlyphs.Justify, stringResource(R.string.reader_justify), colors, book?.justify ?: settings.justify,
-                { value -> edits.update(book?.justify != null) { it.copy(justify = value) } }, fromBook = book?.justify != null,
+                { value -> edits.update(BookChoice.JUSTIFY, book?.justify != null) { it.copy(justify = value) } }, fromBook = book?.justify != null,
             )
             PanelSeam()
             SettingToggleRow(
                 ReaderGlyphs.Hyphens, stringResource(R.string.reader_hyphenation), colors, book?.hyphenation ?: settings.hyphenation,
-                { value -> edits.update(book?.hyphenation != null) { it.copy(hyphenation = value) } }, fromBook = book?.hyphenation != null,
+                { value -> edits.update(BookChoice.HYPHENATION, book?.hyphenation != null) { it.copy(hyphenation = value) } }, fromBook = book?.hyphenation != null,
             )
             PanelSeam()
             SettingToggleRow(
                 ReaderGlyphs.Initials, stringResource(R.string.reader_drop_caps), colors, settings.dropCaps || book?.dropCaps == true,
-                { value -> edits.update(book?.dropCaps == true) { it.copy(dropCaps = value) } }, fromBook = book?.dropCaps == true,
+                { value -> edits.update(BookChoice.DROP_CAPS, book?.dropCaps == true) { it.copy(dropCaps = value) } }, fromBook = book?.dropCaps == true,
             )
             PanelSeam()
             SettingToggleRow(

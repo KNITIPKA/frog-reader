@@ -231,6 +231,7 @@
     <string name="reader_invert_images">Invert pictures in dark themes</string>
     <string name="reader_show_note_properties">Show note properties</string>
     <string name="reader_book_styles">Publisher\'s formatting</string>
+    <string name="reader_book_styles_changed">With your changes on top</string>
     <string name="reader_book_styles_subtitle">Font, alignment and spacing from the book</string>
     <string name="selection_copy">Copy</string>
     <plurals name="selection_delete_quotes">

@@ -403,7 +403,7 @@ class ReaderMetricsTest {
             isDropCap = true,
             fontFamily = "cursive",
             direction = BookTextDirection.LTR,
-            language = "ru",
+            language = "pl",
             sourceTextLength = 1,
         )
 
@@ -425,6 +425,6 @@ class ReaderMetricsTest {
         assertEquals(FontFamily.Serif, readerTypography.fontFamily)
         assertEquals(FontFamily.Cursive, publisherTypography.fontFamily)
         assertEquals(TextDirection.Ltr, readerTypography.textDirection)
-        assertEquals("ru", readerTypography.localeList?.firstOrNull()?.toLanguageTag())
+        assertEquals("pl", readerTypography.localeList?.firstOrNull()?.toLanguageTag())
     }
 }

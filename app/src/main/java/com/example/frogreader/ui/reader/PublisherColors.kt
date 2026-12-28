@@ -59,7 +59,7 @@ internal fun publisherColorPair(
     }
     val foreground = when {
         authorForeground != null && authorBackground != null -> authorForeground
-        authorForeground != null -> readableForeground(authorForeground, effectiveBackground)
+        authorForeground != null -> readableForeground(authorForeground, effectiveBackground, defaultForeground)
         authorBackground != null -> readableForeground(defaultForeground, effectiveBackground)
         else -> defaultForeground
     }
@@ -165,6 +165,7 @@ private fun AnnotatedString.resolvePublisherColors(
             authorForeground != null -> readableForeground(
                 authorForeground,
                 base.effectiveBackground,
+                base.foreground,
             ).takeIf { it != authorForeground }
             authorBackground != null -> readableForeground(
                 base.foreground,
@@ -197,8 +198,10 @@ internal fun contrastRatio(foreground: Color, background: Color): Float {
 internal fun readableReaderForeground(foreground: Color, background: Color): Color =
     readableForeground(foreground, background)
 
-private fun readableForeground(foreground: Color, background: Color): Color {
+private fun readableForeground(foreground: Color, background: Color, ink: Color? = null): Color {
     if (contrastRatio(foreground, background) >= MIN_TEXT_CONTRAST) return foreground
+    // Black on a dark page means "ordinary text", not a grey that is just light enough.
+    if (ink != null && isPlainInk(foreground) && contrastRatio(ink, background) >= MIN_TEXT_CONTRAST) return ink
     val opaque = Color(foreground.red, foreground.green, foreground.blue, 1f)
     val black = Color.Black
     val white = Color.White
@@ -219,6 +222,11 @@ private fun readableForeground(foreground: Color, background: Color): Color {
         }
     }
     return lerp(opaque, target, high)
+}
+
+internal fun isPlainInk(color: Color): Boolean {
+    val high = maxOf(color.red, color.green, color.blue)
+    return high <= .32f && high - minOf(color.red, color.green, color.blue) <= .1f
 }
 
 private fun lerp(start: Color, end: Color, fraction: Float): Color = Color(

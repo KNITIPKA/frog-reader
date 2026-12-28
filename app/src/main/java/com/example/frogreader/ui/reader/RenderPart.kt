@@ -45,6 +45,34 @@ import com.example.frogreader.ui.reader.selection.rememberTextFragment
 import com.example.frogreader.ui.theme.isDark
 import kotlinx.coroutines.flow.first
 
+/** The pause before [element]. Boxes that hold it together with what stands above are drawn through it. */
+@Composable
+internal fun BlankLinesBefore(
+    element: ContentElement,
+    publisherBoxes: List<ReaderPublisherBox>,
+    settings: ReaderSettings,
+    appSettings: AppSettings,
+    fontSize: Float,
+    colors: ReaderColors,
+    contentWidth: androidx.compose.ui.unit.Dp,
+) {
+    val pause = ReaderMetrics.blankLinesBefore(element, settings) ?: return
+    RenderPart(
+        element = pause,
+        textOverride = null,
+        isParagraphStart = false,
+        imageHeightPx = null,
+        settings = settings,
+        appSettings = appSettings,
+        fontSize = fontSize,
+        colors = colors,
+        contentWidth = contentWidth,
+        publisherBoxes = publisherBoxes.filterNot { it.startsAtElement },
+        publisherStartsElement = false,
+        publisherEndsElement = false,
+    )
+}
+
 /** Renders one element (or a paginated fragment of it). */
 @Composable
 internal fun RenderPart(
@@ -105,12 +133,12 @@ internal fun RenderPart(
         fontSizePx,
         publisherStartsElement,
         publisherEndsElement,
-        settings.bookStyles,
+        settings,
         inlineWidths,
         viewportHeightPx,
     ) {
         publisherBoxGeometry(
-            boxes = publisherBoxes,
+            boxes = ReaderMetrics.publisherBoxes(publisherBoxes, element, settings),
             columnWidthPx = columnWidthPx,
             fontSizePx = fontSizePx,
             partStartsElement = publisherStartsElement,
@@ -612,7 +640,7 @@ internal fun RenderPart(
                                         .width(exactTextWidth)
                                         .readerHighlights(tail, highlights),
                                     invertImages = actuallyInvert, bookFonts = bookFonts,
-                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() },
+                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() }, viewportHeightPx = viewportHeightPx,
                                 )
                             }
                         } else {
@@ -640,7 +668,7 @@ internal fun RenderPart(
                                     .width(exactTextWidth)
                                     .readerHighlights(fragment, highlights),
                                 invertImages = actuallyInvert, bookFonts = bookFonts,
-                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() },
+                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() }, viewportHeightPx = viewportHeightPx,
                             )
                         }
                     }
@@ -667,6 +695,7 @@ internal fun RenderPart(
                     .textStyle(element, settings, fontSize, isParagraphStart, bookFonts, language)
                     .withMarkdownCalloutBodyIndent(element, semanticFrameBoxes)
                     .withPublisherHangingIndent(boxGeometry, density, isParagraphStart)
+                    .fittingTitle(element, with(density) { exactTextWidth.roundToPx() }, inlineMeasurer, density, bookFonts, settings.bookStyles)
                     .copy(color = colorPair.foreground),
                 onTextLayout = { fragment?.layout = it },
                 modifier = Modifier
@@ -684,7 +713,8 @@ internal fun RenderPart(
                     )
                     .readerHighlights(fragment, highlights),
                 invertImages = actuallyInvert, bookFonts = bookFonts,
-                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() },
+                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() }, viewportHeightPx = viewportHeightPx,
+                rest = remember(element, charStart, raw) { element.text.continuation(charStart, charStart + raw.length) },
             )
         }
 
@@ -717,6 +747,7 @@ internal fun RenderPart(
                 style = ReaderMetrics
                     .textStyle(element, settings, fontSize, isParagraphStart, bookFonts, language)
                     .withPublisherHangingIndent(boxGeometry, density, isParagraphStart)
+                    .fittingTitle(element, with(density) { exactTextWidth.roundToPx() }, inlineMeasurer, density, bookFonts, settings.bookStyles)
                     .copy(color = colorPair.foreground),
                 onTextLayout = { fragment?.layout = it },
                 modifier = Modifier
@@ -734,7 +765,8 @@ internal fun RenderPart(
                     )
                     .readerHighlights(fragment, highlights),
                 invertImages = actuallyInvert, bookFonts = bookFonts,
-                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() },
+                    publisherStyles = settings.bookStyles, maxWidthPx = with(density) { exactTextWidth.roundToPx() }, viewportHeightPx = viewportHeightPx,
+                rest = remember(element, charStart, raw) { element.styledText.continuation(charStart, charStart + raw.length) },
             )
         }
 

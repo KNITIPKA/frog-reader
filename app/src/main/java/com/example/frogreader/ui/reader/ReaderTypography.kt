@@ -9,7 +9,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.isSpecified
 import com.example.frogreader.data.model.FontTypography
 import com.example.frogreader.data.model.INLINE_FONT_TYPOGRAPHY_TAG
 import com.example.frogreader.data.model.MARKDOWN_ABBR_TAG
@@ -146,14 +148,46 @@ private fun applyMarkdownMetricStyles(text: AnnotatedString): AnnotatedString {
     }.toAnnotatedString()
 }
 
+/** A span this many times larger than the text of its paragraph needs a taller line. */
+private const val LARGE_SPAN_SCALE = 1.15f
+
+/** What a font takes from top to bottom, roughly, in its own size. */
+private const val FONT_HEIGHT_EM = 1.25f
+
+/** Longer texts are for reading, and keep the line spacing for it. */
+private const val MAX_DISPLAY_TEXT_CHARS = 400
+
+/** A title or a caption with text in it that does not fit the height of its lines. */
+internal fun AnnotatedString.outgrowsLines(style: TextStyle): Boolean {
+    if (length > MAX_DISPLAY_TEXT_CHARS || !style.lineHeight.isSpecified || !style.fontSize.isSp) return false
+    val lineEm = if (style.lineHeight.isEm) style.lineHeight.value else style.lineHeight.value / style.fontSize.value
+    val sizes = spanStyles.filter { it.start < it.end && (it.item.fontSize.isEm || it.item.fontSize.isSp) }
+    return sizes.any { span ->
+        // Sizes inside one another multiply: <big><big>.
+        val scale = sizes.filter { span.start in it.start until it.end }.fold(1f) { scale, around ->
+            val size = around.item.fontSize
+            if (size.isEm) scale * size.value else size.value / style.fontSize.value
+        }
+        scale >= LARGE_SPAN_SCALE && scale * FONT_HEIGHT_EM > lineEm
+    }
+}
+
+/**
+ * Lines with larger text in them grow, as they do in a browser, and do not run into the ones above.
+ * Compose gives all lines of a text one height, so here they take the height of their letters.
+ */
+private fun TextStyle.withRoomForLargeText(text: AnnotatedString): TextStyle =
+    if (text.outgrowsLines(this)) copy(lineHeight = TextUnit.Unspecified) else this
+
 /** Same family/size/axis resolution for native measurement and the displayed text. */
 internal fun readerTypographyPlan(
     sourceText: AnnotatedString,
-    style: TextStyle,
+    authoredStyle: TextStyle,
     density: Density,
     publisherStyles: Boolean,
     bookFonts: Map<String, FontFamily> = emptyMap(),
 ): ReaderTypographyPlan {
+    val style = authoredStyle.withRoomForLargeText(sourceText)
     // Ready/PagePart keep the parser's settings-independent annotations. An
     // old Ready can therefore be measured with a new preference immediately,
     // without carrying the previous publisher face into the new page cache.
@@ -168,7 +202,7 @@ internal fun readerTypographyPlan(
     val resolvedStyle = if (resolvedBase != baseFamily) style.copy(fontFamily = resolvedBase) else style
     if (text.isEmpty()) return ReaderTypographyPlan(text, resolvedStyle)
 
-    val hasMarks = publisherStyles && text.hasStringAnnotations(INLINE_FONT_TYPOGRAPHY_TAG, 0, text.length)
+    val hasMarks = publisherStyles && bookFonts !is ReplacedBookFonts && text.hasStringAnnotations(INLINE_FONT_TYPOGRAPHY_TAG, 0, text.length)
     val spanStyles = text.spanStyles
     if (!hasMarks) {
         if (baseSource == null) {

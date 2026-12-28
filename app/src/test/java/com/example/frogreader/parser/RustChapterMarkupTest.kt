@@ -1155,6 +1155,7 @@ line2</p>
                 <p id="p-inline-drop"><span style="float: left; font-size: 2.5em; font-weight: bold">T</span>his opens with an inline floated initial.</p>
                 <p id="p-sheet-drop"><em class="drop">W</em>ith a stylesheet floated initial.</p>
                 <p id="p-font-drop"><font style="float: right; font-size: 2em">R</font>ight-floated font initial.</p>
+                <p id="p-picture-drop"><span class="drop"><img src="t.png" alt="T"/></span>he letter is a picture.</p>
                 <p id="p-mutate-target">Will become floated initial after mutation.</p>
               </body>
             </html>

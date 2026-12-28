@@ -5,6 +5,9 @@ use crate::css_lengths::{leading_number, length_em};
 
 const BLACK: i32 = 0xff00_0000_u32 as i32;
 const MEDIUM_BORDER_EM: f32 = 2.0 / 16.0;
+/// A percent of vertical space counts from the width of the column. That is not known here, so it is
+/// taken as the width of a phone page in letters: the space then grows with the text, not the screen.
+const COLUMN_EM: f32 = 20.0;
 
 pub(crate) struct Boxes {
     auto_left: bool,
@@ -164,10 +167,10 @@ impl Boxes {
                     );
                 }
             }
-            "margin-top" => set_length(&mut style.margin_top_em, value, em),
-            "margin-bottom" => set_length(&mut style.margin_bottom_em, value, em),
-            "padding-top" => set_length(&mut style.padding_top_em, value, em),
-            "padding-bottom" => set_length(&mut style.padding_bottom_em, value, em),
+            "margin-top" => set_vertical(&mut style.margin_top_em, value, em),
+            "margin-bottom" => set_vertical(&mut style.margin_bottom_em, value, em),
+            "padding-top" => set_vertical(&mut style.padding_top_em, value, em),
+            "padding-bottom" => set_vertical(&mut style.padding_bottom_em, value, em),
             "padding-left" => {
                 clear_logical_padding(style, !rtl);
                 set_box_value(
@@ -274,6 +277,17 @@ impl Boxes {
 fn set_length(target: &mut f32, value: &str, em: f32) {
     if let Some(length) = length_em(value, 0.0, em, false) {
         *target = length;
+    }
+}
+
+fn set_vertical(target: &mut f32, value: &str, em: f32) {
+    match value.strip_suffix('%') {
+        Some(_) => {
+            if let Some(number) = leading_number(value) {
+                *target = number / 100.0 * COLUMN_EM;
+            }
+        }
+        None => set_length(target, value, em),
     }
 }
 
@@ -582,6 +596,22 @@ mod tests {
         boxes.apply(&mut style, None, "margin-inline-end", "0", true);
         boxes.finish(&mut style);
         assert!(!style.centered_box);
+    }
+
+    #[test]
+    fn vertical_percents_become_space_that_follows_the_text() {
+        let mut style = base_style();
+        let mut boxes = Boxes::new(&style);
+        boxes.apply(&mut style, None, "margin-top", "8%", false);
+        boxes.apply(&mut style, None, "margin-bottom", "2em", false);
+        boxes.apply(&mut style, None, "margin-bottom", "5%", false);
+        boxes.apply(&mut style, None, "padding-top", "-3%", false);
+        boxes.apply(&mut style, None, "padding-bottom", "90%", false);
+        boxes.finish(&mut style);
+        assert!((style.margin_top_em - 1.6).abs() < 0.001);
+        assert!((style.margin_bottom_em - 1.0).abs() < 0.001);
+        assert_eq!(style.padding_top_em, 0.0);
+        assert_eq!(style.padding_bottom_em, 12.0);
     }
 
     #[test]

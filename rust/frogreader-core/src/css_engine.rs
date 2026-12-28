@@ -16,7 +16,7 @@ use crate::{
     },
     css_color, css_computed, css_computed_fonts,
     css_computed_model::{Border, ComputedStyle, Declaration, Element as CssElement},
-    css_declarations, css_lengths,
+    css_declarations, css_font_families, css_lengths,
     css_match::{
         self, Attr, AttrOp, Compound, DeclarationRef, Node as MatchNode, Pseudo, Rule as MatchRule,
         Session as MatchSession, Simple,
@@ -80,6 +80,17 @@ pub(crate) struct Viewport {
     pub dark: Option<bool>,
 }
 
+/// Where the fonts of a sheet are known from.
+#[derive(Clone, Copy)]
+pub(crate) enum FontSource<'a> {
+    /// Its `@font-face` rules are believed.
+    Declared,
+    /// Whether the book has a file, by the directory of the sheet and the address as written.
+    Files(&'a dyn Fn(&str, &str) -> bool),
+    /// Families found before, for another variant of the same sheet.
+    Known(&'a Arc<HashSet<String>>),
+}
+
 /// One stylesheet text plus the directory its relative URLs resolve from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SheetInput {
@@ -101,6 +112,8 @@ impl SheetInput {
 pub(crate) struct FontFaceSpec {
     pub family: String,
     pub src: String,
+    /// The other files of the same `src` list, in its order.
+    pub alternatives: Vec<String>,
     pub base_dir: String,
     pub bold: bool,
     pub italic: bool,
@@ -145,6 +158,8 @@ pub(crate) struct CompiledStylesheets {
     property_ids: HashMap<String, i32>,
     absolute_keys: Vec<String>,
     font_faces: Vec<FontFaceSpec>,
+    /// Families of `font_faces`; the variants of a sheet share those of the sheet.
+    font_families: Arc<HashSet<String>>,
     simple_max_width_breakpoints: Vec<f32>,
     has_display_rules: bool,
     has_page_break_before_rules: bool,
@@ -162,6 +177,14 @@ pub(crate) struct CompiledStylesheets {
 impl CompiledStylesheets {
     /// Compiles a list of stylesheets against an optional viewport.
     pub(crate) fn compile(sheets: &[SheetInput], viewport: Option<Viewport>) -> Arc<Self> {
+        Self::compile_with_fonts(sheets, viewport, FontSource::Declared)
+    }
+
+    pub(crate) fn compile_with_fonts(
+        sheets: &[SheetInput],
+        viewport: Option<Viewport>,
+        fonts: FontSource<'_>,
+    ) -> Arc<Self> {
         let mut compiler = StylesheetCompiler::new(viewport);
         let mut has_prefers_color_scheme = false;
         for sheet in sheets {
@@ -181,7 +204,7 @@ impl CompiledStylesheets {
                 }
             }
         }
-        compiler.finish(sheets, has_prefers_color_scheme)
+        compiler.finish(sheets, has_prefers_color_scheme, fonts)
     }
 
     /// Returns a shared empty stylesheet bundle (zero rules, zero font faces).
@@ -250,13 +273,14 @@ impl CompiledStylesheets {
         if let Some(existing) = guard.get(&bits) {
             return Some(Arc::clone(existing));
         }
-        let compiled = Self::compile(
+        let compiled = Self::compile_with_fonts(
             &self.source_sheets,
             Some(Viewport {
                 width_px: width_css_px,
                 height_px: None,
                 dark: None,
             }),
+            FontSource::Known(&self.font_families),
         );
         guard.insert(bits, Arc::clone(&compiled));
         Some(compiled)
@@ -274,13 +298,14 @@ impl CompiledStylesheets {
             return Arc::clone(self);
         }
         Arc::clone(self.dark_variant.get_or_init(|| {
-            Self::compile(
+            Self::compile_with_fonts(
                 &self.source_sheets,
                 Some(Viewport {
                     width_px: f32::NAN,
                     height_px: None,
                     dark: Some(true),
                 }),
+                FontSource::Known(&self.font_families),
             )
         }))
     }
@@ -900,7 +925,14 @@ impl<'a> ChapterState<'a> {
         if let Some(existing) = cache.sheet_mut(sheet_id).inline_declarations.get(style) {
             return Arc::clone(existing);
         }
-        let compiled_decls = compile_inline_declarations(style);
+        let mut compiled_decls = compile_inline_declarations(style);
+        for (property, value, ..) in &mut compiled_decls {
+            if property == "font-family" {
+                if let Some(family) = available_family(value, &self.compiled.font_families) {
+                    *value = family;
+                }
+            }
+        }
         let inline = Arc::new(InlineStyle::new(
             compiled_decls,
             &self.compiled.property_ids,
@@ -2016,9 +2048,11 @@ impl StylesheetCompiler {
             return;
         };
         let Some(src) = lookup("src") else { return };
-        let Some(url) = find_font_url(src) else {
+        let mut urls = font_urls(src).into_iter();
+        let Some(url) = urls.next() else {
             return;
         };
+        let alternatives: Vec<String> = urls.map(str::to_owned).collect();
         let weights: Vec<i32> = match lookup("font-weight") {
             Some(raw) => raw
                 .trim_matches(reader_whitespace)
@@ -2078,6 +2112,7 @@ impl StylesheetCompiler {
         self.font_faces.push(FontFaceSpec {
             family,
             src: url.to_owned(),
+            alternatives,
             base_dir: base_dir.to_owned(),
             bold,
             italic,
@@ -2091,9 +2126,10 @@ impl StylesheetCompiler {
     }
 
     fn finish(
-        self,
+        mut self,
         source_sheets: &[SheetInput],
         has_prefers_color_scheme_media: bool,
+        fonts: FontSource<'_>,
     ) -> Arc<CompiledStylesheets> {
         let mut has_display_rules = false;
         let mut has_page_break_before_rules = false;
@@ -2128,6 +2164,35 @@ impl StylesheetCompiler {
             }
         }
 
+        if let FontSource::Files(exists) = fonts {
+            // Converters leave rules for fonts they have thrown out, and lists of several formats
+            // of which the book has one.
+            self.font_faces.retain_mut(|face| {
+                let files = std::iter::once(&face.src).chain(&face.alternatives);
+                let Some(file) = files.into_iter().find(|src| exists(&face.base_dir, src)) else {
+                    return false;
+                };
+                face.src = file.clone();
+                true
+            });
+        }
+        let embedded = match fonts {
+            FontSource::Known(families) => Arc::clone(families),
+            _ => Arc::new(
+                self.font_faces
+                    .iter()
+                    .map(|face| face.family.clone())
+                    .collect(),
+            ),
+        };
+        for declaration in &mut self.declarations {
+            if declaration.property == "font-family" {
+                if let Some(family) = available_family(&declaration.value, &embedded) {
+                    declaration.value = family;
+                }
+            }
+        }
+
         let has_first_letter_rules = !self.pools[POOL_FIRST_LETTER].is_empty();
         let has_before_rules = !self.pools[POOL_BEFORE].is_empty();
         let has_after_rules = !self.pools[POOL_AFTER].is_empty();
@@ -2153,6 +2218,7 @@ impl StylesheetCompiler {
             property_ids: self.property_ids,
             absolute_keys: self.absolute_keys.into_iter().collect(),
             font_faces: self.font_faces,
+            font_families: embedded,
             simple_max_width_breakpoints: self.simple_max_width_breakpoints,
             has_display_rules,
             has_page_break_before_rules,
@@ -2823,6 +2889,24 @@ fn parse_content_value(raw: &str) -> Option<String> {
     saw_string.then_some(out)
 }
 
+/// Every file of a `src` list that may be a font Android reads.
+fn font_urls(src: &str) -> Vec<&str> {
+    let mut urls = Vec::new();
+    let mut rest = src;
+    while urls.len() < MAX_COMMA_LIST_ITEMS {
+        let Some(url) = find_font_url(rest) else {
+            break;
+        };
+        let end = url.as_ptr() as usize - rest.as_ptr() as usize + url.len();
+        rest = &rest[end..];
+        let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+        if !path.ends_with(".eot") && !path.ends_with(".svg") {
+            urls.push(url);
+        }
+    }
+    urls
+}
+
 fn find_font_url(src: &str) -> Option<&str> {
     let mut search = src;
     while let Some(pos) = search.find("url(") {
@@ -2996,6 +3080,18 @@ fn composite_argb(foreground: i32, background: i32) -> i32 {
         (premul + out_a / 2) / out_a
     };
     ((out_a << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0)) as i32
+}
+
+/// See [`css_font_families::available`]. `None` leaves the declaration alone.
+fn available_family(value: &str, embedded: &HashSet<String>) -> Option<String> {
+    if value.contains("var(") {
+        return None;
+    }
+    let names: Vec<String> = comma_slices(value)
+        .into_iter()
+        .filter_map(first_family_name)
+        .collect();
+    css_font_families::available(&names, embedded)
 }
 
 fn first_family_name(value: &str) -> Option<String> {
@@ -3701,6 +3797,7 @@ mod tests {
     fn first_letter_and_floated_text_initial_match_kotlin_rules() {
         let sheets = [SheetInput::new(
             r#"
+            @font-face { font-family: "Initials"; src: url(initials.otf); }
             p.drop::first-letter {
                 float: left;
                 font-size: 3em;

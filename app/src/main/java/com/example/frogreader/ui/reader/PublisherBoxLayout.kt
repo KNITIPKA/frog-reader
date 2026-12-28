@@ -6,9 +6,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
@@ -220,6 +222,10 @@ internal fun publisherVerticalCenterInset(
  * Android's negative first-line margin moves glyphs but does not reliably
  * enlarge their wrapping width. Move the text frame left instead, then give
  * continuation lines a positive inset to reproduce the same CSS hanging box.
+ *
+ * When Android chooses the breaks of such a text all together, it may take the later lines for as
+ * wide as the first one, and squeezes the words of a justified one over each other. So the lines
+ * are filled one by one.
  */
 internal fun TextStyle.withPublisherHangingIndent(
     geometry: PublisherBoxGeometry,
@@ -228,7 +234,10 @@ internal fun TextStyle.withPublisherHangingIndent(
 ): TextStyle {
     if (geometry.hangingIndentPx == 0) return this
     val rest = with(density) { geometry.hangingIndentPx.toSp() }
-    return copy(textIndent = TextIndent(firstLine = if (isParagraphStart) 0.sp else rest, restLine = rest))
+    return copy(
+        textIndent = TextIndent(firstLine = if (isParagraphStart) 0.sp else rest, restLine = rest),
+        lineBreak = LineBreak.Paragraph.copy(strategy = LineBreak.Strategy.Simple),
+    )
 }
 
 private fun edgePx(
@@ -267,20 +276,16 @@ internal fun Modifier.drawPublisherBoxes(
                 ?.takeIf { (it ushr 24) != 0 }
                 ?.let { drawRect(Color(it), Offset(left, top), Size(right - left, bottom - top)) }
 
-            drawPublisherBorder(style.borderLeft, left, top, left, bottom, fontSizePx, currentColor)
-            drawPublisherBorder(style.borderRight, right, top, right, bottom, fontSizePx, currentColor)
-            if (box.drawTop) {
-                drawPublisherBorder(style.borderTop, left, top, right, top, fontSizePx, currentColor)
-            }
-            if (box.drawBottom) drawPublisherBorder(
-                style.borderBottom,
-                left,
-                bottom,
-                right,
-                bottom,
-                fontSizePx,
-                currentColor,
-            )
+            val ownGround = style.backgroundColorArgb?.let { (it ushr 24) != 0 } == true
+            drawPublisherBorder(style.borderLeft, left, top, left, bottom, fontSizePx, currentColor, ownGround)
+            drawPublisherBorder(style.borderRight, right, top, right, bottom, fontSizePx, currentColor, ownGround)
+            // Lines are centered on the edge, so two of them leave a notch where they meet.
+            fun reach(side: PublisherBorderSide?) =
+                if (side?.style == PublisherBorderStyle.SOLID) side.layoutWidthPx(fontSizePx.coerceAtLeast(1f)) / 2f else 0f
+            val from = left - reach(style.borderLeft)
+            val to = right + reach(style.borderRight)
+            if (box.drawTop) drawPublisherBorder(style.borderTop, from, top, to, top, fontSizePx, currentColor, ownGround)
+            if (box.drawBottom) drawPublisherBorder(style.borderBottom, from, bottom, to, bottom, fontSizePx, currentColor, ownGround)
         }
     }
 }
@@ -293,10 +298,11 @@ internal fun DrawScope.drawPublisherBorder(
     y2: Float,
     fontSizePx: Float,
     currentColor: Color? = null,
+    onOwnGround: Boolean = false,
 ) {
     if (side == null || side.style == PublisherBorderStyle.NONE) return
     val width = side.layoutWidthPx(fontSizePx.coerceAtLeast(1f)).coerceAtLeast(HAIRLINE_PX)
-    val color = publisherBorderColor(side, currentColor)
+    val color = publisherBorderColor(side, currentColor, onOwnGround)
     when (side.style) {
         PublisherBorderStyle.NONE -> Unit
         PublisherBorderStyle.SOLID -> drawLine(
@@ -345,8 +351,22 @@ internal fun DrawScope.drawPublisherBorder(
     }
 }
 
-internal fun publisherBorderColor(side: PublisherBorderSide, currentColor: Color?): Color =
-    if (side.usesCurrentColor && currentColor != null) currentColor else Color(side.colorArgb)
+/**
+ * Black lines are the ink of a white page. Where the text is light they would not be seen, and take
+ * its color, unless they lie on a ground that the book painted ([onOwnGround]).
+ */
+internal fun publisherBorderColor(side: PublisherBorderSide, currentColor: Color?, onOwnGround: Boolean = false): Color {
+    val authored = Color(side.colorArgb)
+    return when {
+        currentColor == null -> authored
+        side.usesCurrentColor -> currentColor
+        !onOwnGround && isPlainInk(authored) && currentColor.luminance() > LIGHT_INK_LUMINANCE ->
+            currentColor.copy(alpha = currentColor.alpha * authored.alpha)
+        else -> authored
+    }
+}
+
+private const val LIGHT_INK_LUMINANCE = .3f
 
 /** True when a retained box already owns the leaf's painted background. */
 internal fun hasPublisherBoxBackground(boxes: List<ReaderPublisherBox>): Boolean =

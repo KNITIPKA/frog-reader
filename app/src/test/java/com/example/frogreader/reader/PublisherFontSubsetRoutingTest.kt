@@ -113,6 +113,7 @@ class PublisherFontSubsetRoutingTest {
         val bold = subset("Book-Bold.ttf", heading, weight = 700)
         val fonts = mapOf("book" to family(regular, bold))
         val resolver = CssResolver(listOf(CssResolver.Sheet("""
+            @font-face { font-family: Book; src: url(book.ttf); }
             .z { font-family: Book, serif; }
             .title1 { font-weight: bold; font-size: 1.8em; }
         """)))

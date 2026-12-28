@@ -12,6 +12,7 @@ import com.example.frogreader.data.model.INLINE_MATH_TAG
 import com.example.frogreader.data.model.INLINE_RUBY_TAG
 import com.example.frogreader.data.model.INLINE_TEXT_BOX_TAG
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
+import com.example.frogreader.data.model.INLINE_IMAGE_WIDTH_TAG
 import com.example.frogreader.data.model.LINK_TAG
 import com.example.frogreader.data.parser.EpubArchiveImageRef
 import kotlinx.serialization.Serializable
@@ -179,6 +180,7 @@ object PaginationCache {
         for (item in items) {
             hash.int(item.chapterIndex)
             hash.boolean(item.suppressedByPublisherFloat)
+            hash.boolean(item.repeatsCover)
             hash.string(item.publisherClearBefore.name)
             hash.int(item.publisherBoxes.size)
             item.publisherBoxes.forEach(hash::publisherBox)
@@ -651,6 +653,7 @@ object PaginationCache {
         EXTERNAL_LINK_TAG,
         INLINE_IMAGE_TAG,
         INLINE_IMAGE_ALT_TAG,
+        INLINE_IMAGE_WIDTH_TAG,
         HIDDEN_TEXT_TAG,
         INLINE_FONT_FAMILY_TAG,
         INLINE_MATH_TAG,

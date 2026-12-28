@@ -564,6 +564,8 @@ class FrbModelCodecTest {
             fontFeatureSettings = "\"kern\" 1",
             fontWeight = 500,
             fontTypography = typo,
+            blankLinesBefore = 2.0f,
+            startsFile = true,
         )
 
         val border = PublisherBorderSide(
@@ -671,6 +673,8 @@ class FrbModelCodecTest {
                     darkModeInvert = true,
                     darkModeBackgroundArgb = 0xFFFFFFFF.toInt(),
                     darkModeBackgroundCurrentColor = true,
+                    blankLinesBefore = 1.0f,
+                    startsFile = true,
                 ),
                 ContentElement.Divider,
                 ContentElement.Spacer(1.0f),
@@ -811,14 +815,14 @@ class FrbModelCodecTest {
         fun crc32(data: ByteArray): Long = CRC32().apply { update(data) }.value
 
         // Exact byte lengths and CRC-32 checksums produced by Rust `frb_model`!
-        assertEquals(1574, chBytes.size)
-        assertEquals(0xd8c8065fL, crc32(chBytes))
+        assertEquals(1588, chBytes.size)
+        assertEquals(0x196dab43L, crc32(chBytes))
         assertEquals(550, idxBytes.size)
         assertEquals(0x80a08724L, crc32(idxBytes))
         assertEquals(480, globalsBytes.size)
         assertEquals(0x86ae2c17L, crc32(globalsBytes))
-        assertEquals(1950, fullBytes.size)
-        assertEquals(0x8bcbb83eL, crc32(fullBytes))
+        assertEquals(1964, fullBytes.size)
+        assertEquals(0xed382915L, crc32(fullBytes))
 
         // Confirm all four payloads decode cleanly through FrbModelCodec.
         val decodedCh = FrbModelCodec.decode(chBytes, Chapter.serializer())

@@ -41,9 +41,10 @@ use crate::frb_model::{
     FrbTableElement, FrbTableRow, FrbTextAnnotation, FrbTextRange, FrbTextUnit, BIDI_TAG,
     COMPOSE_COLOR_UNSPECIFIED, EXTERNAL_LINK_TAG, FOOTNOTE_TAG, HIDDEN_TEXT_TAG,
     INLINE_FONT_FAMILY_TAG, INLINE_FONT_TYPOGRAPHY_TAG, INLINE_IMAGE_ALT_TAG, INLINE_IMAGE_CHAR,
-    INLINE_IMAGE_TAG, LINK_TAG, MARKDOWN_ABBR_TAG, MARKDOWN_HIGHLIGHT_TAG, MARKDOWN_KBD_TAG,
-    MARKDOWN_METER_TAG, MARKDOWN_SYNTAX_TAG, MARKDOWN_TAG_PILL_TAG, MARKDOWN_TASK_TAG,
-    MARKDOWN_UNRESOLVED_LINK_TAG, TEXT_DECORATION_LINE_THROUGH, TEXT_DECORATION_UNDERLINE,
+    INLINE_IMAGE_TAG, INLINE_IMAGE_WIDTH_TAG, LINK_TAG, MARKDOWN_ABBR_TAG, MARKDOWN_HIGHLIGHT_TAG,
+    MARKDOWN_KBD_TAG, MARKDOWN_METER_TAG, MARKDOWN_SYNTAX_TAG, MARKDOWN_TAG_PILL_TAG,
+    MARKDOWN_TASK_TAG, MARKDOWN_UNRESOLVED_LINK_TAG, TEXT_DECORATION_LINE_THROUGH,
+    TEXT_DECORATION_UNDERLINE,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -80,6 +81,11 @@ pub(crate) enum MapError {
 pub(crate) trait ResourceCallbacks {
     fn resolve_image(&mut self, src: &str) -> Option<String>;
     fn resolve_link(&mut self, href: &str) -> Option<String>;
+
+    /// The bytes of an image that [`Self::resolve_image`] has found.
+    fn read_image(&mut self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(path).ok()
+    }
 
     /// Optional hook for parser-specific promoted notes (e.g. FB2-to-EPUB conversions).
     fn is_promoted_note(&mut self, _node_id: usize, _key: &str) -> bool {
@@ -450,6 +456,36 @@ pub(crate) fn encode_font_typography(typo: &crate::frb_model::FrbFontTypography)
 
 // --------------------------------------------------------------------------- Mapper Core
 
+/// More empty paragraphs in a row are an attempt to fill a page of paper.
+const MAX_BLANK_LINES: usize = 6;
+
+/// What a book may decide about its pages as a whole. The side margins belong to the reader, who sets
+/// them in the panel: together with those of the book they leave a narrow strip of text. Only a page
+/// with a color of its own needs some room between its edge and the text.
+fn page_style(own: FrbPublisherBoxStyle) -> FrbPublisherBoxStyle {
+    let side = if own.background_color_argb.is_some() {
+        1.0
+    } else {
+        0.0
+    };
+    FrbPublisherBoxStyle {
+        background_color_argb: own.background_color_argb,
+        padding_left_em: side,
+        padding_right_em: side,
+        margin_top_em: own.margin_top_em,
+        margin_bottom_em: own.margin_bottom_em,
+        padding_top_em: own.padding_top_em,
+        padding_bottom_em: own.padding_bottom_em,
+        page_break_before: own.page_break_before,
+        page_break_after: own.page_break_after,
+        min_height_em: own.min_height_em,
+        min_height_viewport_frac: own.min_height_viewport_frac,
+        min_height_offset_em: own.min_height_offset_em,
+        center_content_vertically: own.center_content_vertically,
+        ..Default::default()
+    }
+}
+
 struct OpenPublisherBox {
     id: String,
     parent_id: Option<String>,
@@ -488,6 +524,8 @@ struct HtmlMapper<'doc, 'css, 'cb, 'opt> {
     options: &'opt MapOptions,
 
     out: Vec<FrbContentElement>,
+    /// Lines of empty paragraphs before the element with this index.
+    blank_lines: BTreeMap<usize, usize>,
     pending_inline: Vec<usize>,
     pending_inline_owner: Option<usize>,
 
@@ -526,6 +564,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             callbacks,
             options,
             out: Vec::new(),
+            blank_lines: BTreeMap::new(),
             pending_inline: Vec::new(),
             pending_inline_owner: None,
             css_block_containers: HashSet::new(),
@@ -547,7 +586,57 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         }
     }
 
-    fn into_mapped_body(self) -> MappedBody {
+    /// An empty paragraph is a pause between scenes or stanzas. It is kept as the space before what
+    /// follows and not as an element of its own: saved places count elements.
+    fn add_blank_line(&mut self, nodes: impl Iterator<Item = usize>) {
+        let mut breaks = 0;
+        let mut stands = false;
+        for id in nodes {
+            stands |= self.is_blank_line(id, &mut breaks);
+        }
+        if stands {
+            *self.blank_lines.entry(self.out.len()).or_default() += breaks.max(1);
+        }
+    }
+
+    /// Whether an invisible node takes up a line: a line break or a space that does not collapse.
+    fn is_blank_line(&self, id: usize, breaks: &mut usize) -> bool {
+        match &self.doc.nodes[id].kind {
+            Kind::Text(text) | Kind::Cdata(text) => {
+                text.contains(['\u{a0}', '\u{3000}', '\u{2003}'])
+            }
+            Kind::Element { .. } if self.doc.normal_name(id) == "br" => {
+                *breaks += 1;
+                true
+            }
+            Kind::Element { .. } => {
+                let mut stands = false;
+                let mut child = self.doc.nodes[id].first_child;
+                while let Some(inner) = child {
+                    stands |= self.is_blank_line(inner, breaks);
+                    child = self.doc.nodes[inner].next_sibling;
+                }
+                stands
+            }
+            _ => false,
+        }
+    }
+
+    fn into_mapped_body(mut self) -> MappedBody {
+        for (&index, &lines) in &self.blank_lines {
+            let lines = lines.min(MAX_BLANK_LINES) as f32;
+            match self.out.get_mut(index) {
+                Some(
+                    FrbContentElement::Paragraph { block, .. }
+                    | FrbContentElement::Heading { block, .. },
+                ) => block.get_or_insert_default().blank_lines_before = lines,
+                Some(FrbContentElement::Table(table)) => {
+                    table.block.get_or_insert_default().blank_lines_before = lines;
+                }
+                Some(FrbContentElement::Image(image)) => image.blank_lines_before = lines,
+                _ => {}
+            }
+        }
         MappedBody {
             elements: self.out,
             publisher_boxes: self.publisher_boxes,
@@ -1307,7 +1396,9 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             .as_mut()?
             .publisher_box_style(node_id)
             .unwrap_or_default();
-        if self.css_line_groups.contains(&node_id) && !self.has_tag(node_id, TAG_ROOT) {
+        if self.has_tag(node_id, TAG_ROOT) {
+            style = page_style(style);
+        } else if self.css_line_groups.contains(&node_id) {
             style.fit_text_flow = true;
         }
         let float_side = match computed.float_side.as_deref() {
@@ -1822,10 +1913,14 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         let nodes = std::mem::take(&mut self.pending_inline);
         let owner = self.pending_inline_owner.take();
         let mut builder = HtmlInlineBuilder::new();
-        for node_id in nodes {
+        for &node_id in &nodes {
             self.append_inline(node_id, &mut builder, false, 0, None, None)?;
         }
-        if !builder.is_blank() {
+        if builder.is_blank() {
+            if builder.image_refs.is_empty() {
+                self.add_blank_line(nodes.into_iter());
+            }
+        } else {
             let level = self
                 .heading_level
                 .or_else(|| owner.and_then(|o| self.title_class_level(o)));
@@ -2247,6 +2342,9 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             });
         } else {
             float_element = None;
+            if images.is_empty() && !has_svg && tag == "p" {
+                self.add_blank_line(std::iter::once(element));
+            }
         }
 
         for img in images {
@@ -3369,6 +3467,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 space_before_specified: computed.as_ref().is_some_and(|c| c.margin_top_specified),
                 space_after_specified: computed.as_ref().is_some_and(|c| c.margin_bottom_specified),
                 mermaid_source: None,
+                blank_lines_before: 0.0,
+                starts_file: false,
             })));
     }
 
@@ -3430,7 +3530,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                             .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
                     {
                         self.callbacks.resolve_image(raw_ref).and_then(|path| {
-                            let bytes = std::fs::read(&path).ok()?;
+                            let bytes = self.callbacks.read_image(&path)?;
                             if bytes.is_empty() {
                                 return None;
                             }
@@ -3576,6 +3676,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 space_before_specified: computed.as_ref().is_some_and(|c| c.margin_top_specified),
                 space_after_specified: computed.as_ref().is_some_and(|c| c.margin_bottom_specified),
                 mermaid_source: None,
+                blank_lines_before: 0.0,
+                starts_file: false,
             })));
     }
 
@@ -3649,10 +3751,19 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             return None;
         }
         let mut raw = String::new();
+        let mut picture = false;
         let mut c = self.doc.nodes[candidate].first_child;
         while let Some(cid) = c {
             match &self.doc.nodes[cid].kind {
                 Kind::Text(s) | Kind::Cdata(s) => raw.push_str(s),
+                // A letter drawn as a picture.
+                Kind::Element { .. }
+                    if !picture
+                        && self.doc.normal_name(cid) == "img"
+                        && !self.is_block_like_media(cid) =>
+                {
+                    picture = true;
+                }
                 _ => return None,
             }
             c = self.doc.nodes[cid].next_sibling;
@@ -3665,12 +3776,15 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
 
         // Collapse [\s\u00A0]+ to single ASCII space, then Kotlin trim.
         let collapsed = collapse_inline_whitespace(&raw);
-        let visible = kotlin_trim(&collapsed);
-        if visible.is_empty() || visible.contains(' ') {
+        let trimmed = kotlin_trim(&collapsed);
+        if picture != trimmed.is_empty() || trimmed.contains(' ') {
             return None;
         }
+        let visible = if picture { "\u{FFFD}" } else { trimmed };
         let code_points = visible.chars().count();
-        if !(1..=3).contains(&code_points) || !visible.chars().any(char::is_alphabetic) {
+        if !picture
+            && (!(1..=3).contains(&code_points) || !visible.chars().any(char::is_alphabetic))
+        {
             return None;
         }
 
@@ -4202,7 +4316,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     };
                     let alt = self.image_alt(node_id);
                     if let Some(path) = self.callbacks.resolve_image(src) {
-                        out.inline_image(path, alt.as_deref());
+                        let width_em = self.css_computed(node_id).and_then(|c| c.width_em);
+                        out.inline_image(path, alt.as_deref(), width_em);
                     } else if let Some(alt_text) = alt {
                         out.text(&alt_text);
                     }
@@ -4218,7 +4333,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 if !block_like {
                     if let Some(path) = self.resolve_svg(node_id) {
                         let alt = self.svg_alt_text(node_id);
-                        out.inline_image(path, alt.as_deref());
+                        let width_em = computed.as_deref().and_then(|c| c.width_em);
+                        out.inline_image(path, alt.as_deref(), width_em);
                     }
                 }
                 Ok(())
@@ -5543,7 +5659,7 @@ impl HtmlInlineBuilder {
         self.last_was_space = false;
     }
 
-    fn inline_image(&mut self, ref_str: String, alt_text: Option<&str>) {
+    fn inline_image(&mut self, ref_str: String, alt_text: Option<&str>, width_em: Option<f32>) {
         let alt = alt_text.map(kotlin_trim).filter(|s| !s.is_empty());
         let start = self.utf16_len;
         let end = start + 1;
@@ -5553,6 +5669,14 @@ impl HtmlInlineBuilder {
                 end,
                 INLINE_IMAGE_ALT_TAG,
                 alt_val,
+            ));
+        }
+        if let Some(width) = width_em.filter(|w| w.is_finite() && *w > 0.0) {
+            self.ranges.push(FrbTextRange::string(
+                start,
+                end,
+                INLINE_IMAGE_WIDTH_TAG,
+                format!("{width:.3}"),
             ));
         }
         self.ranges.push(FrbTextRange::string(
@@ -8027,6 +8151,127 @@ mod tests {
             e,
             FrbContentElement::Heading { styled_text, level: 2, .. } if styled_text.text == "Sub Title"
         )));
+    }
+
+    fn map_css(css: &str, html: &str) -> MappedBody {
+        let compiled = CompiledStylesheets::compile(&[SheetInput::new(css, "")], None);
+        let doc = chapter_markup::parse(html, true).unwrap();
+        let body = doc.preindex.body_node.unwrap();
+        let mut styles = ChapterCss::standalone(compiled, &doc);
+        let mut cb = TestCallbacks { allow_images: true };
+        map_document(
+            &doc,
+            body,
+            Some(&mut styles),
+            &mut cb,
+            &MapOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn empty_paragraphs_become_the_space_before_the_next_element() {
+        let mapped = map_css(
+            "",
+            "<body><p><br/></p><p>One</p><p><br/></p><p>Two</p><p>&#160;</p><p> &#160;<br/><br/></p>\
+             <h2>Three</h2><p></p><p> </p><p>Four</p><div><br/></div><p>Five</p><p><br/></p></body>",
+        );
+        let found: Vec<(&str, f32)> = mapped
+            .elements
+            .iter()
+            .map(|element| match element {
+                FrbContentElement::Paragraph { text, block, .. }
+                | FrbContentElement::Heading {
+                    styled_text: text,
+                    block,
+                    ..
+                } => (
+                    text.text.as_str(),
+                    block.as_ref().map_or(0.0, |b| b.blank_lines_before),
+                ),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("One", 1.0),
+                ("Two", 1.0),
+                ("Three", 3.0),
+                ("Four", 0.0),
+                ("Five", 1.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_ground_around_a_cover_is_the_page_of_the_reader() {
+        for (css, painted) in [
+            ("background-color: grey; width: 100%; height: 100%", false),
+            ("background-color: grey; color: white; height: 100%", true),
+            ("background-color: grey; width: 100%", true),
+        ] {
+            let mapped = map_css(
+                &format!(".cover {{ {css} }}"),
+                r#"<html><body><div class="cover"><p>Cover</p></div></body></html>"#,
+            );
+            let ground = mapped
+                .publisher_boxes
+                .iter()
+                .any(|b| b.style.background_color_argb.is_some());
+            assert_eq!(ground, painted, "{css}");
+        }
+    }
+
+    #[test]
+    fn plain_paper_ink_and_outer_margins_of_the_page_are_left_to_the_reader() {
+        let page = |css: &str| {
+            let mapped = map_css(css, "<body><p>Text</p></body>");
+            let style = mapped.publisher_boxes.first().map(|b| b.style.clone());
+            let ink = match &mapped.elements[0] {
+                FrbContentElement::Paragraph { block, .. } => {
+                    block.as_ref().and_then(|b| b.foreground_color_argb)
+                }
+                other => panic!("unexpected {other:?}"),
+            };
+            (style, ink)
+        };
+        let (style, ink) =
+            page("body { background: white; color: black; margin: 1em 10%; padding: 0 2em }");
+        assert_eq!(ink, None);
+        if let Some(style) = style {
+            assert_eq!(style.background_color_argb, None);
+            assert_eq!(
+                (style.margin_left_frac, style.margin_right_frac),
+                (0.0, 0.0)
+            );
+            assert_eq!((style.padding_left_em, style.padding_right_em), (0.0, 0.0));
+        }
+        // White boxes on the page are the same paper, and on a colored ground they are not.
+        let mapped = map_css(
+            "p, hr { background: #fff; border: 1px solid } div { background: #cde }",
+            "<body><p>One</p><hr/><div><p>Two</p></div></body>",
+        );
+        let painted: Vec<_> = mapped
+            .publisher_boxes
+            .iter()
+            .map(|b| {
+                (
+                    b.start_element,
+                    b.style.background_color_argb.map(|c| c as u32),
+                )
+            })
+            .filter(|b| b.1.is_some())
+            .collect();
+        assert_eq!(painted, [(2, Some(0xFFFF_FFFF)), (2, Some(0xFFCC_DDEE))]);
+
+        // A dark page is the book's idea, and its light ink goes with it.
+        let (style, ink) = page("body { background: #101820; color: #eee; }");
+        assert_eq!(
+            style.unwrap().background_color_argb,
+            Some(0xFF10_1820u32 as i32)
+        );
+        assert_eq!(ink, Some(0xFFEE_EEEEu32 as i32));
     }
 
     #[test]

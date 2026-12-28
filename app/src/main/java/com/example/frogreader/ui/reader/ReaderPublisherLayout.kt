@@ -253,6 +253,8 @@ internal fun resolvePublisherFloatTarget(
 ): Int {
     if (items.isEmpty()) return 0
     val safeSource = sourceIndex.coerceIn(items.indices)
+    // The book's own page with the cover is the cover that opens it.
+    if (items[safeSource].repeatsCover) return 0
     if (items is ReaderChapterItems) {
         return items.publisherFloatTargetForSource(safeSource) ?: safeSource
     }

@@ -86,6 +86,10 @@ enum class BackupFrequency { OFF, DAILY, WEEKLY }
 @kotlinx.serialization.Serializable
 enum class LibraryViewMode { GRID, LIST }
 
+/** What a book may decide about its text and the reader may take back, one by one. */
+@kotlinx.serialization.Serializable
+enum class BookChoice { FONT, LINE_HEIGHT, PARAGRAPH_SPACING, JUSTIFY, HYPHENATION, DROP_CAPS }
+
 /** Settings of the reading surface (font, layout, mode). */
 @kotlinx.serialization.Serializable
 data class ReaderSettings(
@@ -112,6 +116,8 @@ data class ReaderSettings(
      * (where the file actually specifies them) win over the user settings.
      */
     val bookStyles: Boolean = true,
+    /** Taken back from the book while [bookStyles] is on: here the settings of the reader rule, everywhere else the book. */
+    val changedBookChoices: Set<BookChoice> = emptySet(),
     val pageMargins: PageMargins = PageMargins.WIDE,
     /** Horizontal inset in dp; null preserves the saved legacy preset. */
     val pageMarginDp: Int? = null,
@@ -150,6 +156,12 @@ data class ReaderSettings(
     /** Use CommonMark strict line breaks instead of Obsidian-style single-newline breaks. */
     val markdownStrictLineBreaks: Boolean = false,
 ) {
+    /** The book decides this one, if it says anything about it. */
+    fun followsBook(choice: BookChoice): Boolean = bookStyles && choice !in changedBookChoices
+
+    /** Turning the style of the book on, or off and on again, brings back all of it. */
+    fun withBookStyles(on: Boolean): ReaderSettings = copy(bookStyles = on, changedBookChoices = emptySet())
+
     /** Retire hidden manual controls without changing selected fonts or publisher CSS. */
     fun withAutomaticTypography(): ReaderSettings =
         if (fontOpticalSizing && fontStretchPercent == 100f) this
@@ -504,6 +516,7 @@ class SettingsRepository(
         val justify = booleanPreferencesKey("justify")
         val hyphenation = booleanPreferencesKey("hyphenation")
         val bookStyles = booleanPreferencesKey("book_styles")
+        val changedBookChoices = stringPreferencesKey("changed_book_choices")
         val pageMargins = stringPreferencesKey("page_margins")
         val pageMarginDp = intPreferencesKey("page_margin_dp")
         val paragraphSpacing = intPreferencesKey("paragraph_spacing")
@@ -720,6 +733,8 @@ class SettingsRepository(
         prefs[Keys.justify] = updated.justify
         prefs[Keys.hyphenation] = updated.hyphenation
         prefs[Keys.bookStyles] = updated.bookStyles
+        if (updated.changedBookChoices.isEmpty()) prefs.remove(Keys.changedBookChoices)
+        else prefs[Keys.changedBookChoices] = updated.changedBookChoices.map { it.name }.sorted().joinToString(",")
         prefs[Keys.pageMargins] = updated.pageMargins.name
         updated.pageMarginDp
             ?.let { prefs[Keys.pageMarginDp] = updated.sideMarginDp }
@@ -819,6 +834,8 @@ class SettingsRepository(
             justify = this[Keys.justify] ?: defaults.justify,
             hyphenation = this[Keys.hyphenation] ?: defaults.hyphenation,
             bookStyles = this[Keys.bookStyles] ?: defaults.bookStyles,
+            changedBookChoices = this[Keys.changedBookChoices].orEmpty().split(',')
+                .mapNotNullTo(LinkedHashSet()) { name -> BookChoice.entries.firstOrNull { it.name == name } },
             pageMargins = enumOrDefault(this[Keys.pageMargins], defaults.pageMargins),
             pageMarginDp = this[Keys.pageMarginDp]?.coerceIn(
                 ReaderSettings.MIN_SIDE_MARGIN_DP,

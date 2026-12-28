@@ -62,6 +62,9 @@ const val INLINE_IMAGE_TAG = "inlineImage"
 /** Optional author-provided description over the same inline-image range. */
 const val INLINE_IMAGE_ALT_TAG = "inlineImageAlt"
 
+/** The width the book gives an inline image, in em. */
+const val INLINE_IMAGE_WIDTH_TAG = "inlineImageWidth"
+
 /** The character an inline image occupies (Unicode object replacement). */
 const val INLINE_IMAGE_CHAR = "\uFFFC"
 
@@ -287,6 +290,10 @@ sealed interface ContentElement {
         val darkModeBackgroundCurrentColor: Boolean = false,
         /** Raw Mermaid diagram source for deferred offscreen SVG rendering (Markdown). */
         val mermaidSource: String? = null,
+        /** Empty paragraphs that stood before this picture, in lines. */
+        val blankLinesBefore: Float = 0f,
+        /** The picture opens a new file of the book inside a chapter. */
+        val startsFile: Boolean = false,
     ) : ContentElement
 
     @Serializable
@@ -531,9 +538,20 @@ data class BlockStyle(
     val fontWeight: Int? = null,
     /** Inherited publisher variable-font axes, width and optical sizing. */
     val fontTypography: FontTypography? = null,
+    /**
+     * Empty paragraphs that stood before this block, in lines: a pause between scenes or stanzas.
+     * They are no elements of their own because saved places count elements.
+     */
+    val blankLinesBefore: Float = 0f,
+    /** The block opens a new file of the book inside a chapter, which printed books begin on a new page. */
+    val startsFile: Boolean = false,
 ) {
     val isDefault: Boolean
         get() = this == DEFAULT
+
+    /** What the book wants done with long words. Justified text needs hyphens, or it fills with gaps. */
+    val hyphenates: Boolean?
+        get() = hyphens ?: true.takeIf { align == BlockAlign.JUSTIFY }
 
     companion object {
         val DEFAULT = BlockStyle()

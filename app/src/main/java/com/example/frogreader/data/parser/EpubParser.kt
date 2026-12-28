@@ -2,6 +2,7 @@ package com.example.frogreader.data.parser
 
 import com.example.frogreader.data.BookChapterWindow
 import com.example.frogreader.data.FrbModelCodec
+import com.example.frogreader.data.model.BlockStyle
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookFont
 import com.example.frogreader.data.model.BookIndex
@@ -204,7 +205,7 @@ object EpubParser {
                 if (builder.elements.size != range.chapterStart || chapterEnd > descriptors[chapter].elementCount) {
                     return false
                 }
-                builder.elements.addAll(elements.subList(start, end))
+                builder.elements.addAll(elements.subList(start, end).continuing(builder.elements, start))
                 builder.publisherBoxes.addAll(slicePublisherBoxSpans(boxes, start, end, range.chapterStart))
             }
             return true
@@ -615,7 +616,7 @@ object EpubParser {
             // derived from the book's identifiers to unmangle them.
             val encryption = parseEncryption(zip, limits)
             val fontKeys = if (encryption.isEmpty()) {
-                FontKeys(null, emptyList())
+                FontKeys(emptyList(), emptyList())
             } else {
                 fontKeysFrom(opf)
             }
@@ -765,7 +766,7 @@ object EpubParser {
                     if (merge) {
                         val previous = chapterBuilders.last()
                         elementBase = previous.elements.size
-                        previous.elements.addAll(elements.subList(start, end))
+                        previous.elements.addAll(elements.subList(start, end).continuing(previous.elements, start))
                         previous.publisherBoxes.addAll(
                             slicePublisherBoxSpans(
                                 spans = publisherBoxes,
@@ -2283,7 +2284,7 @@ object EpubParser {
         } else {
             resolveSheetsLocked()
         } ?: return null
-        return CssResolver(sheets).also {
+        return CssResolver(sheets) { baseDir, src -> zipEntry(zip, resolvePath(baseDir, src)) != null }.also {
             resolverCache[cacheKey] = it
         }
     }
@@ -2359,7 +2360,8 @@ object EpubParser {
 
     /** De-obfuscation keys derived from the book's dc:identifiers. */
     private class FontKeys(
-        val idpf: ByteArray?,
+        /** Of the identifier the package names first, then of the others. */
+        val idpf: List<ByteArray>,
         /** Candidate Adobe keys — books disagree about which id was used. */
         val adobe: List<ByteArray>,
     )
@@ -2370,9 +2372,9 @@ object EpubParser {
         val unique = identifiers.firstOrNull { uniqueId.isNotEmpty() && it.id == uniqueId }
             ?: identifiers.firstOrNull()
         return FontKeys(
-            idpf = unique?.text?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { FontObfuscation.idpfKey(it) },
+            idpf = (listOfNotNull(unique) + identifiers)
+                .map { it.text.trim() }.filter { it.isNotEmpty() }.distinct()
+                .map { FontObfuscation.idpfKey(it) },
             adobe = identifiers
                 .mapNotNull { FontObfuscation.adobeKey(it.text) }
                 .distinctBy { it.toList() },
@@ -2425,6 +2427,22 @@ object EpubParser {
             displayName = entryPath,
         )
 
+    /**
+     * A font with its beginning restored when the book has it scrambled. The magic bytes tell the right key: books
+     * disagree about which identifier was used, and some list fonts as scrambled that were never touched.
+     */
+    private fun readableFont(bytes: ByteArray, algorithm: String?, keys: FontKeys): ByteArray? {
+        fun isFont(data: ByteArray) = looksLikeFont(data) || WoffDecoder.isWoff(data) || Woff2Decoder.isWoff2(data)
+        if (isFont(bytes)) return bytes
+        fun restored(candidates: List<ByteArray>, prefix: Int) =
+            candidates.firstNotNullOfOrNull { FontObfuscation.deobfuscate(bytes, it, prefix).takeIf(::isFont) }
+        return when (algorithm) {
+            FontObfuscation.IDPF_ALGORITHM -> restored(keys.idpf, FontObfuscation.IDPF_PREFIX)
+            FontObfuscation.ADOBE_ALGORITHM -> restored(keys.adobe, FontObfuscation.ADOBE_PREFIX)
+            else -> null // unknown algorithm: real DRM, leave it be
+        }
+    }
+
     private fun extractFonts(
         fontFaces: List<CssResolver.FontFace>,
         zip: RustEpubArchive,
@@ -2467,26 +2485,7 @@ object EpubParser {
                 "EPUB font $entryPath",
             ) ?: continue
 
-            when (encryption[entryPath]) {
-                null -> Unit
-
-                FontObfuscation.IDPF_ALGORITHM -> {
-                    val idpf = keys.idpf ?: continue
-                    bytes = FontObfuscation.deobfuscate(bytes, idpf, FontObfuscation.IDPF_PREFIX)
-                }
-
-                FontObfuscation.ADOBE_ALGORITHM -> {
-                    // Try every identifier-derived key; magic bytes validate.
-                    bytes = keys.adobe.asSequence()
-                        .map { FontObfuscation.deobfuscate(bytes, it, FontObfuscation.ADOBE_PREFIX) }
-                        .firstOrNull {
-                            looksLikeFont(it) || WoffDecoder.isWoff(it) || Woff2Decoder.isWoff2(it)
-                        }
-                        ?: continue
-                }
-
-                else -> continue // unknown algorithm: real DRM, leave it be
-            }
+            bytes = readableFont(bytes, encryption[entryPath], keys) ?: continue
 
             if (Woff2Decoder.isWoff2(bytes)) {
                 bytes = Woff2Decoder.decode(bytes, limits.maxFontBytes.toInt()) ?: continue
@@ -2822,4 +2821,18 @@ object EpubParser {
         "application/x-font-truetype",
         "application/x-font-woff",
     )
+}
+
+/** This piece of a file as the next part of a chapter: the beginning of a file is remembered. */
+private fun List<ContentElement>.continuing(chapter: List<ContentElement>, documentStart: Int): List<ContentElement> {
+    if (chapter.isEmpty() || documentStart > 0 || isEmpty()) return this
+    fun BlockStyle?.opening() = (this ?: BlockStyle.DEFAULT).copy(startsFile = true)
+    val opening = when (val first = first()) {
+        is ContentElement.Paragraph -> first.copy(block = first.block.opening())
+        is ContentElement.Heading -> first.copy(block = first.block.opening())
+        is ContentElement.Table -> first.copy(block = first.block.opening())
+        is ContentElement.Image -> first.copy(startsFile = true)
+        is ContentElement.Spacer, ContentElement.Divider -> return this
+    }
+    return listOf(opening) + drop(1)
 }

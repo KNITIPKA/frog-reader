@@ -13,7 +13,7 @@ use crate::chapter_markup::mapper::{
 };
 use crate::chapter_markup::{self, Document, Kind};
 use crate::css_engine::{
-    ChapterCss, CompiledStylesheets, FontFaceSpec, SharedStyleCache, SheetInput,
+    ChapterCss, CompiledStylesheets, FontFaceSpec, FontSource, SharedStyleCache, SheetInput,
 };
 use crate::epub_nav;
 use crate::epub_ncx;
@@ -1426,8 +1426,35 @@ pub(crate) fn looks_like_font(bytes: &[u8]) -> bool {
     )
 }
 
+fn is_font_file(bytes: &[u8]) -> bool {
+    looks_like_font(bytes) || woff::is_woff(bytes) || woff::is_woff2(bytes)
+}
+
+/// A font with its beginning restored when the book has it scrambled. The magic bytes tell the
+/// right key: books disagree about which identifier was used, and some list fonts as scrambled
+/// that were never touched.
+fn readable_font(bytes: Vec<u8>, algorithm: Option<&str>, keys: &FontKeys) -> Option<Vec<u8>> {
+    if is_font_file(&bytes) {
+        return Some(bytes);
+    }
+    let restored = |key: &[u8], prefix| {
+        let candidate = deobfuscate_copy(&bytes, key, prefix);
+        is_font_file(&candidate).then_some(candidate)
+    };
+    match algorithm? {
+        IDPF_ALGORITHM => keys.idpf.iter().find_map(|key| restored(key, IDPF_PREFIX)),
+        ADOBE_ALGORITHM => keys
+            .adobe
+            .iter()
+            .find_map(|key| restored(key, ADOBE_PREFIX)),
+        // Unknown algorithm: real protection, leave it be.
+        _ => None,
+    }
+}
+
 struct FontKeys {
-    idpf: Option<[u8; 20]>,
+    /// Of the identifier the package names first, then of the others.
+    idpf: Vec<[u8; 20]>,
     adobe: Vec<[u8; 16]>,
 }
 
@@ -1438,10 +1465,13 @@ fn font_keys_from(opf: &ParsedOpf) -> FontKeys {
         .copied()
         .find(|m| !opf.unique_identifier.is_empty() && m.id == opf.unique_identifier)
         .or_else(|| identifiers.first().copied());
-    let idpf = unique
-        .map(|m| m.text.trim())
-        .filter(|s| !s.is_empty())
-        .map(idpf_key);
+    let mut idpf = Vec::new();
+    for m in unique.into_iter().chain(identifiers.iter().copied()) {
+        let key = idpf_key(&m.text);
+        if !m.text.trim().is_empty() && !idpf.contains(&key) {
+            idpf.push(key);
+        }
+    }
     let mut adobe = Vec::new();
     for m in &identifiers {
         if let Some(key) = adobe_key(&m.text) {
@@ -1534,27 +1564,10 @@ fn extract_fonts(
         else {
             continue;
         };
-        match encryption.get(&entry_path).map(String::as_str) {
-            None => {}
-            Some(IDPF_ALGORITHM) => {
-                let Some(idpf) = keys.idpf.as_ref() else {
-                    continue;
-                };
-                bytes = deobfuscate_copy(&bytes, idpf, IDPF_PREFIX);
-            }
-            Some(ADOBE_ALGORITHM) => {
-                let Some(decoded) = keys.adobe.iter().find_map(|key| {
-                    let candidate = deobfuscate_copy(&bytes, key, ADOBE_PREFIX);
-                    (looks_like_font(&candidate)
-                        || woff::is_woff(&candidate)
-                        || woff::is_woff2(&candidate))
-                    .then_some(candidate)
-                }) else {
-                    continue;
-                };
-                bytes = decoded;
-            }
-            Some(_) => continue,
+        let algorithm = encryption.get(&entry_path).map(String::as_str);
+        match readable_font(bytes, algorithm, keys) {
+            Some(readable) => bytes = readable,
+            None => continue,
         }
         if woff::is_woff2(&bytes) {
             let max_decoded = usize::try_from(limits.max_font_bytes).unwrap_or(usize::MAX);
@@ -2186,7 +2199,10 @@ impl SharedCssState {
             return Err(ArchiveError::Fallback("css expansion budget exceeded"));
         }
 
-        let compiled = CompiledStylesheets::compile(&sheets, None);
+        let has_font =
+            |base_dir: &str, src: &str| dir.lookup(&resolve_path(base_dir, src)).is_some();
+        let compiled =
+            CompiledStylesheets::compile_with_fonts(&sheets, None, FontSource::Files(&has_font));
         self.compiled_by_key
             .insert(cache_key, Arc::clone(&compiled));
         Ok(compiled)
@@ -2250,6 +2266,23 @@ impl SharedImageExtractor {
             .unwrap()
             .insert(entry_path.to_owned(), Some(uri.clone()));
         Ok(Some(uri))
+    }
+
+    /// The images stay inside the book, so a resolved one is not a file of its own.
+    fn read(&self, uri: &str) -> Option<Vec<u8>> {
+        let entry = self
+            .cache
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|(entry, known)| (known.as_deref() == Some(uri)).then(|| entry.clone()))?;
+        crate::epub_zip::read_cached_entry_bytes(
+            Path::new(&self.epub_path),
+            &entry,
+            self.limits.max_image_bytes,
+            self.limits.max_compression_ratio,
+            self.limits.compression_ratio_check_from_bytes,
+        )
     }
 }
 
@@ -2696,7 +2729,7 @@ impl StreamingPublisherStyle {
             if let Some(lh) = block.line_height_mult {
                 self.line_height_votes.increment(F32VoteKey::from_f32(lh));
             }
-            if let Some(h) = block.hyphens {
+            if let Some(h) = block.hyphenates() {
                 self.hyphen_votes.increment(h);
             }
             if let Some(f) = &block.font_family {
@@ -3020,12 +3053,13 @@ impl BookAccumulator {
             let toc_entry = boundaries[0].1;
             let merge =
                 toc_entry.is_none() && !titles_by_path.is_empty() && !self.chapters.is_empty();
-            let taken = std::mem::take(&mut elements);
+            let mut taken = std::mem::take(&mut elements);
             let chapter_index: i32;
             let element_base: i32;
             if merge {
                 let previous = self.chapters.last_mut().unwrap();
                 element_base = previous.elements.len() as i32;
+                taken[0].mark_file_start();
                 previous.elements.extend(taken);
                 previous.publisher_boxes.extend(slice_publisher_box_spans(
                     &publisher_boxes,
@@ -3075,7 +3109,8 @@ impl BookAccumulator {
                     continue;
                 }
                 let seg_len = end - start;
-                let segment: Vec<FrbContentElement> = elem_iter.by_ref().take(seg_len).collect();
+                let mut segment: Vec<FrbContentElement> =
+                    elem_iter.by_ref().take(seg_len).collect();
                 cursor = end;
                 let merge =
                     toc_entry.is_none() && !titles_by_path.is_empty() && !self.chapters.is_empty();
@@ -3084,6 +3119,9 @@ impl BookAccumulator {
                 if merge {
                     let previous = self.chapters.last_mut().unwrap();
                     element_base = previous.elements.len() as i32;
+                    if start == 0 {
+                        segment[0].mark_file_start();
+                    }
                     previous.elements.extend(segment);
                     previous.publisher_boxes.extend(slice_publisher_box_spans(
                         &publisher_boxes,
@@ -3414,12 +3452,13 @@ impl StreamingBookAccumulator {
             let toc_entry = boundaries[0].1;
             let merge =
                 toc_entry.is_none() && !titles_by_path.is_empty() && self.open_chapter.is_some();
-            let taken = std::mem::take(&mut elements);
+            let mut taken = std::mem::take(&mut elements);
             let chapter_index: i32;
             let element_base: i32;
             if merge {
                 let previous = self.open_chapter.as_mut().unwrap();
                 element_base = previous.elements.len() as i32;
+                taken[0].mark_file_start();
                 previous.elements.extend(taken);
                 previous.publisher_boxes.extend(slice_publisher_box_spans(
                     &publisher_boxes,
@@ -3470,7 +3509,8 @@ impl StreamingBookAccumulator {
                     continue;
                 }
                 let seg_len = end - start;
-                let segment: Vec<FrbContentElement> = elem_iter.by_ref().take(seg_len).collect();
+                let mut segment: Vec<FrbContentElement> =
+                    elem_iter.by_ref().take(seg_len).collect();
                 cursor = end;
                 let merge = toc_entry.is_none()
                     && !titles_by_path.is_empty()
@@ -3480,6 +3520,9 @@ impl StreamingBookAccumulator {
                 if merge {
                     let previous = self.open_chapter.as_mut().unwrap();
                     element_base = previous.elements.len() as i32;
+                    if start == 0 {
+                        segment[0].mark_file_start();
+                    }
                     previous.elements.extend(segment);
                     previous.publisher_boxes.extend(slice_publisher_box_spans(
                         &publisher_boxes,
@@ -3707,7 +3750,11 @@ impl StreamingBookAccumulator {
                         continue;
                     }
                     let ch = in_progress.entry(range.chapter_index).or_default();
+                    let first = ch.elements.len();
                     ch.elements.extend_from_slice(&mapped.elements[start..end]);
+                    if first > 0 && start == 0 && end > 0 {
+                        ch.elements[first].mark_file_start();
+                    }
                     ch.publisher_boxes.extend(slice_publisher_box_spans(
                         &mapped.publisher_boxes,
                         range.document_start,
@@ -4026,6 +4073,10 @@ impl ResourceCallbacks for EpubCallbacks<'_> {
         }
     }
 
+    fn read_image(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.image_extractor.read(path)
+    }
+
     fn resolve_link(&mut self, href: &str) -> Option<String> {
         resolve_link_key(href, self.chapter_path, self.chapter_dir)
     }
@@ -4303,7 +4354,7 @@ fn prepare_epub(
         .map_err(archive_err_to_outcome)?;
     let font_keys = if encryption.is_empty() {
         FontKeys {
-            idpf: None,
+            idpf: Vec::new(),
             adobe: Vec::new(),
         }
     } else {
@@ -5247,6 +5298,86 @@ p { text-align: justify; line-height: 1.4; hyphens: auto; font-family: "BookFace
         assert_no_spool_files(&out_dir);
         let reader = frb::Reader::open(&dest, b"meta").unwrap();
         assert_eq!(reader.index().len(), 5);
+    }
+
+    #[test]
+    fn scrambled_missing_and_listed_fonts_come_out_as_the_book_means_them() {
+        let dir = TestDir::new("font-files");
+        let epub = dir.path("fonts.epub");
+        let font = [b"\x00\x01\x00\x00".as_slice(), &[7; 1200]].concat();
+        // By the rules the key is the identifier the package names; this book used its other one.
+        let scrambled = deobfuscate_copy(&font, &idpf_key("isbn"), IDPF_PREFIX);
+        write_test_zip(
+            &epub,
+            &[
+                ("mimetype", b"application/epub+zip"),
+                (
+                    "META-INF/container.xml",
+                    br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+                ),
+                (
+                    "META-INF/encryption.xml",
+                    br#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="scrambled.otf"/></enc:CipherData></enc:EncryptedData><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://ns.adobe.com/pdf/enc#RC"/><enc:CipherData><enc:CipherReference URI="plain.otf"/></enc:CipherData></enc:EncryptedData></encryption>"#,
+                ),
+                (
+                    "content.opf",
+                    br#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">main</dc:identifier><dc:identifier>isbn</dc:identifier><dc:title>Fonts</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+                ),
+                (
+                    "c1.xhtml",
+                    br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><style>
+                        @font-face { font-family: Scrambled; src: url(scrambled.otf) }
+                        @font-face { font-family: Plain; src: url(plain.eot?#iefix), url(gone.woff), url(plain.otf) }
+                        @font-face { font-family: Gone; src: url(gone.otf) }
+                        p { font-family: Gone, Scrambled, serif } h1 { font-family: Gone, sans-serif }
+                    </style></head><body><h1>One</h1><p>Two</p><p style="font-family: Calibri, Plain">Three</p></body></html>"#,
+                ),
+                ("scrambled.otf", &scrambled),
+                ("plain.otf", &font),
+            ],
+        );
+        let images = dir.path("images");
+        fs::create_dir_all(&images).unwrap();
+        let NativeEpubOutcome::Ready(book) =
+            parse_epub_native(&epub, &images, &EpubLimits::default())
+        else {
+            panic!("the book does not open");
+        };
+        let mut families: Vec<&str> = book.fonts.iter().map(|f| f.family.as_str()).collect();
+        families.sort_unstable();
+        assert_eq!(families, ["plain", "scrambled"]);
+        for face in &book.fonts {
+            assert_eq!(fs::read(&face.path).unwrap(), font);
+        }
+        let used: Vec<Option<&str>> = book.chapters[0]
+            .elements
+            .iter()
+            .filter_map(|element| match element {
+                FrbContentElement::Heading { block, .. }
+                | FrbContentElement::Paragraph { block, .. } => {
+                    Some(block.as_ref().and_then(|b| b.font_family.as_deref()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(used, [Some("sans-serif"), Some("scrambled"), Some("plain")]);
+    }
+
+    #[test]
+    fn an_image_that_stays_in_the_book_can_be_read_from_there() {
+        let dir = TestDir::new("image-read");
+        let path = dir.path("book.epub");
+        write_test_zip(&path, &[("OPS/cover.jpg", b"picture")]);
+        let limits = EpubLimits::default();
+        let Ok((_, entries)) = open_archive_with_directory(&path, &limits) else {
+            panic!("the book does not open");
+        };
+        let images = SharedImageExtractor::new(path.to_str().unwrap().to_owned(), limits);
+        let Ok(Some(found)) = images.resolve(&entries, "OPS/cover.jpg", false) else {
+            panic!("the image is not found");
+        };
+        assert_eq!(images.read(&found).as_deref(), Some(&b"picture"[..]));
+        assert_eq!(images.read("OPS/cover.jpg"), None);
     }
 
     #[test]

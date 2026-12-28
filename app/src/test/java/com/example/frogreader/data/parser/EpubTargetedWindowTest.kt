@@ -10,6 +10,7 @@ import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookIndex
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookNavigationTarget
+import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.Chapter
 import com.example.frogreader.data.model.EpubSourceRange
 import java.io.File
@@ -120,6 +121,10 @@ class EpubTargetedWindowTest {
                 complete.chapters[range.chapterIndex].elements.subList(
                     range.chapterStart, range.chapterStart + range.elementCount,
                 )
+            }.mapIndexed { index, element ->
+                // A file opened by itself stands at the top of a page already.
+                if (index > 0 || element !is ContentElement.Paragraph) element
+                else element.copy(block = element.block?.copy(startsFile = false)?.takeUnless { it.isDefault })
             },
             openedElements,
         )

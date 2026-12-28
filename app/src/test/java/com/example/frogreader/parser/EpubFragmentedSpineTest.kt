@@ -78,6 +78,15 @@ class EpubFragmentedSpineTest {
             },
         )
 
+        // Printed books begin such a part on a new page. The first one opens the chapter anyway.
+        assertEquals(
+            (1 until count).map { it * 3 },
+            content.chapters[0].elements.indices.filter {
+                (content.chapters[0].elements[it] as ContentElement.Paragraph).block?.startsFile == true
+            },
+        )
+        assertFalse(content.chapters[1].elements.any { (it as ContentElement.Paragraph).block?.startsFile == true })
+
         for (index in 0 until count) {
             val path = "OPS/part$index.xhtml"
             assertEquals(0 to index * 3, content.linkTargets[path])

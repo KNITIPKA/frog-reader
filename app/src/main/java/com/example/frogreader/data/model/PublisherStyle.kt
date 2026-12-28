@@ -72,15 +72,14 @@ fun publisherStyleOf(content: BookContent): PublisherStyle? {
                 else -> Unit
             }
             block.lineHeightMult?.let { lineHeightVotes.merge(it, 1, Int::plus) }
-            block.hyphens?.let { hyphenVotes.merge(it, 1, Int::plus) }
+            block.hyphenates?.let { hyphenVotes.merge(it, 1, Int::plus) }
             block.fontFamily?.let { fontVotes.merge(it, 1, Int::plus) }
             if (block.firstLetter?.isDropCap == true) dropCaps = true
         }
     }
 
-    // The face most of the body is actually set in. A named family the book
-    // does not ship (say "Georgia") changes nothing on screen, so it is not
-    // reported — only an embedded file or a generic the reader can draw.
+    // The face most of the body is actually set in. A named family that neither the book nor
+    // the app has, and whose kind is unknown, changes nothing on screen, so it is not reported.
     val font = fontVotes.maxByOrNull { it.value }?.key
     // A family ships several faces; the book's text is set in the regular
     // one. Taking whichever came last would set the whole book in Bold.
@@ -96,6 +95,10 @@ fun publisherStyleOf(content: BookContent): PublisherStyle? {
         "cursive" -> "Cursive"
         "literata" -> "Literata"
         "ibm plex sans", "ibm plex sans var" -> "IBM Plex Sans"
+        // The app draws these with its own fonts of the same widths.
+        "times", "times new roman", "liberation serif" -> "Times New Roman"
+        "arial", "helvetica", "liberation sans" -> "Arial"
+        "courier", "courier new", "liberation mono" -> "Courier New"
         else -> null
     }
 

@@ -617,7 +617,7 @@ object MobiParser {
             val match = KINDLE_EMBED.find(face.src) ?: continue
             val n = Kf8Assembler.base32(match.groupValues[1]) ?: continue
             val family = face.family.trim().lowercase()
-            val key = "$n:${family.length}:$family:${face.weightMin}:${face.weightMax}:${face.italic}:${face.stretchMin}:${face.stretchMax}"
+            val key = "$n:${family.length}:$family:${face.weightMin}:${face.weightMax}:${face.italic}:${face.stretchMin}:${face.stretchMax}:${face.unicodeRange.orEmpty()}"
             if (key in out) continue
             val record = section.resourceRecord(n) ?: continue
             val recordBytes = section.pdb.recordOptional(
@@ -662,6 +662,7 @@ object MobiParser {
                 weightMax = face.weightMax,
                 stretchMin = face.stretchMin,
                 stretchMax = face.stretchMax,
+                unicodeRange = face.unicodeRange,
             )
         }
     }

@@ -49,6 +49,8 @@ pub(crate) struct ComputedStyle {
     pub(crate) list_style_type: Option<String>,
     pub(crate) foreground_color_argb: Option<i32>,
     pub(crate) background_color_argb: Option<i32>,
+    /// This element or one around it paints its own background.
+    pub(crate) on_own_ground: bool,
     pub(crate) page_break_before: bool,
     pub(crate) break_inside_avoid: bool,
     pub(crate) float_side: Option<String>,

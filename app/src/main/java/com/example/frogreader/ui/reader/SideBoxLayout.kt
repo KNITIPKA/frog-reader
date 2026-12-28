@@ -25,8 +25,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.example.frogreader.data.BookChoice
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.ContentElement
+import com.example.frogreader.data.model.INLINE_IMAGE_ALT_TAG
+import com.example.frogreader.data.model.INLINE_IMAGE_TAG
 import com.example.frogreader.ui.reader.selection.ReaderHighlights
 import com.example.frogreader.ui.reader.selection.readerHighlights
 import com.example.frogreader.ui.reader.selection.rememberTextFragment
@@ -68,7 +71,10 @@ class SideBoxSpec(
     val publisherFloatItemHeightsPx: List<Int> = emptyList(),
     /** Narrow-layout fallback: figure above, full paragraph below. */
     val publisherStacked: Boolean = false,
-)
+) {
+    /** The letters of [capText] are drawn as text and not as the picture at [imagePath]. */
+    val hasCapLetter: Boolean get() = capText != null && imagePath == null
+}
 
 /**
  * Plans the composite for [paragraph], or null when nothing applies —
@@ -168,7 +174,20 @@ fun planSideBox(
         )
     }
 
+    if (!settings.dropCaps && !settings.followsBook(BookChoice.DROP_CAPS)) return null
     val cap = block.firstLetter?.takeIf { it.isDropCap } ?: return null
+    paragraph.text.pictureInitial()?.let { (mark, end) ->
+        val font = fontSize.sp.toPx()
+        val wanted = paragraph.text.declaredImageWidthEm(mark)?.times(font) ?: naturalImageWidthPx(mark.item, font)
+        val boxW = (wanted ?: (widthPx * .25f)).coerceIn(font, widthPx * .45f).roundToInt()
+        val boxH = (boxW * (imageAspectRatio(mark.item) ?: 1f)).roundToInt().coerceIn(1, (widthPx * .9f).roundToInt().coerceAtLeast(1))
+        return planBeside(
+            paragraph, measurer, density, settings, fontSize, bookFonts, language,
+            widthPx, capText = paragraph.text.text.substring(0, end), imagePath = mark.item, leftSide = cap.leftSide,
+            boxW = boxW, boxH = boxH, gapPx = gapPx,
+            minimumBesideWidthPx = minimumBesideWidthPx,
+        )
+    }
     val capText = SideBoxRules.capPrefix(
         paragraph.text.text,
         cap.sourceTextLength,
@@ -239,6 +258,14 @@ fun planSideBox(
         minimumBesideWidthPx = minimumBesideWidthPx,
         capFontSizeSp = capSp, capTopPx = capTopPx,
     )
+}
+
+/** The picture of a letter that opens a paragraph, and where the text beside it begins. */
+private fun AnnotatedString.pictureInitial(): Pair<AnnotatedString.Range<String>, Int>? {
+    val mark = getStringAnnotations(INLINE_IMAGE_TAG, 0, minOf(1, length)).firstOrNull { it.start == 0 } ?: return null
+    var end = mark.end
+    while (end < length && this[end].isWhitespace()) end++
+    return mark to end
 }
 
 private data class MeasuredPublisherFloat(
@@ -558,7 +585,7 @@ fun SideBoxComposite(
     // exactly where it ends — in both reading modes (paged pagination stores
     // the same offset in PagePart.charStart).
     val capLength = sideBox.capText?.length ?: 0
-    val capFragment = if (sideBox.capText != null) {
+    val capFragment = if (sideBox.hasCapLetter) {
         rememberTextFragment(highlights, itemIndex, 0, capLength)
     } else {
         null // a floated image occupies no characters
@@ -571,7 +598,7 @@ fun SideBoxComposite(
     Layout(
         modifier = modifier,
         content = {
-            if (sideBox.capText != null) {
+            if (sideBox.hasCapLetter) {
                 val cap = element.block?.firstLetter
                 val capColors = publisherColorPair(
                     foregroundArgb = cap?.foregroundColorArgb
@@ -584,7 +611,7 @@ fun SideBoxComposite(
                 val capSize = sideBox.capFontSizeSp.takeIf { it > 0f }
                     ?: (fontSize * (cap?.scale ?: 2.6f).coerceIn(1.8f, 4f))
                 Text(
-                    text = sideBox.capText,
+                    text = sideBox.capText.orEmpty(),
                     style = ReaderMetrics
                         .dropCapStyle(settings, capSize, cap, bookFonts, language)
                         .copy(
@@ -615,7 +642,8 @@ fun SideBoxComposite(
                     model = imagePath?.let {
                         rememberReaderImageRequest(it, sideBox.boxWidthPx, sideBox.boxHeightPx)
                     },
-                    contentDescription = element.block?.floatImage?.altText,
+                    contentDescription = element.block?.floatImage?.altText
+                        ?: element.text.getStringAnnotations(INLINE_IMAGE_ALT_TAG, 0, capLength).firstOrNull()?.item,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.imageInvertFilter(invertImages),
                 )
@@ -625,13 +653,16 @@ fun SideBoxComposite(
                 style = besideStyle,
                 invertImages = invertImages, bookFonts = bookFonts,
                     publisherStyles = settings.bookStyles, maxWidthPx = sideBox.besideWidthPx,
+                rest = remember(element, capLength, besideText) {
+                    element.text.continuation(capLength, capLength + besideText.length)
+                },
                 onTextLayout = { besideFragment?.layout = it },
                 modifier = Modifier.readerHighlights(besideFragment, highlights),
             )
         },
     ) { measurables, _ ->
         val boxPlaceable = measurables[0].measure(
-            if (sideBox.capText != null) {
+            if (sideBox.hasCapLetter) {
                 Constraints() // the glyph's natural size (matches the plan)
             } else {
                 Constraints.fixed(
@@ -656,7 +687,7 @@ fun SideBoxComposite(
             }
             // A cap is placed by its stored baseline offset (its inkless
             // headroom may poke above y=0); images sit at the top.
-            val boxTop = if (sideBox.capText != null) sideBox.capTopPx else 0
+            val boxTop = if (sideBox.hasCapLetter) sideBox.capTopPx else 0
             if (sideBox.leftSide) {
                 boxPlaceable.place(0, boxTop)
                 besidePlaceable.place(totalWidthPx - besideWidth, 0)

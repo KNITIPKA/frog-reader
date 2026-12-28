@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -139,6 +141,7 @@ private fun readerInlineEntries(
     maxWidthPx: Int?,
     publisherStyles: Boolean,
     invertImages: Boolean = false,
+    viewportHeightPx: Int? = null,
 ): List<ReaderInlineEntry> {
     val length = text.length
     if (length == 0) return emptyList()
@@ -153,9 +156,9 @@ private fun readerInlineEntries(
     }
     val entries = ArrayList<ReaderInlineEntry>()
     if (hasImages) {
-        val images = inlineImageContent(text, invertImages)
-        for (mark in text.getStringAnnotations(INLINE_IMAGE_TAG, 0, length)) {
-            images[mark.item]?.let { entries += ReaderInlineEntry(mark.start, mark.end, mark.item, it) }
+        val fontSizePx = with(density) { if (style.fontSize.isSp) style.fontSize.toPx() else 20.dp.toPx() }
+        for (image in inlineImages(text, fontSizePx, invertImages, InlineImageRoom.of(maxWidthPx, viewportHeightPx, density), publisherStyles)) {
+            entries += ReaderInlineEntry(image.mark.start, image.mark.end, image.mark.item, image.content)
         }
     }
     if (hasMath) {
@@ -241,13 +244,15 @@ internal fun TextMeasurer.measureReader(
     density: Density,
     bookFonts: Map<String, FontFamily> = emptyMap(),
     publisherStyles: Boolean = true,
+    /** Without it pictures stay as high as a letter. */
+    viewportHeightPx: Int? = null,
 ): TextLayoutResult {
     val typography = readerTypographyPlan(text, style, density, publisherStyles, bookFonts)
     if (!hasAnyReaderInlineTag(typography.text, publisherStyles)) {
         return measure(typography.text, typography.style, overflow, softWrap, maxLines, constraints = constraints)
     }
     val entries = readerInlineEntries(typography.text, typography.style, this, density, bookFonts,
-        constraints.maxWidth.takeIf { it != Constraints.Infinity }, publisherStyles)
+        constraints.maxWidth.takeIf { it != Constraints.Infinity }, publisherStyles, viewportHeightPx = viewportHeightPx)
     if (entries.isEmpty()) {
         return measure(typography.text, typography.style, overflow, softWrap, maxLines, constraints = constraints)
     }
@@ -318,15 +323,16 @@ private fun readerInlineTextPlan(
     bookFonts: Map<String, FontFamily>,
     maxWidthPx: Int?,
     publisherStyles: Boolean,
+    viewportHeightPx: Int? = null,
 ): ReaderInlineTextPlan {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(text, style, measurer, density, bookFonts, maxWidthPx, publisherStyles, invertImages) {
+    return remember(text, style, measurer, density, bookFonts, maxWidthPx, publisherStyles, invertImages, viewportHeightPx) {
         val typography = readerTypographyPlan(text, style, density, publisherStyles, bookFonts)
         if (!hasAnyReaderInlineTag(typography.text, publisherStyles)) {
             return@remember ReaderInlineTextPlan(typography.text, typography.style, emptyMap())
         }
-        val entries = readerInlineEntries(typography.text, typography.style, measurer, density, bookFonts, maxWidthPx, publisherStyles, invertImages)
+        val entries = readerInlineEntries(typography.text, typography.style, measurer, density, bookFonts, maxWidthPx, publisherStyles, invertImages, viewportHeightPx)
         if (entries.isEmpty()) {
             return@remember ReaderInlineTextPlan(typography.text, typography.style, emptyMap())
         }
@@ -353,19 +359,33 @@ internal fun ReaderText(
     bookFonts: Map<String, FontFamily> = emptyMap(),
     maxWidthPx: Int? = null,
     publisherStyles: Boolean = true,
+    rest: AnnotatedString? = null,
+    viewportHeightPx: Int? = null,
 ) {
     val readerColors = LocalReaderColors.current
-    val styledText = remember(text, readerColors) {
-        if (readerColors != null) applyMarkdownInlineStyles(text, readerColors) else text
+    val measurer = if (rest != null) rememberTextMeasurer(cacheSize = 0) else null
+    val density = LocalDensity.current
+    // With the lines of the text as it goes on, of which only the first ones are shown.
+    val (styledText, shownLines) = remember(text, rest, readerColors, style, measurer, density, bookFonts, maxWidthPx, publisherStyles, viewportHeightPx) {
+        val styled = if (readerColors != null) applyMarkdownInlineStyles(text, readerColors) else text
+        if (measurer == null || rest == null || maxWidthPx == null) return@remember styled to Int.MAX_VALUE
+        val measure = { piece: AnnotatedString ->
+            measurer.measureReader(piece, style, constraints = Constraints.fixedWidth(maxWidthPx.coerceAtLeast(1)),
+                density = density, bookFonts = bookFonts, publisherStyles = publisherStyles, viewportHeightPx = viewportHeightPx)
+        }
+        val whole = styled + rest
+        measure(whole).linesUpTo(styled.length)?.let { return@remember whole to it }
+        justifyLastLine(styled, density, measure) to Int.MAX_VALUE
     }
-    val plan = readerInlineTextPlan(styledText, style, invertImages, bookFonts, maxWidthPx, publisherStyles)
+    val shown = if (shownLines == Int.MAX_VALUE) modifier else modifier.semantics { this.text = text }
+    val plan = readerInlineTextPlan(styledText, style, invertImages, bookFonts, maxWidthPx, publisherStyles, viewportHeightPx)
     val hasKbd = remember(plan.text) { plan.text.hasStringAnnotations(MARKDOWN_KBD_TAG, 0, plan.text.length) }
     if (hasKbd && readerColors != null) {
         val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
             text = plan.text,
             style = plan.style,
-            modifier = modifier.drawMarkdownKbd(
+            modifier = shown.drawMarkdownKbd(
                 text = plan.text,
                 layoutState = layoutState,
                 readerColors = readerColors,
@@ -378,12 +398,14 @@ internal fun ReaderText(
                 onTextLayout(layout)
             },
             inlineContent = plan.content,
+            maxLines = shownLines,
         )
     } else {
         Text(
             text = plan.text,
             style = plan.style,
-            modifier = modifier,
+            modifier = shown,
+            maxLines = shownLines,
             softWrap = softWrap,
             overflow = overflow,
             onTextLayout = onTextLayout,

@@ -47,11 +47,16 @@ class PublisherImageAppearanceTest {
     }
 
     @Test
-    fun `current color rules use reader ink while explicit border color remains authored`() {
+    fun `black lines follow light ink and other colors remain authored`() {
         val border = PublisherBorderSide(0.1f, 0xff000000.toInt(), PublisherBorderStyle.SOLID,
             usesCurrentColor = true)
         assertEquals(Color.White, publisherBorderColor(border, Color.White))
-        assertEquals(Color.Black, publisherBorderColor(border.copy(usesCurrentColor = false), Color.White))
+        val black = border.copy(usesCurrentColor = false)
+        assertEquals(Color.White, publisherBorderColor(black, Color.White))
+        assertEquals(Color.Black, publisherBorderColor(black, Color.White, onOwnGround = true))
+        assertEquals(Color.Black, publisherBorderColor(black, Color(0xff2b2620)))
+        val red = black.copy(colorArgb = 0xffcc0000.toInt())
+        assertEquals(Color(0xffcc0000), publisherBorderColor(red, Color.White))
         assertEquals(Color.Black, publisherBorderColor(border, null))
     }
 }

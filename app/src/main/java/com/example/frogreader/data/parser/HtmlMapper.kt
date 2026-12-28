@@ -25,6 +25,7 @@ import com.example.frogreader.data.model.INLINE_FONT_TYPOGRAPHY_TAG
 import com.example.frogreader.data.model.INLINE_IMAGE_ALT_TAG
 import com.example.frogreader.data.model.INLINE_IMAGE_CHAR
 import com.example.frogreader.data.model.INLINE_IMAGE_TAG
+import com.example.frogreader.data.model.INLINE_IMAGE_WIDTH_TAG
 import com.example.frogreader.data.model.INLINE_TEXT_BOX_TAG
 import com.example.frogreader.data.model.InlineTextBoxSpec
 import com.example.frogreader.data.model.encode
@@ -99,6 +100,9 @@ class HtmlMapper(
     private var css: CssResolver? = css
 
     private val out = mutableListOf<ContentElement>()
+
+    /** Lines of empty paragraphs before the element with this index of [out]. */
+    private val blankLines = sortedMapOf<Int, Int>()
     private var pendingInline: MutableList<Node> = mutableListOf()
     private var pendingInlineOwner: Element? = null
     private var preindexDoc: RustChapterMarkup.MarkupDocument? = null
@@ -178,6 +182,17 @@ class HtmlMapper(
                 flushPending(quote = false)
             } finally {
                 endPublisherBox(bodyBox)
+            }
+            blankLines.forEach { (index, lines) ->
+                val space = lines.coerceAtMost(MAX_BLANK_LINES).toFloat()
+                fun BlockStyle?.spaced() = (this ?: BlockStyle.DEFAULT).copy(blankLinesBefore = space)
+                when (val element = out.getOrNull(index)) {
+                    is ContentElement.Paragraph -> out[index] = element.copy(block = element.block.spaced())
+                    is ContentElement.Heading -> out[index] = element.copy(block = element.block.spaced())
+                    is ContentElement.Table -> out[index] = element.copy(block = element.block.spaced())
+                    is ContentElement.Image -> out[index] = element.copy(blankLinesBefore = space)
+                    is ContentElement.Spacer, ContentElement.Divider, null -> Unit
+                }
             }
             return out.toList()
         } finally {
@@ -927,7 +942,9 @@ class HtmlMapper(
         val computed = resolver.computed(element)
         if (computed.hidden) return null
         var style = resolver.publisherBoxStyle(element) ?: PublisherBoxStyle.DEFAULT
-        if (element in cssLineGroups && !isRootTag(element)) {
+        if (isRootTag(element)) {
+            style = style.ofPage()
+        } else if (element in cssLineGroups) {
             style = style.copy(fitTextFlow = true)
         }
         val floatSide = when (computed.floatSide) {
@@ -1035,7 +1052,9 @@ class HtmlMapper(
         val builder = HtmlInlineBuilder()
         nodes.forEach { appendInline(it, builder) }
         val hasText = !builder.isBlank
-        if (hasText) {
+        if (!hasText) {
+            if (builder.imageRefs.isEmpty()) addBlankLine(nodes)
+        } else {
             val level = headingLevel ?: owner?.let(::titleClassLevel)
             if (level != null) {
                 out += ContentElement.Heading(
@@ -1051,6 +1070,20 @@ class HtmlMapper(
                 )
             }
         }
+    }
+
+    /**
+     * An empty paragraph is a pause between scenes or stanzas. It is kept as the space before what
+     * follows and not as an element of its own: saved places count elements.
+     */
+    private fun addBlankLine(nodes: List<Node>) {
+        var breaks = 0
+        fun stands(node: Node): Boolean = when {
+            node is TextNode -> node.wholeText.any { it == '\u00A0' || it == '\u3000' || it == '\u2003' }
+            node is Element && node.normalName() == "br" -> { breaks++; true }
+            else -> node.childNodes().count(::stands) > 0
+        }
+        if (nodes.count(::stands) > 0) blankLines.merge(out.size, breaks.coerceAtLeast(1), Int::plus)
     }
 
     /**
@@ -1364,6 +1397,7 @@ class HtmlMapper(
             )
         } else {
             floatElement = null // no paragraph to carry it — keep the block image
+            if (images.isEmpty() && element.normalName() == "p" && element.selectFirst("svg") == null) addBlankLine(listOf(element))
         }
         // Images nested inside paragraphs still need to be shown (the
         // consumed float is drawn with its paragraph instead).
@@ -2250,28 +2284,24 @@ class HtmlMapper(
             ?: (candidate.normalName() in EXPLICIT_INITIAL_TAGS)
         if (!isInitialTag) return null
         val candCount = candidate.childNodeSize()
-        for (i in 0 until candCount) {
-            if (candidate.childNode(i) !is TextNode) return null
-        }
+        // A letter drawn as a picture.
+        val picture = (0 until candCount).map(candidate::childNode).filter { it !is TextNode }
+            .also { if (it.size > 1) return null }.firstOrNull()
+        if (picture != null && (picture !is Element || picture.normalName() != "img" || isBlockLikeMedia(picture))) return null
         if (resolver.generated(candidate, after = false) != null ||
             resolver.generated(candidate, after = true) != null
         ) {
             return null
         }
 
-        val raw = when (candCount) {
-            0 -> ""
-            1 -> (candidate.childNode(0) as TextNode).wholeText
-            else -> buildString {
-                for (i in 0 until candCount) {
-                    append((candidate.childNode(i) as TextNode).wholeText)
-                }
-            }
+        val raw = buildString {
+            for (i in 0 until candCount) (candidate.childNode(i) as? TextNode)?.let { append(it.wholeText) }
         }
-        val visible = raw.replace(INLINE_WHITESPACE, " ").trim()
-        if (visible.isEmpty() || ' ' in visible) return null
+        val letters = raw.replace(INLINE_WHITESPACE, " ").trim()
+        if ((picture != null) != letters.isEmpty() || ' ' in letters) return null
+        val visible = letters.ifEmpty { INLINE_IMAGE_CHAR }
         val codePoints = visible.codePointCount(0, visible.length)
-        if (codePoints !in 1..3 || visible.codePoints().noneMatch(Character::isLetter)) return null
+        if (picture == null && (codePoints !in 1..3 || visible.codePoints().noneMatch(Character::isLetter))) return null
 
         val style = resolver.floatedTextInitial(candidate, paragraph, visible.length)
             ?.let { resolved ->
@@ -2336,10 +2366,12 @@ class HtmlMapper(
             val ref = image.attr(attr)
             if (ref.isEmpty() || ref.startsWith("data:", ignoreCase = true)) continue
             val path = resolveImage(ref) ?: continue
-            val file = File(path)
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            // The images of an EPUB stay inside the book.
+            val bytes = runCatching {
+                if (EpubArchiveImageRef.isArchiveRef(path)) EpubArchiveImageRef.readBytes(path) else File(path).readBytes()
+            }.getOrNull() ?: continue
             if (bytes.isEmpty()) continue
-            image.attr(attr, "data:${imageMime(file.name, bytes)};base64,${Base64.getEncoder().encodeToString(bytes)}")
+            image.attr(attr, "data:${imageMime(File(path).name, bytes)};base64,${Base64.getEncoder().encodeToString(bytes)}")
         }
         return resolveInlineSvg(svg.outerHtml())
     }
@@ -2952,7 +2984,7 @@ class HtmlMapper(
                             }
                             val path = resolveImage(src)
                             if (path != null) {
-                                out.inlineImage(path, imageAlt(node))
+                                out.inlineImage(path, imageAlt(node), computed?.widthEm)
                             } else {
                                 imageAlt(node)?.let(out::text)
                             }
@@ -2968,7 +3000,7 @@ class HtmlMapper(
                                 val alt = node.attr("aria-label").ifBlank {
                                     node.selectFirst("title")?.text().orEmpty()
                                 }
-                                out.inlineImage(path, alt)
+                                out.inlineImage(path, alt, computed?.widthEm)
                             }
                         }
                     }
@@ -3735,13 +3767,16 @@ class HtmlMapper(
             lastWasSpace = false
         }
 
-        fun inlineImage(ref: String, altText: String? = null) {
+        fun inlineImage(ref: String, altText: String? = null, widthEm: Float? = null) {
             val alt = altText?.trim()?.takeIf { it.isNotEmpty() }
             if (alt != null) builder.pushStringAnnotation(INLINE_IMAGE_ALT_TAG, alt)
+            val width = widthEm?.takeIf { it.isFinite() && it > 0f }
+            if (width != null) builder.pushStringAnnotation(INLINE_IMAGE_WIDTH_TAG, String.format(Locale.ROOT, "%.3f", width))
             builder.pushStringAnnotation(INLINE_IMAGE_TAG, ref)
             builder.appendInlineContent(ref, INLINE_IMAGE_CHAR)
             lastCharacter = INLINE_IMAGE_CHAR.last()
             builder.pop()
+            if (width != null) builder.pop()
             if (alt != null) builder.pop()
             mutableImageRefs += ref
             lastWasSpace = false
@@ -3773,6 +3808,9 @@ class HtmlMapper(
         const val BLOCK_PROBE =
             "p, div, h1, h2, h3, h4, h5, h6, blockquote, img, ul, ol, table, math[display=block]"
         val ROOT_TAGS = setOf("body", "html", "#root")
+
+        /** More empty paragraphs in a row are an attempt to fill a page of paper. */
+        const val MAX_BLANK_LINES = 6
         val NON_BLOCK_TAGS = setOf(
             "span", "a", "em", "i", "b", "strong", "u", "s", "sup", "sub",
             "small", "big", "code", "br", "img", "ruby", "rt", "rp", "rb",

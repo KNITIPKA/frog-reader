@@ -70,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 29
+const val LAYOUT_ENGINE_VERSION = 35
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(
@@ -105,6 +105,7 @@ class PaginationSpec(
             "embeddedFonts=$embeddedFontSignature | " +
             // Only a changed gap enters the key, so pages counted before the setting existed stay valid.
             (if (settings.paragraphGapDp == ReaderSettings().paragraphGapDp) "" else "paragraphGap=${settings.paragraphGapDp} | ") +
+            (if (settings.changedBookChoices.isEmpty()) "" else "own=${settings.changedBookChoices.map { it.name }.sorted().joinToString(",")} | ") +
             "mdProps=$showMarkdownProperties | " +
             "mdFold=${toggledCollapsibleIds.sorted().joinToString(",")}"
 }
@@ -430,6 +431,7 @@ private suspend fun paginateLayout(
                 density = spec.density,
                 bookFonts = spec.bookFonts,
                 publisherStyles = spec.settings.bookStyles,
+                viewportHeightPx = spec.contentHeightPx,
             ) ?: measurer.measureReader(
                 text = text,
                 style = style,
@@ -437,6 +439,7 @@ private suspend fun paginateLayout(
                 density = spec.density,
                 bookFonts = spec.bookFonts,
                 publisherStyles = spec.settings.bookStyles,
+                viewportHeightPx = spec.contentHeightPx,
             ).toMeasuredParagraph()
         }
         val maxImageHeightPx = ReaderMetrics.maxImageHeight.roundToPx()
@@ -464,7 +467,7 @@ private suspend fun paginateLayout(
                 null
             } else {
                 val geometry = publisherBoxGeometry(
-                    boxes = target.publisherBoxes,
+                    boxes = ReaderMetrics.publisherBoxes(target.publisherBoxes, target.element, spec.settings),
                     columnWidthPx = spec.contentWidthPx,
                     fontSizePx = fontSizePx,
                     partStartsElement = true,
@@ -514,7 +517,7 @@ private suspend fun paginateLayout(
             }
             val plan = publisherSideBoxPlan(targetIndex)
             val geometry = publisherBoxGeometry(
-                boxes = target.publisherBoxes,
+                boxes = ReaderMetrics.publisherBoxes(target.publisherBoxes, target.element, spec.settings),
                 columnWidthPx = spec.contentWidthPx,
                 fontSizePx = fontSizePx,
                 partStartsElement = true,
@@ -601,6 +604,9 @@ private suspend fun paginateLayout(
                 ) {
                     return 0 // a forced chapter break follows anyway
                 }
+                ReaderMetrics.blankLinesBefore(next.element, spec.settings)?.let {
+                    interPx += ReaderMetrics.spacerHeight(it, spec.fontSize).roundToPx()
+                }
                 val (nTop, nBottom) = ReaderMetrics.verticalPaddings(
                     next.element,
                     spec.fontSize,
@@ -608,7 +614,7 @@ private suspend fun paginateLayout(
                 )
                 val nextSemanticFrames = next.publisherBoxes.markdownSemanticFrameBoxes()
                 val nextBoxes = publisherBoxGeometry(
-                    boxes = next.publisherBoxes,
+                    boxes = ReaderMetrics.publisherBoxes(next.publisherBoxes, next.element, spec.settings),
                     columnWidthPx = spec.contentWidthPx,
                     fontSizePx = fontSizePx,
                     partStartsElement = true,
@@ -723,6 +729,12 @@ private suspend fun paginateLayout(
                 continue
             }
 
+            // The cover already opens the book, on a page of its own.
+            if (item.repeatsCover) {
+                if (pageHasParts) closePage()
+                continue
+            }
+
             // The semantic leaves remain addressable, but a supported CSS
             // float subtree is drawn inside its following paragraph.
             if (spec.settings.bookStyles) {
@@ -759,13 +771,21 @@ private suspend fun paginateLayout(
             val elementBlock = when (element) {
                 is ContentElement.Paragraph -> element.block
                 is ContentElement.Heading -> element.block
+                is ContentElement.Table -> element.block
                 else -> null
             }
-            if (elementBlock?.pageBreakBefore == true && pageHasParts) closePage()
+            val startsFile = elementBlock?.startsFile == true || (element as? ContentElement.Image)?.startsFile == true
+            val breaksPage = elementBlock?.pageBreakBefore == true ||
+                startsFile && spec.settings.startChaptersOnNewPage
+            if (breaksPage && pageHasParts) closePage()
+            // Drawn by [BlankLinesBefore] under the same condition: something stands above on this page.
+            if (pageHasParts) ReaderMetrics.blankLinesBefore(element, spec.settings)?.let {
+                usedPx += ReaderMetrics.spacerHeight(it, spec.fontSize).roundToPx()
+            }
 
             val semanticFrames = item.publisherBoxes.markdownSemanticFrameBoxes()
             val boxGeometry = publisherBoxGeometry(
-                boxes = item.publisherBoxes,
+                boxes = ReaderMetrics.publisherBoxes(item.publisherBoxes, element, spec.settings),
                 columnWidthPx = spec.contentWidthPx,
                 fontSizePx = itemFontSizePx,
                 partStartsElement = true,
@@ -849,7 +869,8 @@ private suspend fun paginateLayout(
                         text = fullBidi.display,
                         style = textStyleCache.textStyle(element, itemFontSize)
                             .withMarkdownCalloutBodyIndent(element, semanticFrames)
-                            .withPublisherHangingIndent(boxGeometry, spec.density, true),
+                            .withPublisherHangingIndent(boxGeometry, spec.density, true)
+                            .fittingTitle(element, widthPx, measurer, spec.density, spec.bookFonts, spec.settings.bookStyles),
                         widthPx = widthPx,
                     )
 
@@ -1055,73 +1076,64 @@ private suspend fun paginateLayout(
                         while (cursor < raw.length && raw[cursor].isWhitespace()) cursor++
                         if (cursor >= raw.length) break
 
-                        val startLine = packLayout.getLineForOffset(
-                            packedBidi.layoutStart(cursor),
-                        )
-                        val topOffset = packLayout.getLineTop(startLine)
                         val elementCharStart = packBase + cursor
                         val publisherStartsElement = elementCharStart == 0
                         val leadingPadding = baseVPaddingPx +
                             if (publisherStartsElement) boxGeometry.topInsetPx + markdownChrome.topExtraPx else 0
                         val remaining = spec.contentHeightPx - usedPx - leadingPadding
 
-                        // How many lines fit into the remaining page height?
-                        var endLine = startLine
-                        while (
-                            endLine + 1 < packLayout.lineCount &&
-                            packLayout.getLineBottom(endLine + 1) - topOffset <= remaining
-                        ) {
-                            endLine++
-                        }
-
-                        // A fragment draws as its own Text, whose first/last
-                        // lines carry font paddings the big layout's interior
-                        // lines don't. Measure the exact fragment standalone —
-                        // the height on screen — and drop trailing lines until
-                        // it truly fits, or the last line gets clipped.
                         var cachedFragmentStyle: TextStyle? = null
                         fun resolveFragmentStyle(): TextStyle = cachedFragmentStyle
                             ?: textStyleCache.textStyle(
                                 element, itemFontSize, isParagraphStart = firstPart,
                             ).withMarkdownCalloutBodyIndent(element, semanticFrames)
                                 .withPublisherHangingIndent(boxGeometry, spec.density, firstPart)
+                                .fittingTitle(element, widthPx, measurer, spec.density, spec.bookFonts, spec.settings.bookStyles)
                                 .also { cachedFragmentStyle = it }
+                        fun measureFragment(end: Int): MeasuredParagraph =
+                            measureParagraph(BidiLayoutText.of(packedText.subSequence(cursor, end)).display, resolveFragmentStyle(), widthPx)
+
+                        // The lines of the text from here on, the same ones that [ReaderText] draws.
+                        // How many of them fit into the remaining page height?
+                        var windowEnd = cursor
+                        var lines: MeasuredParagraph
+                        var linesBidi: BidiLayoutText
+                        var endLine: Int
+                        do {
+                            windowEnd = continuedEnd(cursor, windowEnd, raw.length)
+                            if (cursor == 0 && windowEnd == raw.length) {
+                                lines = packLayout
+                                linesBidi = packedBidi
+                            } else {
+                                linesBidi = BidiLayoutText.of(packedText.subSequence(cursor, windowEnd))
+                                lines = measureParagraph(linesBidi.display, resolveFragmentStyle(), widthPx)
+                            }
+                            endLine = 0
+                            while (endLine + 1 < lines.lineCount && lines.getLineBottom(endLine + 1) <= remaining) endLine++
+                        } while (windowEnd < raw.length && endLine + BreakRules.MIN_WIDOW_LINES >= lines.lineCount - 1)
+                        fun lineEnd(line: Int) = cursor + linesBidi.sourceOffset(lines.getLineEnd(line))
+                        // A piece that ends inside a line draws as a text of its own.
+                        fun heightUpTo(end: Int, line: Int): Int =
+                            if (end == lineEnd(line)) ceil(lines.getLineBottom(line)).toInt() else measureFragment(end).height
                         var endChar: Int
                         var fragmentHeight: Int
                         while (true) {
-                            val lastLine = endLine >= packLayout.lineCount - 1
+                            val lastLine = windowEnd == raw.length && endLine >= lines.lineCount - 1
                             endChar = if (lastLine) {
                                 raw.length
                             } else {
-                                packedBidi.sourceOffset(packLayout.getLineEnd(endLine))
+                                lineEnd(endLine)
                             }
                             if (!lastLine) {
                                 // Never cut mid-word (auto-hyphenation breaks words).
                                 endChar = retreatToWordBoundary(raw, cursor, endChar)
                                 if (endChar <= cursor) {
-                                    endChar = packedBidi.sourceOffset(
-                                        packLayout.getLineEnd(endLine),
-                                    )
+                                    endChar = lineEnd(endLine)
                                 }
                             }
                             endChar = readerAtomicBreakOffset(packedText, endChar, cursor)
-                            fragmentHeight = if (cursor == 0 && lastLine) {
-                                // Whole paragraph: the big layout IS standalone.
-                                ceil(packLayout.getLineBottom(endLine)).toInt()
-                            } else {
-                                val fragment = if (cursor == 0 && endChar == raw.length) {
-                                    packedText
-                                } else {
-                                    packedText.subSequence(cursor, endChar)
-                                }
-                                val bidiFragment = BidiLayoutText.of(fragment)
-                                measureParagraph(
-                                    text = bidiFragment.display,
-                                    style = resolveFragmentStyle(),
-                                    widthPx = widthPx,
-                                ).height
-                            }
-                            if (fragmentHeight <= remaining || endLine <= startLine) break
+                            fragmentHeight = heightUpTo(endChar, endLine)
+                            if (fragmentHeight <= remaining || endLine == 0) break
                             endLine--
                         }
 
@@ -1136,11 +1148,11 @@ private suspend fun paginateLayout(
                         // two lines on each side of the page break. Decisions
                         // read the big layout's line indices only, so both
                         // pagination passes agree by construction.
-                        if (endLine < packLayout.lineCount - 1) {
+                        if (endLine < lines.lineCount - 1) {
                             val decision = BreakRules.splitDecision(
-                                startLine = startLine,
+                                startLine = 0,
                                 endLine = endLine,
-                                lineCount = packLayout.lineCount,
+                                lineCount = lines.lineCount,
                                 isFirstFragment = firstPart,
                                 pageHasOtherContent = pageHasParts,
                             )
@@ -1152,32 +1164,36 @@ private suspend fun paginateLayout(
 
                                 is BreakRules.SplitDecision.PlaceFewer -> {
                                     endLine = decision.endLine
-                                    endChar = packedBidi.sourceOffset(
-                                        packLayout.getLineEnd(endLine),
-                                    )
+                                    endChar = lineEnd(endLine)
                                     retreatToWordBoundary(raw, cursor, endChar)
                                         .takeIf { it > cursor }
                                         ?.let { endChar = it }
                                     endChar = readerAtomicBreakOffset(packedText, endChar, cursor)
                                     // Fewer trailing lines only shrink the
                                     // fragment — it still fits the page.
-                                    val fragment = if (cursor == 0 && endChar == raw.length) {
-                                        packedText
-                                    } else {
-                                        packedText.subSequence(cursor, endChar)
-                                    }
-                                    val bidiFragment = BidiLayoutText.of(fragment)
-                                    fragmentHeight = measureParagraph(
-                                        text = bidiFragment.display,
-                                        style = resolveFragmentStyle(),
-                                        widthPx = widthPx,
-                                    ).height
+                                    fragmentHeight = heightUpTo(endChar, endLine)
                                 }
 
                                 BreakRules.SplitDecision.Place -> Unit
                             }
                         }
                         if (endChar <= cursor) break // safety against stalls
+
+                        // A piece on its own is broken anew, and may leave a word alone in a line more than
+                        // there is room for: it opens the next page.
+                        val linesHere = endLine + 1
+                        if (endChar < raw.length && endChar != lineEnd(endLine) && linesHere > 1) {
+                            val fragment = measureFragment(endChar)
+                            if (fragment.lineCount == linesHere + 1) {
+                                val source = BidiLayoutText.of(packedText.subSequence(cursor, endChar))
+                                val fullLines = cursor + source.sourceOffset(fragment.getLineEnd(linesHere - 1))
+                                val shorter = readerAtomicBreakOffset(packedText, retreatToWordBoundary(raw, cursor, fullLines), cursor)
+                                if (shorter in (cursor + 1) until endChar) {
+                                    endChar = shorter
+                                    fragmentHeight = measureFragment(endChar).height
+                                }
+                            }
+                        }
 
                         val elementCharEnd = packBase + endChar
                         val publisherEndsElement = elementCharEnd >= fullText.length

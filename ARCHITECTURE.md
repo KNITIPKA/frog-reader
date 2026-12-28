@@ -52,7 +52,7 @@ TXT is read whole by `rust/frogreader-core/src/txt`: `decode.rs` finds the encod
 
 - Reflowable formats become one `BookContent` model of chapters and elements, so pagination, scrolling, search, quotes and settings work the same for all of them.
 - Rust reads archives and packages, splits FB2 and TXT, unpacks MOBI, decodes WOFF2, stores the chunked FRB cache, searches text and makes the background grain. Kotlin maps XHTML and CSS to the model (`HtmlMapper`, `CssResolver`). See [rust/README.md](rust/README.md).
-- `Pagination.kt` measures pages in the background and `PaginationCache.kt` keeps the result. Raise its format version when page geometry changes, or readers will see old page breaks.
+- `Pagination.kt` measures pages in the background and `PaginationCache.kt` keeps the result. Raise its format version when page geometry changes, or readers will see old page breaks. A page is cut at a line of the whole paragraph; `ContinuedText.kt` draws the piece so that its lines stay the same.
 - PDF uses the forked viewer. A separate `:pdf_text` process does text work, so a malformed file cannot take the app down. See [docs/pdf-support.md](docs/pdf-support.md).
 
 `ui/reader/ReaderScreen.kt` connects the pieces: `PagedReader.kt` and `ScrollReader.kt` are the two reading modes, `RenderPart.kt` draws one element, `ReaderBars.kt` is the bottom bar with its panel (`ReaderSettingsControls.kt` for settings, `ReaderSheets.kt` for contents), `ReaderTopBar.kt` the top one, `ReaderNotes.kt` handles footnotes.

@@ -18,6 +18,8 @@ pub(crate) fn resolve(
     parent: Option<&ComputedStyle>,
     declarations: &[Declaration],
 ) -> ComputedStyle {
+    let kept = without_reset(declarations);
+    let declarations = kept.as_deref().unwrap_or(declarations);
     let (custom_props, substituted) = variable_values(parent, declarations);
     let raw_values: Vec<_> = declarations
         .iter()
@@ -174,6 +176,37 @@ pub(crate) fn resolve(
         Some("inherit") => parent.is_some_and(|parent| parent.background_uses_current_color),
         _ => false,
     };
+    // Ordinary paper and ink belong to the reading theme. Nearly every book asks for black on
+    // white here, which would lay a white sheet on a beige or a dark page. A page that is meant to
+    // be dark or colored keeps both of its colors.
+    if matches!(tag, "html" | "body") {
+        if style.background_color_argb.is_some_and(is_paper) {
+            style.background_color_argb = None;
+        }
+        if style.background_color_argb.is_none() && style.foreground_color_argb.is_some_and(is_ink)
+        {
+            style.foreground_color_argb = None;
+        }
+    }
+
+    // The ground around a cover: a block as large as the page, with no ink of its own. The page of
+    // the reader is that ground.
+    let fills_page = raw_value("height").is_some_and(|value| matches!(value, "100%" | "100vh"))
+        && raw_value("width").is_none_or(|value| matches!(value, "100%" | "100vw" | "auto"));
+    if fills_page && declared_foreground.is_none() && !matches!(tag, "img" | "image" | "svg") {
+        style.background_color_argb = None;
+    }
+
+    // White on the page itself is the same paper: links and rules ask for it too. On a colored
+    // ground it is a choice, and a transparent picture may need it.
+    let on_own_ground = parent.is_some_and(|parent| parent.on_own_ground);
+    if !on_own_ground && !matches!(tag, "img" | "image" | "svg") {
+        style.background_color_argb = style.background_color_argb.filter(|&argb| !is_white(argb));
+    }
+    style.on_own_ground = on_own_ground
+        || style
+            .background_color_argb
+            .is_some_and(|argb| argb.to_be_bytes()[0] > 0);
 
     // Semantic defaults apply before authored declarations. Reverting a font
     // property therefore restores the semantic value of this particular tag.
@@ -198,6 +231,16 @@ pub(crate) fn resolve(
             continue;
         };
         let property = declaration.property.as_str();
+        // Around the page itself percents are its outer margins, and those are the reader's.
+        if matches!(tag, "html" | "body")
+            && value.ends_with('%')
+            && matches!(
+                property,
+                "margin-top" | "margin-bottom" | "padding-top" | "padding-bottom"
+            )
+        {
+            continue;
+        }
         if css_computed_fonts::apply(
             &mut style,
             parent,
@@ -395,6 +438,27 @@ pub(crate) fn resolve(
     style
 }
 
+/// `all` takes back every weaker declaration, which stand before it. What is inherited then comes
+/// from the parent again, for example the visibility of a heading in a book that hides headings.
+fn without_reset(declarations: &[Declaration]) -> Option<Vec<Declaration>> {
+    let reset = declarations.iter().position(|d| d.property == "all")?;
+    let survives = |d: &Declaration| {
+        d.property.starts_with("--") || matches!(d.property.as_str(), "direction" | "unicode-bidi")
+    };
+    Some(
+        declarations
+            .iter()
+            .enumerate()
+            .filter(|(index, d)| *index > reset || survives(d))
+            .map(|(_, d)| Declaration {
+                property: d.property.clone(),
+                value: d.value.clone(),
+                expansion: d.expansion,
+            })
+            .collect(),
+    )
+}
+
 fn lookup<'a>(
     declarations: &[Declaration],
     values: &'a [Option<String>],
@@ -517,6 +581,27 @@ fn apply_alignment(style: &mut ComputedStyle, parent: Option<&ComputedStyle>, va
         }
         _ => {}
     }
+}
+
+fn channels(argb: i32) -> (u8, u8) {
+    let [_, r, g, b] = argb.to_be_bytes();
+    (r.min(g).min(b), r.max(g).max(b))
+}
+
+/// White, cream or light grey, or nothing at all.
+fn is_paper(argb: i32) -> bool {
+    let (low, high) = channels(argb);
+    argb.to_be_bytes()[0] < 0x20 || (low >= 0xD8 && high - low <= 0x28)
+}
+
+fn is_white(argb: i32) -> bool {
+    argb.to_be_bytes().iter().all(|&channel| channel >= 0xFA)
+}
+
+/// Black or a dark grey without a tint.
+fn is_ink(argb: i32) -> bool {
+    let (low, high) = channels(argb);
+    high <= 0x50 && high - low <= 0x18
 }
 
 fn foreground(value: &str, inherited: Option<i32>) -> Option<i32> {
@@ -729,6 +814,25 @@ mod tests {
             &declarations(&[("position", "absolute"), ("left", "-9999px")]),
         );
         assert!(offscreen.hidden);
+    }
+
+    #[test]
+    fn a_reset_takes_back_the_weaker_rules_only() {
+        let style = resolve(
+            &element("h2"),
+            None,
+            &declarations(&[
+                ("visibility", "hidden"),
+                ("margin-top", "4em"),
+                ("direction", "rtl"),
+                ("all", "inherit"),
+                ("text-align", "center"),
+            ]),
+        );
+        assert!(!style.visibility_hidden);
+        assert!(!style.margin_top_specified);
+        assert_eq!(style.text_align.as_deref(), Some("center"));
+        assert_eq!(style.direction.as_deref(), Some("rtl"));
     }
 
     #[test]

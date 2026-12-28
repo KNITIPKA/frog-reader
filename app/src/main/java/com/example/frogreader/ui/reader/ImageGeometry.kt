@@ -9,26 +9,30 @@ import java.io.File
  * Probing SVG artwork used to allocate the complete file on every pass; a
  * Tenniel illustration can contain megabytes of paths after its root tag.
  */
-internal fun imageAspectRatio(path: String): Float? = ImageGeometryCache.aspectRatio(path)
+internal fun imageAspectRatio(path: String): Float? = ImageGeometryCache.entry(path).aspect
+
+/** How many pixels wide the picture itself is. Null for a drawing, which has no size of its own. */
+internal fun imageWidthPixels(path: String): Int? = ImageGeometryCache.entry(path).width
 
 private object ImageGeometryCache {
     private const val MAX_ENTRIES = 512
-    private data class Entry(val length: Long, val modified: Long, val aspect: Float?)
+    data class Entry(val length: Long, val modified: Long, val aspect: Float?, val width: Int?)
 
     private val entries = object : LinkedHashMap<String, Entry>(MAX_ENTRIES, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean =
             size > MAX_ENTRIES
     }
 
-    fun aspectRatio(path: String): Float? {
+    fun entry(path: String): Entry {
         val archiveRef = EpubArchiveImageRef.parse(path)
         val file = archiveRef?.epubFile ?: File(path)
         val length = file.length()
         val modified = file.lastModified()
         synchronized(entries) {
             entries[path]?.takeIf { it.length == length && it.modified == modified }
-                ?.let { return it.aspect }
+                ?.let { return it }
         }
+        var width: Int? = null
         val aspect = runCatching {
             if (archiveRef != null) {
                 if (!file.isFile || length <= 0L) {
@@ -39,6 +43,7 @@ private object ImageGeometryCache {
                 } else {
                     val probed = EpubArchiveImageRef.probeRasterDimensions(archiveRef)
                     if (probed != null) {
+                        width = probed.first
                         probed.second.toFloat() / probed.first.toFloat()
                     } else {
                         val bytes = EpubArchiveImageRef.readBytes(archiveRef)
@@ -46,6 +51,7 @@ private object ImageGeometryCache {
                             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                             if (options.outWidth > 0 && options.outHeight > 0) {
+                                width = options.outWidth
                                 options.outHeight.toFloat() / options.outWidth
                             } else null
                         } else null
@@ -71,12 +77,14 @@ private object ImageGeometryCache {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, options)
                 if (options.outWidth > 0 && options.outHeight > 0) {
+                    width = options.outWidth
                     options.outHeight.toFloat() / options.outWidth
                 } else null
             }
         }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
-        synchronized(entries) { entries[path] = Entry(length, modified, aspect) }
-        return aspect
+        val entry = Entry(length, modified, aspect, width?.takeIf { it > 0 && aspect != null })
+        synchronized(entries) { entries[path] = entry }
+        return entry
     }
 }
 

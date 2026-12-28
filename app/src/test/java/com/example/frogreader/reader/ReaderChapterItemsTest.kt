@@ -6,9 +6,11 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.PublisherBoxSpan
 import com.example.frogreader.data.model.PublisherClear
 import com.example.frogreader.data.model.PublisherFloatSide
+import com.example.frogreader.testfixtures.testWorkspace
 import com.example.frogreader.ui.reader.ReaderChapterItems
 import com.example.frogreader.ui.reader.ReaderItem
 import com.example.frogreader.ui.reader.resolvePublisherFloatTarget
+import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -47,6 +49,32 @@ class ReaderChapterItemsTest {
         assertSame(first.elements[0], items[1].element)
         assertEquals(0, items[1].chapterIndex)
         assertEquals(4, adjusted.get())
+    }
+
+    @Test
+    fun `the cover page of the book keeps its place and is left out`() {
+        val workspace = testWorkspace("repeated-cover").apply { mkdirs() }
+        try {
+            val shown = File(workspace, "cover.img").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val own = File(workspace, "book-cover.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val other = File(workspace, "frontispiece.jpg").apply { writeBytes(byteArrayOf(3, 2, 1)) }
+            fun image(file: File) = ContentElement.Image(file.path)
+            fun left(cover: File?, vararg elements: ContentElement) = ReaderChapterItems(
+                listOf(Chapter("Cover", elements.toList()), Chapter("Again", listOf(image(own)))), cover?.let { ReaderItem(0, image(it)) },
+            ).let { items -> items.indices.filter { items[it].repeatsCover } }
+
+            assertEquals(listOf(1), left(shown, image(own), image(other)))
+            assertEquals("a blank line before it", listOf(2), left(shown, ContentElement.Spacer(), image(own)))
+            assertEquals("another picture", emptyList<Int>(), left(shown, image(other), image(own)))
+            assertEquals("text goes first", emptyList<Int>(), left(shown, ContentElement.Paragraph(AnnotatedString("Title")), image(own)))
+            assertEquals("nothing opens the book", emptyList<Int>(), left(null, image(own)))
+
+            val items = ReaderChapterItems(listOf(Chapter("Cover", listOf(image(own), image(other)))), ReaderItem(0, image(shown)))
+            assertEquals("Contents lead to the cover that is shown", 0, resolvePublisherFloatTarget(items, 1))
+            assertEquals(2, resolvePublisherFloatTarget(items, 2))
+        } finally {
+            workspace.deleteRecursively()
+        }
     }
 
     @Test

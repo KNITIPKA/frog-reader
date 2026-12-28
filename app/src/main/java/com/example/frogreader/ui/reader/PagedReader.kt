@@ -213,7 +213,7 @@ internal fun PagedReader(
         ) {
             PaginationSpec(
                 contentWidthPx, contentHeightPx, density, settings, settings.fontSizeSp,
-                bookFonts = ready.bookFonts,
+                bookFonts = ready.fontsFor(settings),
                 embeddedFontSignature = ready.embeddedFontSignature,
                 language = ready.language,
                 toggledCollapsibleIds = toggledCollapsibleIds,
@@ -1068,7 +1068,7 @@ internal fun PagedReader(
                                 bottomPadding = bottomPadding,
                                 contentWidth = renderContentWidth,
                                 viewportHeight = with(density) { contentHeightPx.toDp() },
-                                bookFonts = ready.bookFonts,
+                                bookFonts = ready.fontsFor(settings),
                                 language = ready.language,
                                 bookId = ready.book.id,
                                 footnotes = footnotes.takeIf { sourceCoordinatesMatch },
@@ -1240,7 +1240,12 @@ private fun PageView(
                 },
             ),
     ) {
-        page.parts.forEach { part ->
+        page.parts.forEachIndexed { index, part ->
+            // Counted by the paginator when it put the element on a page that was not empty.
+            val above = page.parts.getOrNull(index - 1)
+            if (above != null && above.itemIndex != part.itemIndex) {
+                BlankLinesBefore(part.element, part.publisherBoxes, settings, appSettings, settings.fontSizeSp, colors, contentWidth)
+            }
             RenderPart(
                 element = part.element,
                 textOverride = part.text,

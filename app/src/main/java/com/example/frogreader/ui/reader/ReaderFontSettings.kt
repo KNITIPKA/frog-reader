@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.data.BookChoice
 import com.example.frogreader.R
 import com.example.frogreader.data.ReaderFont
 import com.example.frogreader.data.ReaderSettings
@@ -44,6 +45,7 @@ import com.example.frogreader.data.storeFontFile
 import com.example.frogreader.ui.theme.IBMPlexSansFamily
 import com.example.frogreader.ui.theme.LiterataFamily
 import com.example.frogreader.ui.theme.bundledFontFamilyForCss
+import com.example.frogreader.ui.theme.genericFontFamilyForCss
 import com.example.frogreader.ui.theme.customFontFamily
 import com.example.frogreader.ui.theme.customFontPreviewFamily
 import com.example.frogreader.ui.theme.forgetCustomFontFiles
@@ -70,10 +72,7 @@ internal fun ReaderFontSettings(
     var fontsVersion by remember { mutableIntStateOf(0) }
     val fromBook = book?.fontName != null
     fun library() = groupCustomFonts(fontsDir.listFiles().orEmpty().toList())
-    fun choose(select: (ReaderSettings) -> ReaderSettings) {
-        val leave = edits.leaving(dictated = fromBook)
-        edits.settings { select(leave(it)) }
-    }
+    fun choose(select: (ReaderSettings) -> ReaderSettings) = edits.update(BookChoice.FONT, dictated = fromBook, select)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -91,15 +90,7 @@ internal fun ReaderFontSettings(
     }
     val bookFamily = remember(book?.fontPath, book?.fontCss, book?.fontFaces) {
         book?.fontPath?.let { publisherFontFamily(book.fontFaces) ?: customFontFamily(it) }
-            ?: book?.fontCss?.let { css ->
-                bundledFontFamilyForCss(css) ?: when (css) {
-                    "serif" -> FontFamily.Serif
-                    "sans-serif" -> FontFamily.SansSerif
-                    "monospace" -> FontFamily.Monospace
-                    "cursive" -> FontFamily.Cursive
-                    else -> null
-                }
-            }
+            ?: book?.fontCss?.let { css -> bundledFontFamilyForCss(css) ?: genericFontFamilyForCss(css) }
     }
     ReaderFontPicker(settings, colors, book?.fontName, book?.fontPath, bookFamily) { index ->
         when (index) {

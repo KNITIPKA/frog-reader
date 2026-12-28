@@ -153,7 +153,7 @@ internal fun resolveExactQuickPaginationStart(
         if (startItem > target.flatItemIndex) continue
         if (p > chapterStartPage && exactIndex.itemAt(p - 1) >= startItem) continue
         val item = items[startItem]
-        if (item.isLoading || item.suppressedByPublisherFloat || item.publisherFloat != null) continue
+        if (item.isLoading || item.repeatsCover || item.suppressedByPublisherFloat || item.publisherFloat != null) continue
         if (item.publisherBoxes.any { !it.startsAtElement }) continue
         return startItem
     }

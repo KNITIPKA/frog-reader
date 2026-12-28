@@ -16,6 +16,8 @@ import com.example.frogreader.data.model.PublisherRowLayout
 import com.example.frogreader.data.parser.CssResolver
 import com.example.frogreader.data.parser.HtmlMapper
 import com.example.frogreader.ui.reader.readerTypographyPlan
+import com.example.frogreader.ui.theme.LiterataFamily
+import com.example.frogreader.ui.theme.resolveFontTypography
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -270,7 +272,8 @@ class EpubAuthorFidelityTest {
 
     @Test
     fun `Tristram inline blackletter names retained embedded face with generic reset`() {
-        val text = mapper(".blackletter { font-family: 'Standard Blackletter', serif; font-weight: bold; } .plain { font-family: serif; }")
+        val text = mapper("@font-face { font-family: 'Standard Blackletter'; src: url(blackletter.ttf); } " +
+            ".blackletter { font-family: 'Standard Blackletter', serif; font-weight: bold; } .plain { font-family: serif; }")
             .parse("<p>Before <b class='blackletter'>Indenture <span class='plain'>normal</span></b> after.</p>")
             .filterIsInstance<ContentElement.Paragraph>().single().text
         val families = text.getStringAnnotations(INLINE_FONT_FAMILY_TAG, 0, text.length)
@@ -289,7 +292,7 @@ class EpubAuthorFidelityTest {
             offset in it.start until it.end && it.item.fontFamily != null
         }?.item?.fontFamily ?: publisher.style.fontFamily
         assertEquals(FontFamily.Cursive, familyAt(embedded.start))
-        assertEquals(FontFamily.Serif, familyAt(normalStart))
+        assertEquals(resolveFontTypography(LiterataFamily, 20f), familyAt(normalStart))
         assertEquals(FontFamily.SansSerif, familyAt(text.text.lastIndex))
         val reader = readerTypographyPlan(text, style, Density(2f), false,
             mapOf("standard blackletter" to FontFamily.Cursive))

@@ -27,6 +27,30 @@ The existing Literata binaries already matched the official release byte for byt
 - Internal font version: 3.000 (distinct from the package release number). Weights: 100–700. Width supports 85–100% (font default 100) and follows explicit publisher CSS or selected instance coordinates.
 - License: SIL OFL 1.1, included verbatim in `app/src/main/assets/licenses/ibm-plex-OFL.txt`.
 
+## Which font a book is set in
+
+While publisher's formatting is on, the font of each piece of text is chosen in this order
+(`css_font_families.rs` and its twin `CssFontFamilies.kt`, then `PublisherFonts.kt`):
+
+1. The `font-family` list is read from the left, in stylesheets and in `style` attributes alike.
+   The first font that exists wins: a file of the book, or a family the app has itself.
+2. A file of the book counts only if it is really there. Of a `src` list the first file that exists
+   is taken; `.eot` and `.svg` are passed over. TTF, OTF, TTC, WOFF and WOFF2 work. Fonts scrambled
+   the IDPF or Adobe way are restored with any identifier of the book that fits.
+3. Times New Roman, Arial and Courier New without a file are drawn with Liberation Serif, Sans and
+   Mono: letters of the same widths, with Cyrillic, bold and italic.
+4. When nothing in the list exists, a well-known name keeps its kind: Georgia is a serif, Verdana a
+   sans-serif, Consolas a font for code. An unknown name leaves the font of the reader.
+5. "Any serif" is Literata and "any sans-serif" is IBM Plex Sans, the same on every phone. Text in a
+   script they do not have (Hebrew, Arabic, Chinese) uses the system font of that kind. Handwriting
+   is the system one, and only for Latin letters.
+6. A damaged file is left out, and the text stays in the font of the reader.
+
+A font chosen over the book's replaces all of this except code and handwriting inside other text;
+a font the book ships for code stays (`ReplacedBookFonts`). A letter that a font does not have is
+drawn by the system. A `font-family` given through `var()` is taken by its first name only, and fonts
+written into the stylesheet itself (`data:` addresses) are not read.
+
 ## Reader behavior and compatibility
 
 Literata remains the initial reading default, suitable for fiction and essays.

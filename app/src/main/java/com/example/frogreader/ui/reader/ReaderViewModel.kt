@@ -74,6 +74,8 @@ class ReaderItem(
         com.example.frogreader.data.model.PublisherClear.NONE,
     /** A visible loading slot, never source text or a pagination input. */
     val isLoading: Boolean = false,
+    /** The book's own page with the cover that already opens it: kept for places, not shown. */
+    val repeatsCover: Boolean = false,
 )
 
 /** One transient document that is intentionally outside normal reading order. */

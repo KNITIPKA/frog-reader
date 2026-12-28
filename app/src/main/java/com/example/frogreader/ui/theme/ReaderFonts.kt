@@ -348,6 +348,19 @@ fun fontFamilyFor(
     ReaderFont.CUSTOM -> customFamilyFor(customFontPath, customFontAxes, customFontAuto, customFontFamilyPaths) ?: LiterataFamily
 }
 
+/**
+ * What a book means by "any serif" or "any sans-serif": the fonts of the app, the same on every phone. They have
+ * Latin, Cyrillic and Greek letters. For another script ([ownLetters] is false) the system has a font of that kind,
+ * and handwriting it has for Latin only: null leaves such text in the font around it.
+ */
+internal fun genericFontFamilyForCss(name: String, ownLetters: Boolean = true, latin: Boolean = ownLetters): FontFamily? = when (name) {
+    "serif" -> if (ownLetters) LiterataFamily else FontFamily.Serif
+    "sans-serif", "sans" -> if (ownLetters) IBMPlexSansFamily else FontFamily.SansSerif
+    "monospace" -> FontFamily.Monospace
+    "cursive" -> FontFamily.Cursive.takeIf { latin }
+    else -> null
+}
+
 /** Publications may name a bundled family without embedding another copy. */
 internal fun bundledFontFamilyForCss(name: String): FontFamily? = when (name.trim().lowercase(Locale.ROOT)) {
     "literata" -> LiterataFamily

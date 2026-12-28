@@ -58,7 +58,7 @@ internal class StreamingPaginationItems(
             val descriptor = descriptors[chapter]
             val content = session.readChapter(chapter) ?: throw IOException("Cannot load layout chapter $chapter")
             check(content.elements.size == descriptor.elementCount)
-            prepared[chapter] = prepareChapter(content, chapter, starts[chapter], adjustElement)
+            prepared[chapter] = prepareChapter(content, chapter, starts[chapter], cover, adjustElement)
             preparedThrough = starts[chapter] + descriptor.elementCount - 1
         }
         return retiredBefore

@@ -937,13 +937,6 @@ internal fun tableCellPhysicalX(
     return if (rtl) columnOffsets.last() - columnOffsets[end] else columnOffsets[start]
 }
 
-/** Shared table-cell image geometry for measurement and drawing. */
-internal fun tableCellPlaceholders(
-    text: AnnotatedString,
-) = inlineImagePlaceholders(text)
-
-/** Drawable counterpart of [tableCellPlaceholders]. */
-internal fun tableCellInlineContent(
-    text: AnnotatedString,
-    invertImages: Boolean,
-) = inlineImageContent(text, invertImages)
+/** The images of a cell stay as high as a letter, and in em they are the same at any size of the text. */
+internal fun tableCellPlaceholders(text: AnnotatedString): List<AnnotatedString.Range<Placeholder>> =
+    inlineImages(text, fontSizePx = 100f).map { AnnotatedString.Range(it.content.placeholder, it.mark.start, it.mark.end) }

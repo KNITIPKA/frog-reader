@@ -12,9 +12,11 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.frogreader.data.BookChoice
 import com.example.frogreader.data.PageMargins
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.model.BlockAlign
@@ -24,10 +26,18 @@ import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.HeadingDefaults
 import com.example.frogreader.data.model.ParagraphStyle
 import com.example.frogreader.data.model.FontTypography
+import com.example.frogreader.data.model.anchorText
 import com.example.frogreader.data.parser.LanguageTag
 import com.example.frogreader.ui.theme.fontFamilyFor
+import com.example.frogreader.ui.theme.genericFontFamilyForCss
 import com.example.frogreader.ui.theme.resolveFontTypography
 import com.example.frogreader.ui.theme.bundledFontFamilyForCss
+
+/**
+ * Letters stand where the font puts them, as in print. Otherwise every width is rounded to whole pixels, and
+ * the gaps between letters come out uneven, most of all in older fonts such as Times New Roman.
+ */
+internal val LETTER_WIDTHS: TextMotion = TextMotion.Animated
 
 /**
  * Single source of truth for reader text styles and spacing.
@@ -190,8 +200,43 @@ object ReaderMetrics {
         return top to bottom
     }
 
-    fun verticalPaddings(element: ContentElement, fontSize: Float, settings: ReaderSettings): Pair<Dp, Dp> =
-        verticalPaddings(element, fontSize, settings.bookStyles, settings.paragraphGapDp.dp)
+    fun verticalPaddings(element: ContentElement, fontSize: Float, settings: ReaderSettings): Pair<Dp, Dp> {
+        if (readerSpaces(element, settings)) return (settings.paragraphGapDp.dp / 2).let { it to it }
+        return verticalPaddings(element, fontSize, settings.bookStyles, settings.paragraphGapDp.dp)
+    }
+
+    /**
+     * The reader has set the gap between paragraphs over the one of the book. That is about running
+     * text only: titles, verse, quotes, and the longer pauses of the book stay as they are.
+     */
+    private fun readerSpaces(element: ContentElement, settings: ReaderSettings): Boolean {
+        if (!settings.bookStyles || settings.followsBook(BookChoice.PARAGRAPH_SPACING)) return false
+        if (element !is ContentElement.Paragraph || element.style != ParagraphStyle.NORMAL) return false
+        val block = element.block ?: return true
+        // A line that starts to the left of its continuation is a line of verse.
+        return !block.isCssTextLine && (block.firstLineIndentEm ?: 0f) >= 0f && block.align !in listOf(BlockAlign.CENTER, BlockAlign.END, BlockAlign.RIGHT) &&
+            block.spaceBeforeEm <= ORDINARY_GAP_EM && block.spaceAfterEm <= ORDINARY_GAP_EM
+    }
+
+    /** [boxes] of [element] without the margins that the reader's own gap stands in for. */
+    fun publisherBoxes(boxes: List<ReaderPublisherBox>, element: ContentElement, settings: ReaderSettings): List<ReaderPublisherBox> {
+        if (!readerSpaces(element, settings)) return boxes
+        val own = boxes.lastOrNull()?.takeIf { it.startsAtElement && it.endsAtElement } ?: return boxes
+        val style = own.style
+        val ordinary = style.marginTopEm <= ORDINARY_GAP_EM && style.marginBottomEm <= ORDINARY_GAP_EM &&
+            style.backgroundColorArgb == null && style.borderTop == null && style.borderBottom == null
+        if (!ordinary || style.marginTopEm == 0f && style.marginBottomEm == 0f) return boxes
+        return boxes.dropLast(1) + own.copy(style = style.copy(marginTopEm = 0f, marginBottomEm = 0f))
+    }
+
+    /** The largest margin that still means "the next paragraph" and not a pause. */
+    private const val ORDINARY_GAP_EM = 1.25f
+
+    /** The pause that the book leaves before [element] with empty paragraphs, or null. It vanishes at the top of a page. */
+    fun blankLinesBefore(element: ContentElement, settings: ReaderSettings): ContentElement.Spacer? {
+        val lines = if (element is ContentElement.Image) element.blankLinesBefore else blockOf(element)?.blankLinesBefore ?: 0f
+        return if (lines > 0f) ContentElement.Spacer(lines * settings.lineHeight) else null
+    }
 
     /** Height of a deliberate blank line ([ContentElement.Spacer]). */
     fun spacerHeight(element: ContentElement.Spacer, fontSize: Float): Dp =
@@ -215,7 +260,7 @@ object ReaderMetrics {
         language: String? = null,
     ): TextStyle {
         val block = blockOf(element)
-        val resolvedLanguage = block?.language ?: language
+        val resolvedLanguage = LanguageTag.ofText(block?.language, language, element::anchorText)
         return buildTextStyle(
             element = element,
             block = block,
@@ -251,12 +296,9 @@ object ReaderMetrics {
         lineHeightStyle: LineHeightStyle?,
         localeList: LocaleList?,
     ): TextStyle {
-        val hyphenate = if (settings.bookStyles && block?.hyphens != null) {
-            block.hyphens == true
-        } else {
-            settings.hyphenation
-        }
+        val hyphenate = block?.hyphenates?.takeIf { settings.followsBook(BookChoice.HYPHENATION) } ?: settings.hyphenation
         val base = TextStyle(
+            textMotion = LETTER_WIDTHS,
             fontSize = fontSize.sp,
             lineHeight = (fontSize * settings.lineHeight).sp,
             // CSS line boxes include leading above the first and below the
@@ -264,7 +306,7 @@ object ReaderMetrics {
             // boundary, squeezing zero-margin publisher paragraphs together.
             platformStyle = platformStyle,
             lineHeightStyle = lineHeightStyle,
-            fontFamily = bookFamilyFor(block, settings, bookFonts)
+            fontFamily = bookFamilyFor(block, settings, bookFonts, resolvedLanguage)
                 ?: baseFontFamily
                 ?: fontFamilyFor(settings.font, settings.customFontPath, settings.customFontAxes,
                     settings.customFontAuto, settings.customFontFamilyPaths),
@@ -297,23 +339,21 @@ object ReaderMetrics {
         block: BlockStyle?,
         settings: ReaderSettings,
         bookFonts: Map<String, FontFamily>,
+        language: String?,
     ): FontFamily? {
         if (!settings.bookStyles) return null
         val name = block?.fontFamily ?: return null
+        // A chosen font takes the place of the one for reading, not of handwriting or code.
+        val left = if (settings.followsBook(BookChoice.FONT) || bookFonts is ReplacedBookFonts) bookFonts else ReplacedBookFonts(null)
+        if (!left.decide(name)) return null
         bookFonts[name]?.let { return it }
         bundledFontFamilyForCss(name)?.let { return it }
-        return when (name) {
-            "serif" -> FontFamily.Serif
-            "sans-serif" -> FontFamily.SansSerif
-            "monospace" -> FontFamily.Monospace
-            "cursive" -> FontFamily.Cursive
-            else -> null
-        }
+        return genericFontFamilyForCss(name, LanguageTag.isEuropean(language), LanguageTag.isLatin(language))
     }
 
     /** Line height multiplier: the book's own (in publisher mode) or the user's. */
     private fun lineHeightMult(block: BlockStyle?, settings: ReaderSettings): Float =
-        if (settings.bookStyles && block?.lineHeightMult != null) {
+        if (settings.followsBook(BookChoice.LINE_HEIGHT) && block?.lineHeightMult != null) {
             block.lineHeightMult
         } else {
             settings.lineHeight
@@ -353,8 +393,8 @@ object ReaderMetrics {
         val align = when (block?.align) {
             BlockAlign.CENTER -> TextAlign.Center
             BlockAlign.END -> TextAlign.End
-            BlockAlign.START -> if (settings.bookStyles) TextAlign.Start else defaultAlign
-            BlockAlign.JUSTIFY -> if (settings.bookStyles) TextAlign.Justify else defaultAlign
+            BlockAlign.START -> if (settings.followsBook(BookChoice.JUSTIFY)) TextAlign.Start else defaultAlign
+            BlockAlign.JUSTIFY -> if (settings.followsBook(BookChoice.JUSTIFY)) TextAlign.Justify else defaultAlign
             BlockAlign.LEFT -> leftAlign(element)
             BlockAlign.RIGHT -> TextAlign.Right
             null -> defaultAlign
@@ -466,17 +506,13 @@ object ReaderMetrics {
     ): TextStyle {
         val resolvedLanguage = cap?.language ?: language
         return applyTypography(TextStyle(
+            textMotion = LETTER_WIDTHS,
             fontSize = capFontSizeSp.sp,
             lineHeight = capFontSizeSp.sp,
-            fontFamily = if (settings.bookStyles) {
+            fontFamily = if (settings.followsBook(BookChoice.FONT)) {
                 cap?.fontFamily?.let { family ->
-                    bookFonts[family] ?: bundledFontFamilyForCss(family) ?: when (family) {
-                        "serif" -> FontFamily.Serif
-                        "sans-serif", "sans" -> FontFamily.SansSerif
-                        "monospace" -> FontFamily.Monospace
-                        "cursive" -> FontFamily.Cursive
-                        else -> null
-                    }
+                    bookFonts[family] ?: bundledFontFamilyForCss(family)
+                        ?: genericFontFamilyForCss(family, LanguageTag.isEuropean(resolvedLanguage), LanguageTag.isLatin(resolvedLanguage))
                 }
             } else {
                 null
@@ -542,9 +578,10 @@ object ReaderMetrics {
         val resolvedLanguage = cellBlock?.language ?: tableBlock?.language ?: language
         val resolvedDirection = cellBlock?.direction ?: tableBlock?.direction
         return applyTypography(TextStyle(
+            textMotion = LETTER_WIDTHS,
             fontSize = resolvedSize.sp,
             lineHeight = (resolvedSize * resolvedLineHeight).sp,
-            fontFamily = bookFamilyFor(fontBlock, settings, bookFonts)
+            fontFamily = bookFamilyFor(fontBlock, settings, bookFonts, resolvedLanguage)
                 ?: fontFamilyFor(settings.font, settings.customFontPath, settings.customFontAxes,
                     settings.customFontAuto, settings.customFontFamilyPaths),
             fontFeatureSettings = (cellBlock?.fontFeatureSettings ?: tableBlock?.fontFeatureSettings)
@@ -575,7 +612,7 @@ object ReaderMetrics {
     /** Reader preferences supply defaults; authored properties win in publisher mode. */
     private fun applyTypography(style: TextStyle, settings: ReaderSettings, authored: FontTypography?): TextStyle {
         val family = style.fontFamily ?: return style
-        val css = authored.takeIf { settings.bookStyles }
+        val css = authored.takeIf { settings.followsBook(BookChoice.FONT) }
         val request = FontTypography(
             variationAxes = css?.variationAxes,
             stretchPercent = css?.stretchPercent,
@@ -603,6 +640,7 @@ internal class ReaderTextStyleCache(
 ) {
     private data class StyleKey(
         val block: BlockStyle?,
+        val language: String?,
         val paragraphStyle: ParagraphStyle?,
         val headingLevel: Int,
         val isOrnament: Boolean,
@@ -631,6 +669,7 @@ internal class ReaderTextStyleCache(
 
     // Fast path for consecutive identical blocks (zero allocations on hit).
     private var lastBlock: BlockStyle? = null
+    private var lastLanguage: String? = null
     private var lastParagraphStyle: ParagraphStyle? = null
     private var lastHeadingLevel: Int = -1
     private var lastOrnament: Boolean = false
@@ -669,9 +708,11 @@ internal class ReaderTextStyleCache(
             }
         }
         val fontSizeBits = fontSize.toBits()
+        val resolvedLanguage = LanguageTag.ofText(block?.language, defaultLanguage, element::anchorText)
         val recent = lastStyle
         if (recent != null &&
             lastBlock === block &&
+            lastLanguage == resolvedLanguage &&
             lastParagraphStyle == paragraphStyle &&
             lastHeadingLevel == headingLevel &&
             lastOrnament == isOrnament &&
@@ -682,6 +723,7 @@ internal class ReaderTextStyleCache(
         }
         val key = StyleKey(
             block = block,
+            language = resolvedLanguage,
             paragraphStyle = paragraphStyle,
             headingLevel = headingLevel,
             isOrnament = isOrnament,
@@ -689,7 +731,6 @@ internal class ReaderTextStyleCache(
             fontSizeBits = fontSizeBits,
         )
         val resolved = styleCache[key] ?: run {
-            val resolvedLanguage = block?.language ?: defaultLanguage
             val localeList = resolvedLanguage?.let { tag ->
                 localeCache.getOrPut(tag) { LocaleList(tag) }
             }
@@ -708,6 +749,7 @@ internal class ReaderTextStyleCache(
             ).also { styleCache[key] = it }
         }
         lastBlock = block
+        lastLanguage = resolvedLanguage
         lastParagraphStyle = paragraphStyle
         lastHeadingLevel = headingLevel
         lastOrnament = isOrnament

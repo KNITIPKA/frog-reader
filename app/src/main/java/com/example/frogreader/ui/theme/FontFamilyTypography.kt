@@ -326,6 +326,10 @@ internal fun matchFontStretch(faces: List<TypographyFontFace>, requested: Float?
     return faces.filter { selected != null && selected in it.stretchMinimum..it.stretchMaximum }
 }
 
+/** Whether the files of [family] are for text in letters of one width. */
+internal fun isMonospaceFamily(family: FontFamily): Boolean =
+    sourceFontTypography(family)?.plan?.faces?.let { faces -> faces.isNotEmpty() && faces.all { it.fallbackFamily == "monospace" } } == true
+
 /** Embedded CSS families get the same safety, real-axis discovery and lazy loading as imports. */
 @Suppress("UNUSED_PARAMETER") // Compatibility with callers collecting font-weight declarations.
 fun publisherFontFamily(faces: List<BookFont>, requestedWeights: Set<Int> = emptySet()): FontFamily? {
@@ -334,8 +338,9 @@ fun publisherFontFamily(faces: List<BookFont>, requestedWeights: Set<Int> = empt
     }.asReversed().flatMap { source ->
         val file = File(source.path)
         if (!file.isFile) return@flatMap emptyList()
-        val metadata = readCustomFontFace(file)
-        val ranges = metadata?.axisRanges.orEmpty()
+        // A damaged file would come out as a plain system font: without it the font of the reader stays.
+        val metadata = readCustomFontFace(file) ?: return@flatMap emptyList()
+        val ranges = metadata.axisRanges
         val weightAxis = ranges["wght"]
         val minimum = maxOf(source.weightMin.coerceIn(1, 1000), weightAxis?.minimum?.let { ceil(it).toInt() } ?: 1)
         val maximum = minOf(source.weightMax.coerceIn(minimum.coerceAtMost(1000), 1000),
@@ -352,9 +357,9 @@ fun publisherFontFamily(faces: List<BookFont>, requestedWeights: Set<Int> = empt
                 axes["slnt"] = it.clamp(if (source.italic) { if (it.minimum < 0f) -12f else 12f } else 0f)
             }
             TypographyFontFace(path = source.path, identity = identity, weight = weight, italic = source.italic,
-                actualWeight = weightAxis?.clamp(weight.toFloat())?.toInt() ?: metadata?.weight ?: weight,
+                actualWeight = weightAxis?.clamp(weight.toFloat())?.toInt() ?: metadata.weight,
                 actualItalic = source.italic, axes = axes, ranges = ranges,
-                fallbackFamily = metadata?.fallbackFamily ?: "sans-serif",
+                fallbackFamily = metadata.fallbackFamily,
                 stretchMinimum = stretchMin, stretchMaximum = stretchMax, unicodeRange = source.unicodeRange)
         }
     }

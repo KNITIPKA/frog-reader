@@ -23,7 +23,7 @@ internal suspend fun restoreIndexedPageWindow(
         currentCoroutineContext().ensureActive()
         val chapter = session.readChapter(chapterIndex) ?: return null
         val start = ready.chapterStarts[chapterIndex]
-        val prepared = prepareChapter(chapter, chapterIndex, start) { adjustReaderElement(it, hideFootnotes) }
+        val prepared = prepareChapter(chapter, chapterIndex, start, cover = null) { adjustReaderElement(it, hideFootnotes) }
         for (item in indices) {
             val readerItem = prepared.items.getOrNull(item - start) ?: return null
             extra[item] = readerItem

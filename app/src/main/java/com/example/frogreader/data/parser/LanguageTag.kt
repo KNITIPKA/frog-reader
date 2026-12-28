@@ -53,6 +53,42 @@ object LanguageTag {
     /** [resolve] against the text itself. */
     fun ofBook(declared: String?, chapters: List<Chapter>): String? = resolve(declared, detectFromChapters(chapters))
 
+    /**
+     * The language to lay [text] out in: its own mark, or else that of the book. Books made with
+     * Japanese tools are marked "ja" throughout even when they are in English, and Android then has
+     * no hyphenation patterns for them. Such a mark counts only where there are such characters.
+     */
+    fun ofText(marked: String?, book: String?, text: () -> String?): String? = when {
+        marked == null -> book
+        book == null || !isEastAsian(marked) || isEastAsian(book) -> marked
+        text().orEmpty().any(::isEastAsian) -> marked
+        else -> book
+    }
+
+    /** Asked for every paragraph while pages are counted, so without [normalize]. */
+    private fun isEastAsian(tag: String) = (tag.length == 2 || tag.getOrNull(2) == '-' || tag.getOrNull(2) == '_') &&
+        (tag.startsWith("ja", true) || tag.startsWith("zh", true) || tag.startsWith("ko", true))
+
+    private fun isEastAsian(ch: Char) = ch in '\u1100'..'\u11FF' || ch in '\u2E80'..'\u9FFF' ||
+        ch in '\uAC00'..'\uD7AF' || ch in '\uF900'..'\uFAFF' || ch in '\uFF00'..'\uFFEF' || ch.isHighSurrogate()
+
+    private val otherScripts = setOf(
+        "ab", "am", "ba", "be", "bg", "bn", "ce", "cv", "el", "grc", "gu", "hi", "hy", "ja", "ka", "kk", "km", "kn", "ko",
+        "ky", "lo", "mk", "ml", "mn", "mr", "my", "ne", "os", "pa", "ru", "si", "sr", "ta", "te", "tg", "th", "ti", "tt", "uk", "zh",
+    )
+
+    /** Whether a book in this language is written in Latin letters. An unknown language counts as one: see [detectFromChapters]. */
+    fun isLatin(tag: String?): Boolean = tag == null ||
+        tag.substringBefore('-').substringBefore('_').lowercase().let { it !in otherScripts && it !in rtlLanguages }
+
+    private val cyrillicOrGreek = setOf(
+        "ab", "ba", "be", "bg", "ce", "cv", "el", "grc", "kk", "ky", "mk", "mn", "os", "ru", "sr", "tg", "tt", "uk",
+    )
+
+    /** Whether a book in this language is written in Latin, Cyrillic or Greek letters. */
+    fun isEuropean(tag: String?): Boolean =
+        isLatin(tag) || tag != null && tag.substringBefore('-').substringBefore('_').lowercase() in cyrillicOrGreek
+
     /** Whether the tag's primary language conventionally uses RTL script. */
     fun isRtl(raw: String?): Boolean {
         val subtags = normalize(raw)?.split('-') ?: return false

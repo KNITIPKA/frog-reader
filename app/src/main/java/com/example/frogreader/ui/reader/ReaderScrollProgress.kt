@@ -547,11 +547,9 @@ internal class ScrollProgressModel private constructor(
                 var running = 0.0
                 for (local in 0 until count) {
                     val global = safeStart + local
-                    val suppressedFloat = bookStyles && (
-                        chapterItems?.isSuppressedFloatIfPrepared(global)
-                            ?: (indexedItems?.isLoaded(global) == true && ready.items[global].suppressedByPublisherFloat)
-                        )
-                    val w = if (hidden[local] || suppressedFloat) {
+                    val leftOut = chapterItems?.isLeftOutIfPrepared(global, bookStyles)
+                        ?: (indexedItems?.isLoaded(global) == true && ready.items[global].isLeftOut(bookStyles))
+                    val w = if (hidden[local] || leftOut) {
                         0.0
                     } else {
                         fullWeights[global].toDouble().coerceAtLeast(0.0)
@@ -707,7 +705,7 @@ internal class ScrollProgressModel private constructor(
             toggledCollapsibleIds: Set<String>,
         ): Double {
             if (item.isLoading) return 4.0
-            if (bookStyles && item.suppressedByPublisherFloat) return 0.0
+            if (item.isLeftOut(bookStyles)) return 0.0
             val propertiesBox = item.publisherBoxes.firstOrNull { it.boxMeta?.kind == MarkdownBoxKind.PROPERTIES }
             if (propertiesBox != null) {
                 if (!showMarkdownProperties || !propertiesBox.startsAtElement) return 0.0

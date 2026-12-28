@@ -136,7 +136,7 @@ pub(crate) fn apply(
                 style.font_family_name = None;
             }
             _ => {
-                style.monospace = value.contains("monospace");
+                style.monospace = super::css_font_families::is_monospace(value);
                 if let Some(family) = first_family(value) {
                     style.font_family_name = Some(family);
                 }
