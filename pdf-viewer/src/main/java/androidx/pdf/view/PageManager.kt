@@ -359,6 +359,11 @@ internal class PageManager(
         lastViewport = null
     }
 
+    /** Frees every bitmap while hidden; [updatePageVisibilities] fetches them again. */
+    fun releaseBitmaps() {
+        for (page in retained) pages[page]?.releaseBitmaps()
+    }
+
     fun getPageLinks(pageNum: Int): PdfDocument.PdfPageLinks? {
         return pages[pageNum]?.links
     }

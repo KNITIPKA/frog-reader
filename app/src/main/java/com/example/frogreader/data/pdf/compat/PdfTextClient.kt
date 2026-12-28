@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.RemoteException
 import android.os.ParcelFileDescriptor
+import androidx.pdf.selection.text.PageGlyphs
 import com.example.frogreader.data.model.BookMetadata
 import com.example.frogreader.data.model.PdfOutline
 import java.io.Closeable
@@ -39,6 +40,8 @@ internal class PdfTextClient private constructor(
     private val service: IPdfTextService,
     override val pageCount: Int,
 ) : PdfTextBackend {
+    override val isConnected: Boolean get() = binding.isOpen
+
     /** Cancellation releases ownership promptly even if a native bookmark call is still running. */
     suspend fun outline(): PdfOutline = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { binding.close() }
@@ -81,18 +84,31 @@ internal class PdfTextClient private constructor(
     override suspend fun pageContent(page: Int, width: Int, height: Int): PdfTextPageData =
         PdfTextProtocol.decodePage(request(PdfTextProtocol.OP_CONTENT, page, width, height))
 
-    override suspend fun selection(
-        page: Int,
-        width: Int,
-        height: Int,
-        start: PdfTextBoundary,
-        stop: PdfTextBoundary,
-    ): PdfTextSelectionData? = PdfTextProtocol.decodeSelection(
-        request(PdfTextProtocol.OP_SELECTION, page, width, height) {
-            putBundle(PdfTextProtocol.KEY_START, PdfTextProtocol.encodeBoundary(start))
-            putBundle(PdfTextProtocol.KEY_STOP, PdfTextProtocol.encodeBoundary(stop))
-        },
-    )
+    override suspend fun glyphs(page: Int, width: Int, height: Int): PageGlyphs {
+        val parts = ArrayList<PdfGlyphPart>(1)
+        var read = 0
+        do {
+            val part = PdfTextProtocol.decodeGlyphs(request(PdfTextProtocol.OP_GLYPHS, page, width, height) {
+                putInt(PdfTextProtocol.KEY_FIRST, read)
+            })
+            if (parts.isNotEmpty() && part.total != parts.first().total || part.codes.isEmpty() && read < part.total) {
+                throw IOException("PDF characters changed while they were read")
+            }
+            parts += part
+            read += part.codes.size
+        } while (read < part.total)
+        val codes = IntArray(read)
+        val flags = ByteArray(read)
+        val boxes = FloatArray(read * 4)
+        var at = 0
+        for (part in parts) {
+            part.codes.copyInto(codes, at)
+            part.flags.copyInto(flags, at)
+            part.boxes.copyInto(boxes, at * 4)
+            at += part.codes.size
+        }
+        return PageGlyphs(width.toFloat(), height.toFloat(), codes, flags, boxes)
+    }
 
     override suspend fun search(
         page: Int,
@@ -263,6 +279,8 @@ internal class PdfTextBinding(
     }
 
     suspend fun awaitService(): IPdfTextService = result.await()
+
+    val isOpen: Boolean get() = synchronized(lock) { !closed }
 
     fun checkOpen() = synchronized(lock) {
         if (closed) throw IOException("PDF text session is closed")

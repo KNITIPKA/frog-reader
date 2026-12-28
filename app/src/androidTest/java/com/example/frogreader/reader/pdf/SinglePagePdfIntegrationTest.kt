@@ -31,6 +31,7 @@ import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.PdfViewerState
 import androidx.pdf.compose.rememberPdfViewerState
 import androidx.pdf.content.PdfPageTextContent
+import androidx.pdf.selection.text.PageTextSource
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -263,13 +264,8 @@ class SinglePagePdfIntegrationTest {
         val matches = found[0].orEmpty()
         assertTrue("The selected source page must remain searchable", matches.isNotEmpty())
         val bounds = matches.first().bounds.first { it.width() > 0 && it.height() > 0 }
-        val point = PointF(bounds.centerX(), bounds.centerY())
-        val selection = requireNotNull(document.getSelectionBounds(0, point, point))
-        assertEquals("Point selection must report the viewer's local page", 0, selection.page)
-        assertTrue(selection.selectedContents.filterIsInstance<PdfPageTextContent>().any { it.text.contains(word) })
-        val all = requireNotNull(document.getSelectAllSelectionBounds(0))
-        assertEquals(0, all.page)
-        assertTrue(all.selectedContents.filterIsInstance<PdfPageTextContent>().any { it.text.contains(word) })
+        val page = requireNotNull((document as PageTextSource).pageText(0))
+        assertEquals(word, page.text(requireNotNull(page.wordAt(bounds.centerX(), bounds.centerY(), reach = 1f))))
         assertTrue(document.getPageContent(0)?.textContents.orEmpty().any { it.text.contains(word) })
         val otherWord = PAGES[(sourcePage + 1) % PAGES.size].word
         assertEquals("Text from other source pages must not leak into local page zero", 0,

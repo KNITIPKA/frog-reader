@@ -86,9 +86,11 @@ import androidx.pdf.selection.ContextMenuComponent
 import androidx.pdf.selection.Selection
 import androidx.pdf.selection.SelectionActionModeCallback
 import androidx.pdf.selection.SelectionMenuManager
+import androidx.pdf.selection.SavedSelection
 import androidx.pdf.selection.SelectionRenderer
-import androidx.pdf.selection.SelectionStateManager
+import androidx.pdf.selection.SelectionController
 import androidx.pdf.selection.SelectionUiSignal
+import androidx.pdf.selection.text.PageTextSource
 import androidx.pdf.selection.model.ImageSelection
 import androidx.pdf.util.Accessibility
 import androidx.pdf.util.MathUtils
@@ -106,6 +108,7 @@ import androidx.pdf.view.fastscroll.getDimensions
 import androidx.pdf.view.layout.PageLayoutManager
 import com.google.android.material.snackbar.Snackbar
 import java.util.LinkedList
+import java.util.Locale
 import java.util.Queue
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -304,7 +307,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             if (!isApiReqSatisfied) return
 
             field = value
-            selectionStateManager?.isImageSelectionEnabled = value
         }
 
     @OptIn(ExperimentalPdfApi::class) private var ocrProvider: OcrProvider? = null
@@ -325,7 +327,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         checkMainThread()
         if (this@PdfView.ocrProvider == ocrProvider) return
         this@PdfView.ocrProvider = ocrProvider
-        selectionStateManager?.ocrProvider = ocrProvider
 
         val localPdfDocument = pdfDocument
         val ocrContextRepository =
@@ -336,6 +337,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             }
         pageManager?.setOcrContextRepository(ocrContextRepository)
     }
+
+    /** Gives bitmaps back under memory pressure in the background, and draws them again on return. */
+    private val backgroundBitmapController =
+        BackgroundBitmapController(
+            releaseBitmaps = { pageManager?.releaseBitmaps() },
+            restoreBitmaps = {
+                maybeUpdatePageVisibility()
+                invalidate()
+            },
+        )
+
+    private var registeredContext: Context? = null
 
     /**
      * The maximum scaling factor that can be applied to this View using the [zoom] property. This
@@ -647,7 +660,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
      */
     public val currentSelection: Selection?
         get() {
-            return selectionStateManager?.selectionModel?.value?.documentSelection?.selection
+            return selectionController?.selectionModel?.value?.selection
         }
 
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -917,14 +930,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     public val hasPendingInitialViewport: Boolean
         get() = pendingInitialViewport != null
 
-    @VisibleForTesting
-    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    @set:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public var isAutoScrollingEnabled: Boolean = true
-
-    private var isAutoScrolling = false
-    private var prevDragEvent: MotionEvent? = null
-
     @VisibleForTesting internal var notifyFirstContentLoad: Boolean = true
 
     @VisibleForTesting internal var isAnyBitmapAvailable: Boolean = false
@@ -1091,18 +1096,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         }
     @get:VisibleForTesting
     @set:VisibleForTesting
-    internal var selectionStateManager: SelectionStateManager? = null
+    internal var selectionController: SelectionController? = null
     private val selectionRenderer = SelectionRenderer(context)
+    private val selectionTouch = SelectionTouch(this, selectionRenderer)
 
     // True if the zoom was calculated before the layouting completed and needs to be recalculated
     private var pendingZoomRecalculation = false
 
     /** Selects all text on the current selected page range asynchronously. */
     internal fun selectAllText() {
-        if (pdfDocument?.isFeatureSupported(PdfFeature.TEXT_SELECTION) == true) {
-            selectionStateManager?.maybeHideActionMode()
-            selectionStateManager?.selectAllText()
-        }
+        selectionController?.maybeHideActionMode()
+        selectionController?.selectAllText()
     }
 
     /**
@@ -1335,7 +1339,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     /** Clears the current selection, if one exists. No-op if there is no current [Selection] */
     public fun clearCurrentSelection() {
-        selectionStateManager?.clearCurrentSelection()
+        selectionController?.clearCurrentSelection()
     }
 
     override fun dispatchHoverEvent(event: MotionEvent?): Boolean {
@@ -1375,6 +1379,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             drawPendingPlaceholder(canvas, pending)
             return
         }
+        drawPages(canvas, localPageLayoutManager)
+        selectionTouch.drawLoupe(canvas) { drawPages(it, localPageLayoutManager) }
+        if (pageLoadingPlaceholder.animating) postInvalidateOnAnimation()
+
+        // Fast scroller is non-content and shouldn't be affected by zoom. It's drawn after
+        // restoring the Canvas to its unscaled state
+        if (enableDefaultFastScrollerRendering) {
+            drawFastScroller(canvas, Point(scrollX, scrollY))
+        }
+    }
+
+    private fun drawPages(canvas: Canvas, localPageLayoutManager: PageLayoutManager) {
         canvas.save()
         if (clipToPadding) {
             canvas.clipRect(
@@ -1390,7 +1406,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         canvas.scale(zoom, zoom)
         val viewport = getVisibleAreaInContentCoords()
         pageLoadingPlaceholder.beginFrame(viewport)
-        val selectionModel = selectionStateManager?.selectionModel
+        val selectionModel = selectionController?.selectionModel
         for (i in visiblePages.lower..visiblePages.upper) {
             // Scroll and zoom are applied to the Canvas, so we draw to the Canvas using content
             // coordinates
@@ -1410,11 +1426,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             }
             selectionModel?.value?.let {
                 selectionRenderer.drawSelectionOnPage(
-                    model = it,
-                    pageNum = i,
+                    it,
+                    i,
                     canvas,
                     pageLoc,
                     zoom,
+                    withHandles = selectionTouch.showsHandles,
                 )
             }
 
@@ -1431,13 +1448,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             }
         }
         canvas.restore()
-        if (pageLoadingPlaceholder.animating) postInvalidateOnAnimation()
-
-        // Fast scroller is non-content and shouldn't be affected by zoom. It's drawn after
-        // restoring the Canvas to its unscaled state
-        if (enableDefaultFastScrollerRendering) {
-            drawFastScroller(canvas, Point(scrollX, scrollY))
-        }
     }
 
     private fun drawPendingPlaceholder(canvas: Canvas, pending: PdfInitialViewport?) {
@@ -1521,7 +1531,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             event?.let { fastScrollGestureDetector?.handleEvent(it, parent, width, paddingTop) }
                 ?: false
         handled = handled || event?.let { externalInputManager.handleMouseEvent(event) } ?: false
-        handled = handled || maybeDragSelection(event)
+        handled = handled || event?.let(selectionTouch::onTouch) ?: false
         handled =
             handled ||
                 event?.let { gestureTracker.feed(it, parent) } ?: false
@@ -1567,66 +1577,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         fastScroller?.hide()
     }
 
-    internal fun maybeDragSelection(event: MotionEvent?, isSourceMouse: Boolean = false): Boolean {
-        if (event == null) return false
-        val touchPoint =
-            pageLayoutManager?.getPdfPointAt(
-                toContentX(event.x),
-                toContentY(event.y),
-                getVisibleAreaInContentCoords(),
-            )
-
-        if (event.action == MotionEvent.ACTION_UP) {
-            isAutoScrolling = false
-            parent?.requestDisallowInterceptTouchEvent(false)
+    /** Mouse events with the main button held down. */
+    internal fun maybeDragSelection(event: MotionEvent): Boolean =
+        selectionTouch.onMouse(event) {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            gestureTracker.feed(cancel, parent)
+            cancel.recycle()
         }
-
-        prevDragEvent = event
-
-        if (
-            selectionStateManager?.maybeDragSelection(
-                event.action,
-                touchPoint,
-                zoom,
-                isSourceMouse,
-            ) == true
-        ) {
-            val shouldAutoScroll = event.action == MotionEvent.ACTION_MOVE && !isAutoScrolling
-            if (isAutoScrollingEnabled && shouldAutoScroll) {
-                startAutoScrolling()
-            }
-            return true
-        }
-        return false
-    }
-
-    private fun startAutoScrolling() {
-        isAutoScrolling = true
-        handler?.post(
-            object : Runnable {
-                override fun run() {
-                    if (isAutoScrolling) {
-                        // Perform the scroll.
-                        scrollAsYouSelect()
-                        handler?.postDelayed(
-                            this,
-                            AUTO_SCROLL_DELAY_IN_MILLIS,
-                        ) // Adjust delay for smoother/faster scroll
-                    }
-                }
-            }
-        )
-    }
-
-    private fun scrollAsYouSelect() {
-        prevDragEvent?.let { event ->
-            if (event.y > height * SCROLL_SELECTION_TOLERANCE_RATIO) {
-                scrollBy(0, AUTO_SCROLL_BY_VALUE)
-            } else if (event.y < height * (1 - SCROLL_SELECTION_TOLERANCE_RATIO)) {
-                scrollBy(0, -AUTO_SCROLL_BY_VALUE)
-            }
-        }
-    }
 
     override fun onConfigurationChanged(newConfig: Configuration?) {
         super.onConfigurationChanged(newConfig)
@@ -1768,6 +1726,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
         accessibilityManager.addAccessibilityStateChangeListener(accessibilityStateChangeHandler)
         formWidgetInteractionHandler?.interactionListener = pdfAutofillHandler?.interactionListener
+        registeredContext = context.applicationContext ?: context
+        registeredContext?.registerComponentCallbacks(backgroundBitmapController)
         // If this view was previously detached before dimensions arrived, resume loading them.
         pageLayoutManager?.let { manager ->
             val pendingPage = pendingInitialViewport?.pageIndex
@@ -1794,6 +1754,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         } else {
             stopCollectingData()
         }
+        backgroundBitmapController.onWindowVisibilityChanged(isVisible = visibility == VISIBLE)
     }
 
     override fun onDetachedFromWindow() {
@@ -1801,10 +1762,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         clearFastScrollPosition()
         super.onDetachedFromWindow()
         stopCollectingData()
+        selectionTouch.cancel()
         onSelectionUiSignal(SelectionUiSignal.ToggleActionMode(show = false))
         awaitingFirstLayout = true
         startedFetchingAllDimensions = false
         pageManager?.cleanup()
+        registeredContext?.unregisterComponentCallbacks(backgroundBitmapController)
+        registeredContext = null
+        backgroundBitmapController.reset()
         backgroundScope.coroutineContext.cancelChildren()
 
         pdfDocument?.removeOnPdfContentInvalidatedListener(onPdfContentInvalidatedListener)
@@ -1851,11 +1816,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         state.paginationModel = localPageLayoutManager.paginationModel
         state.layoutStrategy = localPageLayoutManager.layoutStrategy
         state.pdfFormFillingState = localPageLayoutManager.pdfFormFillingState
-        val isChangingConfigurations = context.findActivity()?.isChangingConfigurations == true
-        state.selectionModel =
-            selectionStateManager?.selectionModel?.value?.let {
-                if (isChangingConfigurations) it else it.toPlaceholder()
-            }
+        state.selection = selectionController?.selectionModel?.value?.toSaved()
         state.pdfFormFillingEditTextState = getFormFillingEditTextState()
         return state
     }
@@ -2018,19 +1979,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             )
         pageLayoutManager = restoredLayoutManager
         onViewportChanged()
-        selectionStateManager =
-            SelectionStateManager(
-                pdfDocument = localPdfDocument,
-                backgroundScope = backgroundScope,
-                handleTouchTargetSizePx =
-                    resources.getDimensionPixelSize(R.dimen.text_select_handle_touch_size),
-                errorFlow = errorFlow,
-                pageLayoutManager = pageLayoutManager,
-                pageManager = pageManager,
-                initialSelection = localStateToRestore.selectionModel,
-                isImageSelectionEnabled = localStateToRestore.isImageSelectionEnabled,
-                ocrProvider = ocrProvider,
-            )
+        selectionController =
+            createSelectionController(localPdfDocument, localStateToRestore.selection)
 
         val positionToRestore =
             PointF(localStateToRestore.contentCenterX, localStateToRestore.contentCenterY)
@@ -2139,7 +2089,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 }
         }
 
-        selectionStateManager?.let { manager ->
+        selectionController?.let { manager ->
             val selectionToJoin = selectionStateCollector?.apply { cancel() }
             selectionStateCollector =
                 mainScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -2148,7 +2098,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                     launch { manager.selectionUiSignalBus.collect { onSelectionUiSignal(it) } }
                     launch {
                         manager.selectionModel.collect { newModel ->
-                            dispatchSelectionChanged(newModel?.documentSelection?.selection)
+                            dispatchSelectionChanged(newModel?.selection)
                         }
                     }
                 }
@@ -2380,20 +2330,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 }
             }
 
-            val isImageSelectionAvailable =
-                isImageSelectionAvailableInSdk() && isImageSelectionEnabled
-            selectionStateManager =
-                SelectionStateManager(
-                    pdfDocument = localPdfDocument,
-                    backgroundScope = backgroundScope,
-                    handleTouchTargetSizePx =
-                        resources.getDimensionPixelSize(R.dimen.text_select_handle_touch_size),
-                    errorFlow = errorFlow,
-                    pageLayoutManager = pageLayoutManager,
-                    pageManager = pageManager,
-                    isImageSelectionEnabled = isImageSelectionAvailable,
-                    ocrProvider = ocrProvider,
-                )
+            selectionController = createSelectionController(localPdfDocument)
             initAccessibility()
         }
 
@@ -2412,6 +2349,12 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         if (isAttachedToVisibleWindow) {
             startCollectingData()
         }
+    }
+
+    /** A document that cannot say where its letters are has nothing to select. */
+    private fun createSelectionController(document: PdfDocument, restored: SavedSelection? = null): SelectionController? {
+        selectionTouch.cancel()
+        return (document as? PageTextSource)?.let { SelectionController(it, document.pageCount, backgroundScope, restored) }
     }
 
     private val View.isAttachedToVisibleWindow
@@ -2510,9 +2453,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private fun updateSelectionActionModeVisibility() {
         if (isSelectionVisible() && gestureState == GESTURE_STATE_IDLE) {
             selectionActionModeCallback?.actionMode?.invalidateContentRect()
-            selectionStateManager?.maybeShowActionMode()
+            selectionController?.maybeShowActionMode()
         } else {
-            selectionStateManager?.maybeHideActionMode()
+            selectionController?.maybeHideActionMode()
         }
     }
 
@@ -2864,6 +2807,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         return toViewCoord(contentY, zoom, scrollY - paddingTop)
     }
 
+    internal val isSidewaysPanLocked: Boolean
+        get() = context.findHostConfig()?.isSidewaysPanLocked() == true
+
     internal val contentWidth: Float
         get() = pageLayoutManager?.maxContentWidth ?: 0f
 
@@ -2940,9 +2886,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         private var totalX = 0f
         private var totalY = 0f
 
-        private val sidewaysPanLocked: Boolean
-            get() = context.findHostConfig()?.isSidewaysPanLocked() == true
-
         private val totalScrollLength
             // No need for accuracy of correct hypotenuse calculation
             get() = abs(totalX) + abs(totalY)
@@ -3012,7 +2955,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 }
             }
 
-            scrollBy(sidewaysPan(dx, sidewaysPanLocked, e2.pointerCount), dy)
+            scrollBy(sidewaysPan(dx, isSidewaysPanLocked, e2.pointerCount), dy)
             return true
         }
 
@@ -3024,7 +2967,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         ): Boolean {
             if (isExternalPageDragActive) return false
             val myVelocityX =
-                sidewaysFling(velocityX, velocityY, sidewaysPanLocked, SCROLL_CORRECTION_RATIO)
+                sidewaysFling(velocityX, velocityY, isSidewaysPanLocked, SCROLL_CORRECTION_RATIO)
 
             isFling = true
             scroller.fling(
@@ -3046,15 +2989,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             if (isExternalPageDragActive) return
             super.onLongPress(e)
             this@PdfView.requestFocus()
-            val localPageLayoutManager = pageLayoutManager ?: return super.onLongPress(e)
-            val touchPoint =
-                localPageLayoutManager.getPdfPointAt(
-                    toContentX(e.x),
-                    toContentY(e.y),
-                    getVisibleAreaInContentCoords(),
-                ) ?: return super.onLongPress(e)
-
-            selectionStateManager?.maybeSelectContentAtPoint(touchPoint)
+            selectionTouch.onLongPress(e)
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -3127,7 +3062,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             if (isExternalPageDragActive) return false
             this@PdfView.requestFocus()
             commitFormFillingEditText()
-            selectionStateManager?.clearCurrentSelection()
+            selectionController?.clearCurrentSelection()
             val localPageLayoutManager = pageLayoutManager ?: return super.onSingleTapConfirmed(e)
             val touchPoint =
                 localPageLayoutManager.getPdfPointAt(
@@ -3210,18 +3145,23 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         val externalLink = ExternalLink(uri)
         if (linkClickListener?.onLinkClicked(externalLink) == true) {
             return true
-        } else {
-            try {
-                val intent = Intent(Intent.ACTION_VIEW, externalLink.uri)
-                context.startActivity(intent)
-                return true
-            } catch (_: Exception) {
-                return false
-            }
+        }
+        if (externalLink.uri.scheme?.lowercase(Locale.ROOT) !in ALLOWED_LINK_SCHEMES) return false
+        return try {
+            val intent =
+                Intent(Intent.ACTION_VIEW, externalLink.uri).addCategory(Intent.CATEGORY_BROWSABLE)
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
     public companion object {
+        /** A document must not be able to start arbitrary parts of other apps. */
+        private val ALLOWED_LINK_SCHEMES =
+            setOf("http", "https", "mailto", "tel", "sms", "smsto", "geo")
+
         /** The PdfView is not currently being affected by an outside input, e.g. user touch */
         public const val GESTURE_STATE_IDLE: Int = 0
 
@@ -3280,20 +3220,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
         /** The duration of the double tap to zoom animation, in milliseconds */
         private const val DOUBLE_TAP_ANIMATION_DURATION_MS = 200L
 
-        /** The amount of delay between two scroll events */
-        private const val AUTO_SCROLL_DELAY_IN_MILLIS = 5L
-
         /** The amount of delay for actionMode to show after scroll event */
         private const val ACTION_MODE_REAPPEAR_DELAY_MS = 500L
-
-        /**
-         * The tolerance in percentage to control how close the touch point needs to be to the
-         * bottom or top of the viewport for scroll-during-selection to start.
-         */
-        private const val SCROLL_SELECTION_TOLERANCE_RATIO = 0.85f
-
-        /** The amount to control how much it scrolls while selection */
-        private const val AUTO_SCROLL_BY_VALUE = 20
 
         private val SHARED_BACKGROUND_DISPATCHER: CoroutineDispatcher =
             Executors.newFixedThreadPool(5) { runnable ->

@@ -3,6 +3,7 @@
 FrogReader uses Google's AndroidX PDF **1.0.0-beta01**, released August 26, 2026.
 The version was checked against the [official release notes](https://developer.android.com/jetpack/androidx/releases/pdf)
 and the published source jars/AAR metadata in [Google Maven](https://maven.google.com/web/index.html#androidx.pdf).
+On December 27, 2026 it was still the latest published version.
 
 ## Application integration
 
@@ -161,29 +162,50 @@ search, selection and extraction on older supported devices through
 minimum above Android 9. Links still follow the system engine's capabilities. The optional
 image-selection API remains disabled. No OCR, Play Services or network service is required.
 
-`CompatibilityPdfDocument` delegates rendering, tiles and links to the original AndroidX
-document, and implements genuine text operations in `PdfTextService`. This non-exported,
-isolated service receives only a read-only file descriptor and has no app permissions. It
-does not initialize the library, preferences or backups. Parser work runs on Binder threads;
-closing the reader releases the binding without blocking the UI on native work. Cancellation,
-late open results, Binder death and failed connections retain explicit resource ownership.
-The source PDF is never rewritten.
+`ReaderPdfDocument` delegates rendering, tiles and links to the original AndroidX document and
+adds what the reader needs from `PdfTextService`: search on older devices and, on every device,
+the characters that selection is made of (`PageTextSource`). This non-exported, isolated service
+receives only a read-only file descriptor and has no app permissions. It does not initialize the
+library, preferences or backups. Parser work runs on Binder threads; closing the reader releases
+the binding without blocking the UI on native work. Cancellation, late open results, Binder death
+and failed connections retain explicit resource ownership. A worker that died is connected once
+more. The source PDF is never rewritten.
 
-AndroidX continues to own selection handles, long-press and drag gestures, and highlight
-painting. Search and selection availability comes from the opened document's capabilities,
-rather than an OS-only UI check. The compatibility adapter implements beta01's JVM-public
-`@RestrictTo` capability and selection-boundary methods. This is a small, version-pinned
-integration point that must be rechecked on AndroidX upgrades; it uses no reflection or
-SDK spoofing. Native character indices stay separate from UTF-16 word offsets. PDFium's own
-page/device transforms map all rectangle corners, including crop boxes and page rotation.
+The adapter implements beta01's JVM-public `@RestrictTo` capability methods. This is a small,
+version-pinned integration point that must be rechecked on AndroidX upgrades; it uses no
+reflection or SDK spoofing.
+
+### Text selection
+
+Selection does not use AndroidX's own code. A PDF stores characters in the order they were drawn,
+which in a textbook has little to do with reading: columns interleave, headings are drawn twice for
+a shadow, a ligature is followed by a space lying on top of it. AndroidX selects a range of that
+order, so a drag down one column took pieces of the other.
+
+- `pdf_text.c` reads all characters of a page with their boxes in one call; the worker sends them
+  in messages of 8,000, at most 200,000 a page.
+- `PageTextBuilder` puts them into words, lines and blocks by where they lie, in reading order,
+  including right-to-left and vertical text. `PageText` answers which word is under a finger and
+  where an edge goes. Both are plain Kotlin and tested without a device.
+- `SelectionController` keeps the selection as two places in the text and `SelectionTouch` turns
+  fingers and the mouse into changes of it: a long press that may go on into a drag, handles that
+  keep their distance from the finger, scrolling at the edges of the screen. `SelectionLoupe` shows
+  the letters under the finger and follows it. It comes once the finger has really moved, or
+  with a handle; holding one word still never calls it.
+- `SelectionDrag` decides how far an edge goes. A long press that goes on into a drag takes whole
+  words in both directions, a handle takes exactly the letters it is put on. Books use the same
+  class through `BookSelectionDrag`, so both formats feel the same.
+
+A page whose characters cannot be read stays readable and offers a brief retry message.
 
 The text worker caches at most eight opened text pages. Responses use bounded primitive
-arrays below Binder's transaction limit: at most 120,000 text characters, 8,192 selection
-rectangles, and 2,000 search matches per page. Pathological pages exceeding these limits
-produce a recoverable search/selection failure, rather than truncated text with wrong anchors.
+arrays below Binder's transaction limit: at most 120,000 text characters and 2,000 search matches
+per page. Pathological pages exceeding these limits produce a recoverable failure, rather than
+truncated text with wrong anchors. PDFium's own page/device transforms map all rectangle corners,
+including crop boxes and page rotation.
+
 Search is case insensitive and still obeys the reader's 2,000-result document cap. Search input
-is cleared when dismissed, and canceled requests cannot republish stale matches. A failed
-selection leaves the document readable and offers a brief retry message.
+is cleared when dismissed, and canceled requests cannot republish stale matches.
 
 The stable PDFium binding is pinned to 2.0.3, and its native JNI names are retained through R8.
 The supplied 64-bit binaries support 16 KiB ELF alignment. The upstream artifact does not

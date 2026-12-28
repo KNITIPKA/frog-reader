@@ -164,7 +164,6 @@ internal fun PdfPageViewer(
             }
             candidate
         } ?: return@LaunchedEffect
-        native.isAutoScrollingEnabled = false
         viewport.nativeView = native
         if (info == null) {
             // Native rendering may recover from a transient metadata error; keep the page usable.
@@ -208,9 +207,9 @@ internal fun PdfPageViewer(
             pdfDocument = viewport.document.takeIf { attachDocument }, state = viewport.viewer,
             modifier = modifier,
             isFormFillingEnabled = false, isImageSelectionEnabled = false,
-            filterContextMenuComponents = { viewport.viewer.currentSelection.toActionTextSelection() == null },
+            filterContextMenuComponents = { viewport.viewer.currentSelection == null },
             onFirstContentLoad = {
-                viewport.nativeView = root.findPdfView(viewport.document)?.also { it.isAutoScrollingEnabled = false }
+                viewport.nativeView = root.findPdfView(viewport.document)
                 viewport.ready = true
             },
             onUrlLinkClicked = { currentLinkHandler(it) },

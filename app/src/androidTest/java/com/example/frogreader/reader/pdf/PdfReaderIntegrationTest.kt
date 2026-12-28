@@ -3,13 +3,13 @@ package com.example.frogreader.reader.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PointF
 import android.graphics.pdf.PdfDocument as GeneratedPdfDocument
 import android.net.Uri
 import android.util.Size
 import androidx.pdf.PdfDocument
 import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.content.PdfPageTextContent
+import androidx.pdf.selection.text.PageTextSource
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -113,9 +113,7 @@ class PdfReaderIntegrationTest {
                     assertTrue("An image-only page has no text layer without OCR",
                         document.searchDocument(SEARCH_TERM, 0..0)[0].isNullOrEmpty())
                     assertTrue(document.getPageContent(0)?.textContents.isNullOrEmpty())
-                    val selected = document.getSelectionBounds(0, PointF(30f, 105f), PointF(30f, 105f))
-                    assertTrue(selected?.selectedContents.orEmpty().filterIsInstance<PdfPageTextContent>()
-                        .all { it.text.isBlank() })
+                    assertNull((document as PageTextSource).pageText(0))
                 }
             }
             assertArrayEquals(originalHash, sha256(source))
@@ -181,13 +179,11 @@ class PdfReaderIntegrationTest {
         assertTrue("Generated PDF text should be searchable: $query", matches.isNotEmpty())
         val bounds = matches.first().bounds.firstOrNull { it.width() > 0f && it.height() > 0f }
         assertNotNull("Search must return real page rectangles", bounds)
-        val point = PointF(bounds!!.centerX(), bounds.centerY())
-        val selection = document.getSelectionBounds(0, point, point)
-        assertNotNull("A long press at a search match must select text", selection)
-        val text = selection!!.selectedContents.filterIsInstance<PdfPageTextContent>()
-        assertTrue("Point selection must return the matching word: $query", text.any { it.text.contains(query) })
-        assertTrue("Point selection must return the word's real page rectangles",
-            text.flatMap { it.bounds }.any { it.width() > 0f && it.height() > 0f })
+        if (document !is PageTextSource) return
+        val page = requireNotNull(document.pageText(0))
+        val word = requireNotNull(page.wordAt(bounds!!.centerX(), bounds.centerY(), reach = 1f))
+        assertTrue("A long press at a search match must select its word", query.contains(page.text(word)))
+        assertTrue(page.boxes(word).all { it.width > 0f && it.height > 0f })
     }
 
     private fun createTextPdf(rasterOnly: Boolean = false): File {

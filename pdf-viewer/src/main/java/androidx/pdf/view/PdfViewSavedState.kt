@@ -23,7 +23,7 @@ import android.os.Parcelable.ClassLoaderCreator
 import androidx.core.os.ParcelCompat
 import androidx.customview.view.AbsSavedState
 import androidx.pdf.formfilling.FormFillingEditTextState
-import androidx.pdf.selection.SelectionModel
+import androidx.pdf.selection.SavedSelection
 import androidx.pdf.view.layout.LayoutStrategy
 import androidx.pdf.view.layout.PaginationModel
 
@@ -48,7 +48,7 @@ internal class PdfViewSavedState : AbsSavedState {
      * preserve the zoom level when the device is rotated.
      */
     var viewWidth: Int = 0
-    var selectionModel: SelectionModel? = null
+    var selection: SavedSelection? = null
 
     /**
      * If we don't know what document this state belongs to, we cannot restore it. If we do not have
@@ -91,7 +91,7 @@ internal class PdfViewSavedState : AbsSavedState {
         layoutStrategy = ParcelCompat.readParcelable(parcel, loader, LayoutStrategy::class.java)
         pdfFormFillingState =
             ParcelCompat.readParcelable(parcel, loader, PdfFormFillingState::class.java)
-        selectionModel = ParcelCompat.readParcelable(parcel, loader, SelectionModel::class.java)
+        selection = ParcelCompat.readParcelable(parcel, loader, SavedSelection::class.java)
         pdfFormFillingEditTextState =
             ParcelCompat.readParcelable(parcel, loader, FormFillingEditTextState::class.java)
     }
@@ -111,7 +111,7 @@ internal class PdfViewSavedState : AbsSavedState {
         dest.writeParcelable(paginationModel, flags)
         dest.writeParcelable(layoutStrategy, flags)
         dest.writeParcelable(pdfFormFillingState, flags)
-        dest.writeParcelable(selectionModel, flags)
+        dest.writeParcelable(selection, flags)
         dest.writeParcelable(pdfFormFillingEditTextState, flags)
     }
 

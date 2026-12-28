@@ -13,6 +13,15 @@ SHA-256:
 - sources JAR: `f9ba77058924c2f191653c958e0156a180b1c32527c9b58536b1ce9dfd6cc629`
 - AAR: `2c94f047f9c2e9bd453180404a102447572c757b09309d69d40482db2caa9c03`
 
+Replaced by our own code: everything under `selection/` that finds, changes and draws a text
+selection (upstream `SelectionStateManager`, `DocumentSelection` and the handle drawables are gone).
+
+Taken from AndroidX sources that were not yet published on December 27, 2026, and to be dropped
+when a release contains them:
+- `a93c4b7db`: links open only for safe schemes.
+- `897d5f32a`: page bitmaps are released while the app is in the background
+  (`BackgroundBitmapController`).
+
 FrogReader modifications are documented in `docs/pdf-support.md`. Preserve upstream
 headers and this provenance when updating. Diff against the pinned source JAR before
 rebasing; verify Compose binary compatibility, selection, links, forms, accessibility,

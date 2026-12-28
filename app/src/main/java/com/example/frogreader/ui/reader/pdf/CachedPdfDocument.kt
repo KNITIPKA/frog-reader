@@ -269,8 +269,7 @@ private class PriorityNativeGate {
 
 internal fun PdfDocument.unwrapCachedPdfDocument(): CachedPdfDocument? = when (this) {
     is CachedPdfDocument -> this
-    is StabilizedPdfDocument -> delegate.unwrapCachedPdfDocument()
-    is CompatibilityPdfDocument -> renderer.unwrapCachedPdfDocument()
+    is ReaderPdfDocument -> renderer.unwrapCachedPdfDocument()
     is SinglePagePdfDocument -> sourceDocument.unwrapCachedPdfDocument()
     else -> null
 }

@@ -9,7 +9,7 @@ import android.util.Size
 import androidx.pdf.PdfDocument
 import com.example.frogreader.ui.reader.pdf.CachedPdfDocument
 import com.example.frogreader.ui.reader.pdf.SinglePagePdfDocument
-import com.example.frogreader.ui.reader.pdf.StabilizedPdfDocument
+import com.example.frogreader.ui.reader.pdf.ReaderPdfDocument
 import com.example.frogreader.ui.reader.pdf.preparePdfPageLayout
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -181,7 +181,7 @@ class CachedPdfDocumentTest {
             }
         }
         val cached = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
-        val document = StabilizedPdfDocument(cached)
+        val document = ReaderPdfDocument(cached, systemText = true) { error("Not needed") }
         preparePdfPageLayout(document, 3)
         assertEquals(listOf(0, 1, 2, 3), pages)
         preparePdfPageLayout(document, 2)

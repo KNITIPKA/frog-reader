@@ -1,6 +1,7 @@
 package com.example.frogreader.data.pdf.compat
 
 import android.os.Bundle
+import androidx.pdf.selection.text.PageGlyphs
 import java.io.IOException
 
 /** Small, primitive-only messages between the reader and the isolated native text worker. */
@@ -8,7 +9,7 @@ internal object PdfTextProtocol {
     const val KEY_OPERATION = "operation"
     const val OP_INFO = 0
     const val OP_CONTENT = 1
-    const val OP_SELECTION = 2
+    const val OP_GLYPHS = 2
     const val OP_SEARCH = 3
     const val OP_IMPORT_METADATA = 4
     const val OP_OUTLINE = 5
@@ -17,8 +18,7 @@ internal object PdfTextProtocol {
     const val KEY_WIDTH = "width"
     const val KEY_HEIGHT = "height"
     const val KEY_QUERY = "query"
-    const val KEY_START = "start"
-    const val KEY_STOP = "stop"
+    const val KEY_FIRST = "first"
 
     // Keep each response well below Binder's shared 1 MiB transaction buffer.
     const val MAX_TEXT_CHARS = 120_000
@@ -28,24 +28,9 @@ internal object PdfTextProtocol {
     const val MAX_NATIVE_CHARS = 1_000_000
     const val MAX_QUERY_CHARS = 1_024
 
-    fun encodeBoundary(value: PdfTextBoundary): Bundle = Bundle().apply {
-        if ((value.x == null) != (value.y == null) || value.x?.isFinite() == false || value.y?.isFinite() == false) {
-            throw IOException("Invalid PDF selection boundary")
-        }
-        putInt("index", value.index)
-        if (value.x != null && value.y != null) {
-            putFloat("x", value.x)
-            putFloat("y", value.y)
-        }
-        putBoolean("rtl", value.isRtl)
-    }
-
-    fun decodeBoundary(bundle: Bundle): PdfTextBoundary = PdfTextBoundary(
-        index = bundle.getInt("index"),
-        x = if (bundle.containsKey("x")) bundle.getFloat("x") else null,
-        y = if (bundle.containsKey("y")) bundle.getFloat("y") else null,
-        isRtl = bundle.getBoolean("rtl"),
-    )
+    /** More characters than this on one page are a drawing or a table dump, not reading matter. */
+    const val MAX_GLYPHS = 200_000
+    const val MAX_GLYPHS_PER_MESSAGE = 8_000
 
     fun encodePage(value: PdfTextPageData): Bundle = Bundle().apply {
         requireText(value.text)
@@ -58,25 +43,28 @@ internal object PdfTextProtocol {
         decodeRects(bundle.getFloatArray("bounds") ?: floatArrayOf(), MAX_RECTS),
     )
 
-    fun encodeSelection(value: PdfTextSelectionData?): Bundle = Bundle().apply {
-        putBoolean("present", value != null)
-        if (value != null) {
-            requireText(value.text)
-            putBundle(KEY_START, encodeBoundary(value.start))
-            putBundle(KEY_STOP, encodeBoundary(value.stop))
-            putString("text", value.text)
-            putFloatArray("bounds", encodeRects(value.bounds, MAX_RECTS))
+    /** The characters from [first] on, as many as one message may carry, and how many there are in all. */
+    fun encodeGlyphs(value: PageGlyphs, first: Int): Bundle {
+        if (value.size > MAX_GLYPHS || first !in 0..value.size) throw IOException("Invalid PDF character range")
+        val end = minOf(value.size, first + MAX_GLYPHS_PER_MESSAGE)
+        return Bundle().apply {
+            putInt("total", value.size)
+            putIntArray("codes", value.codes.copyOfRange(first, end))
+            putByteArray("flags", value.flags.copyOfRange(first, end))
+            putFloatArray("bounds", value.boxes.copyOfRange(first * 4, end * 4))
         }
     }
 
-    fun decodeSelection(bundle: Bundle): PdfTextSelectionData? {
-        if (!bundle.getBoolean("present")) return null
-        return PdfTextSelectionData(
-            decodeBoundary(bundle.getBundle(KEY_START) ?: throw IOException("Missing PDF selection start")),
-            decodeBoundary(bundle.getBundle(KEY_STOP) ?: throw IOException("Missing PDF selection end")),
-            bundle.getString("text").orEmpty().also(::requireText),
-            decodeRects(bundle.getFloatArray("bounds") ?: floatArrayOf(), MAX_RECTS),
-        )
+    fun decodeGlyphs(bundle: Bundle): PdfGlyphPart {
+        val total = bundle.getInt("total", -1)
+        val codes = bundle.getIntArray("codes") ?: intArrayOf()
+        val flags = bundle.getByteArray("flags") ?: byteArrayOf()
+        val boxes = bundle.getFloatArray("bounds") ?: floatArrayOf()
+        if (total !in 0..MAX_GLYPHS || codes.size > MAX_GLYPHS_PER_MESSAGE || codes.size > total ||
+            flags.size != codes.size || boxes.size != codes.size * 4 ||
+            codes.any { it !in 0..Character.MAX_CODE_POINT } || boxes.any { !it.isFinite() }
+        ) throw IOException("Invalid PDF characters")
+        return PdfGlyphPart(total, codes, flags, boxes)
     }
 
     fun encodeMatches(values: List<PdfTextMatchData>): Bundle {
@@ -145,17 +133,6 @@ internal object PdfTextProtocol {
 }
 
 internal data class PdfTextRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
-internal data class PdfTextBoundary(
-    val index: Int = 0,
-    val x: Float? = null,
-    val y: Float? = null,
-    val isRtl: Boolean = false,
-)
 internal data class PdfTextPageData(val text: String, val bounds: List<PdfTextRect>)
-internal data class PdfTextSelectionData(
-    val start: PdfTextBoundary,
-    val stop: PdfTextBoundary,
-    val text: String,
-    val bounds: List<PdfTextRect>,
-)
+internal class PdfGlyphPart(val total: Int, val codes: IntArray, val flags: ByteArray, val boxes: FloatArray)
 internal data class PdfTextMatchData(val textStartIndex: Int, val bounds: List<PdfTextRect>)

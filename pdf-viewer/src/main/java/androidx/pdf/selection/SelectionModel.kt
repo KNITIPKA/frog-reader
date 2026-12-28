@@ -20,195 +20,69 @@ import android.annotation.SuppressLint
 import android.os.Parcel
 import android.os.Parcelable
 import android.util.SparseArray
-import androidx.core.util.isEmpty
+import androidx.core.util.valueIterator
 import androidx.pdf.PdfPoint
-import androidx.pdf.content.PageSelection
-import androidx.pdf.leftCenter
-import androidx.pdf.rightCenter
-import androidx.pdf.selection.model.ImageSelection
-import androidx.pdf.util.pdfPointFromParcel
-import androidx.pdf.util.toViewSelection
-import androidx.pdf.util.writeToParcel
+import androidx.pdf.selection.model.TextSelection
 
-/** Value class containing all data necessary to display UI related to content selection */
-@SuppressLint("BanParcelableUsage")
+/**
+ * The selection as it is shown.
+ *
+ * @param pages the selected text of every page that has any, in the order of the pages
+ * @param startBoundary the foot of the edge where the selection begins in reading order
+ * @param endBoundary the foot of the edge where it ends
+ */
 internal class SelectionModel(
-    val documentSelection: DocumentSelection,
+    val pages: SparseArray<TextSelection>,
     val startBoundary: UiSelectionBoundary,
     val endBoundary: UiSelectionBoundary,
-    val isOcr: Boolean = false,
-    val isPlaceholder: Boolean = false,
-) : Parcelable {
-    constructor(
-        parcel: Parcel
-    ) : this(
-        documentSelection = DocumentSelection.selectionValueFromParcel(parcel = parcel),
-        startBoundary = UiSelectionBoundary(parcel),
-        endBoundary = UiSelectionBoundary(parcel),
-        isOcr = parcel.readInt() == 1,
-        isPlaceholder = parcel.readInt() == 1,
-    )
-
-    override fun describeContents(): Int = 0
-
-    override fun writeToParcel(dest: Parcel, flags: Int) {
-        documentSelection.writeToParcel(dest, flags)
-        startBoundary.writeToParcel(dest, flags)
-        endBoundary.writeToParcel(dest, flags)
-        dest.writeInt(if (isOcr) 1 else 0)
-        dest.writeInt(if (isPlaceholder) 1 else 0)
+) {
+    val selection: TextSelection by lazy(LazyThreadSafetyMode.NONE) {
+        val parts = pages.valueIterator().asSequence().toList()
+        parts.singleOrNull() ?: TextSelection(joinPages(parts.map { it.text.toString() }), parts.flatMap { it.bounds })
     }
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || other !is SelectionModel) return false
+    fun boundary(edge: SelectionEdge) = if (edge == SelectionEdge.END) endBoundary else startBoundary
 
-        if (other.documentSelection != documentSelection) return false
-        if (other.startBoundary != startBoundary) return false
-        if (other.endBoundary != endBoundary) return false
-        if (other.isOcr != isOcr) return false
-        if (other.isPlaceholder != isPlaceholder) return false
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = documentSelection.hashCode()
-        result = 31 * result + startBoundary.hashCode()
-        result = 31 * result + endBoundary.hashCode()
-        result = 31 * result + isOcr.hashCode()
-        result = 31 * result + isPlaceholder.hashCode()
-        return result
-    }
-
-    fun toPlaceholder(): SelectionModel {
-        if (isPlaceholder) return this
-        val selection = documentSelection.selection
-        if (selection is ImageSelection) {
-            // ImageSelection already strips the bitmap and converts to a 20-byte placeholder
-            // in writeToParcel / imageSelectionFromParcel during IPC.
-            return this
-        }
-        return SelectionModel(
-            documentSelection = DocumentSelection(SparseArray()),
-            startBoundary = startBoundary,
-            endBoundary = endBoundary,
-            isOcr = isOcr,
-            isPlaceholder = true,
-        )
-    }
+    fun toSaved() = SavedSelection(startBoundary.location, endBoundary.location)
 
     companion object {
-        /**
-         * Creates a [SelectionModel] from multiple selections from different pages.
-         *
-         * @param pageSelections New [androidx.pdf.content.PageSelection] objects on different
-         *   pages.
-         * @param isOcr Whether the selection was made using OCR.
-         * @return A [SelectionModel] that encompasses all selections, or `null` if none were found.
-         */
-        fun create(pageSelections: List<PageSelection?>, isOcr: Boolean = false): SelectionModel? {
-            val selectedContents = SparseArray<List<Selection>>()
-            pageSelections.forEach { newPageSelection ->
-                if (newPageSelection != null) {
-                    selectedContents[newPageSelection.page] = newPageSelection.toViewSelection()
+        /** A sentence goes on over the page break; after a finished one a new line begins. */
+        fun joinPages(texts: List<String>): String = buildString {
+            for (text in texts) {
+                if (isNotEmpty()) {
+                    val last = trimEnd('"', '\'', '\u201D', '\u2019', '\u00BB', ')').lastOrNull()
+                    append(if (last != null && (last.isLetterOrDigit() || last in ",;-\u2013\u2014")) ' ' else '\n')
                 }
+                append(text)
             }
-
-            if (selectedContents.isEmpty()) return null
-
-            val selection = DocumentSelection(selectedContents)
-            val selectionBounds = selection.getSelectionEndpoints()
-
-            val isRtl = pageSelections.firstOrNull()?.start?.isRtl ?: false
-            return SelectionModel(
-                selection,
-                UiSelectionBoundary(selectionBounds.first, isRtl),
-                UiSelectionBoundary(selectionBounds.second, isRtl),
-                isOcr = isOcr,
-            )
         }
-
-        /**
-         * Creates a [SelectionModel] from the provided [selection] on a specific page.
-         *
-         * @param pageNum The page number where the selection exists.
-         * @param selection The selected content.
-         * @param isRtl Whether the selection direction is Right-to-Left.
-         * @param isOcr Whether the selection was made using OCR.
-         * @return A [SelectionModel] representing the content selection, or `null` if the selection
-         *   bounds are empty.
-         */
-        fun create(
-            pageNum: Int,
-            selection: Selection,
-            isRtl: Boolean,
-            isOcr: Boolean = false,
-        ): SelectionModel? {
-            if (selection.bounds.isEmpty()) return null
-
-            val selectedContents =
-                SparseArray<List<Selection>>(1).apply { put(pageNum, listOf(selection)) }
-
-            return SelectionModel(
-                DocumentSelection(selectedContents),
-                UiSelectionBoundary(selection.bounds.first().leftCenter, isRtl),
-                UiSelectionBoundary(selection.bounds.last().rightCenter, isRtl),
-                isOcr = isOcr,
-            )
-        }
-
-        @JvmField
-        val CREATOR =
-            object : Parcelable.Creator<SelectionModel> {
-                override fun createFromParcel(parcel: Parcel): SelectionModel {
-                    return SelectionModel(parcel)
-                }
-
-                override fun newArray(size: Int): Array<SelectionModel?> {
-                    return arrayOfNulls(size)
-                }
-            }
     }
 }
 
 /**
- * Represents a selection boundary that includes the page on which it exists and the point at which
- * it exists (as [PdfPoint]), as well as the direction of the selection ([isRtl] is true if the
- * selection was made in a right-to-left direction).
+ * @param isRtl the direction of the text at this edge, which decides to which side its handle hangs
+ * @param lineHeight of the text at this edge, in page points
  */
-@SuppressLint("BanParcelableUsage")
-internal class UiSelectionBoundary(val location: PdfPoint, val isRtl: Boolean) : Parcelable {
-    constructor(parcel: Parcel) : this(pdfPointFromParcel(parcel), parcel.readInt() == 1)
+internal class UiSelectionBoundary(val location: PdfPoint, val isRtl: Boolean, val lineHeight: Float)
 
+/** What is kept of a selection while its view is gone. The text itself is read again. */
+@SuppressLint("BanParcelableUsage")
+internal class SavedSelection(val start: PdfPoint, val end: PdfPoint) : Parcelable {
     override fun describeContents(): Int = 0
 
     override fun writeToParcel(dest: Parcel, flags: Int) {
-        location.writeToParcel(dest)
-        dest.writeInt(if (isRtl) 1 else 0)
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || other !is UiSelectionBoundary) return false
-
-        if (other.location != this.location) return false
-        if (other.isRtl != this.isRtl) return false
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = location.hashCode()
-        result = 31 * result + isRtl.hashCode()
-        return result
-    }
-
-    companion object CREATOR : Parcelable.Creator<UiSelectionBoundary> {
-        override fun createFromParcel(parcel: Parcel): UiSelectionBoundary {
-            return UiSelectionBoundary(parcel)
+        for (point in listOf(start, end)) {
+            dest.writeInt(point.pageNum)
+            dest.writeFloat(point.x)
+            dest.writeFloat(point.y)
         }
+    }
 
-        override fun newArray(size: Int): Array<UiSelectionBoundary?> {
-            return arrayOfNulls(size)
-        }
+    companion object CREATOR : Parcelable.Creator<SavedSelection> {
+        override fun createFromParcel(source: Parcel) = SavedSelection(readPoint(source), readPoint(source))
+
+        override fun newArray(size: Int): Array<SavedSelection?> = arrayOfNulls(size)
+
+        private fun readPoint(source: Parcel) = PdfPoint(source.readInt(), source.readFloat(), source.readFloat())
     }
 }

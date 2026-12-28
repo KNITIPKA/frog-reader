@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import androidx.pdf.selection.text.PageGlyphs
 import io.legere.pdfiumandroid.PdfDocument
 import io.legere.pdfiumandroid.PdfPage
 import io.legere.pdfiumandroid.PdfTextPage
@@ -19,12 +20,6 @@ import io.legere.pdfiumandroid.core.unlocked.PdfiumCoreU
 import java.io.Closeable
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.text.Bidi
-import java.text.BreakIterator
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -55,6 +50,7 @@ internal class PdfiumTextEngine(
     }
     private var closed = false
     private var deadlineNanos = Long.MAX_VALUE
+    private var lastGlyphs: Pair<Int, PageGlyphs>? = null
     private val pages = LinkedHashMap<Int, TextPage>(8, 0.75f, true)
 
     /** Edits and saves the same PDFium document, through a descriptor-owned staging file only. */
@@ -136,15 +132,14 @@ internal class PdfiumTextEngine(
             request.getInt(PdfTextProtocol.KEY_WIDTH),
             request.getInt(PdfTextProtocol.KEY_HEIGHT),
         ))
-        PdfTextProtocol.OP_SELECTION -> PdfTextProtocol.encodeSelection(selection(
-            request.getInt(PdfTextProtocol.KEY_PAGE),
-            request.getInt(PdfTextProtocol.KEY_WIDTH),
-            request.getInt(PdfTextProtocol.KEY_HEIGHT),
-            PdfTextProtocol.decodeBoundary(request.getBundle(PdfTextProtocol.KEY_START)
-                ?: throw IOException("Missing PDF selection start")),
-            PdfTextProtocol.decodeBoundary(request.getBundle(PdfTextProtocol.KEY_STOP)
-                ?: throw IOException("Missing PDF selection end")),
-        ))
+        PdfTextProtocol.OP_GLYPHS -> PdfTextProtocol.encodeGlyphs(
+            glyphs(
+                request.getInt(PdfTextProtocol.KEY_PAGE),
+                request.getInt(PdfTextProtocol.KEY_WIDTH),
+                request.getInt(PdfTextProtocol.KEY_HEIGHT),
+            ),
+            request.getInt(PdfTextProtocol.KEY_FIRST),
+        )
         PdfTextProtocol.OP_SEARCH -> PdfTextProtocol.encodeMatches(search(
             request.getInt(PdfTextProtocol.KEY_PAGE),
             request.getInt(PdfTextProtocol.KEY_WIDTH),
@@ -199,45 +194,29 @@ internal class PdfiumTextEngine(
         PdfTextPageData(text, rangeRects(entry, mapper, 0, entry.count))
     }
 
+    /** Every character with its box, in points of a page that is [width] by [height]. */
     @Synchronized
-    fun selection(
-        page: Int,
-        targetWidth: Int,
-        targetHeight: Int,
-        start: PdfTextBoundary,
-        stop: PdfTextBoundary,
-    ): PdfTextSelectionData? = boundedWork {
-        val entry = getPage(page)
-        val mapper = PageMapper(entry.page, targetWidth, targetHeight)
-        if (entry.count == 0) return@boundedWork null
-        val startIndex = boundaryIndex(entry, mapper, start) ?: return@boundedWork null
-        val stopIndex = boundaryIndex(entry, mapper, stop) ?: return@boundedWork null
-        val isCaret = start.x != null && start.y != null && start.x == stop.x && start.y == stop.y
-        val range = if (isCaret) {
-            wordRange(entry, startIndex.coerceAtMost(entry.count - 1))
-        } else {
-            // Index boundaries are exclusive edges, while hit-tested points identify a character.
-            val low = min(startIndex, stopIndex)
-            val high = max(startIndex, stopIndex)
-            val highBoundary = if (startIndex > stopIndex) start else stop
-            low until (high + if (highBoundary.x != null && highBoundary.index == 0) 1 else 0)
-                .coerceAtMost(entry.count)
+    fun glyphs(page: Int, width: Int, height: Int): PageGlyphs = boundedWork {
+        checkOpen()
+        if (page !in 0 until pageCount) throw IOException("Invalid PDF page number")
+        if (width !in 1..MAX_PAGE_DIMENSION || height !in 1..MAX_PAGE_DIMENSION) throw IOException("Invalid PDF page dimensions")
+        // A long page is asked for in parts, one after another.
+        lastGlyphs?.takeIf { it.first == page && it.second.width == width.toFloat() && it.second.height == height.toFloat() }
+            ?.let { return@boundedWork it.second }
+        lateinit var values: FloatArray
+        PdfiumCoreU.lock.withLockBlocking {
+            outlineAccess.withNativePage(page) { pointer ->
+                values = PdfiumTextNative.readCharacters(pointer, width, height, PdfTextProtocol.MAX_GLYPHS)
+            }
         }
-        if (range.isEmpty()) return@boundedWork null
-        val text = extractText(entry, range.first, range.last - range.first + 1)
-        val rects = rangeRects(entry, mapper, range.first, range.last - range.first + 1)
-        if (text.isBlank() || rects.isEmpty()) return@boundedWork null
-        val first = characterRect(entry, mapper, range.first) ?: rects.first()
-        val last = characterRect(entry, mapper, range.last) ?: rects.last()
-        val rtl = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight().not()
-        PdfTextSelectionData(
-            start = PdfTextBoundary(range.first, if (rtl) first.right else first.left,
-                (first.top + first.bottom) / 2f, rtl),
-            stop = PdfTextBoundary(range.last + 1, if (rtl) last.left else last.right,
-                (last.top + last.bottom) / 2f, rtl),
-            text = text,
-            bounds = rects,
-        )
+        val fields = PdfiumTextNative.FIELDS
+        val count = values.size / fields
+        PageGlyphs(
+            width.toFloat(), height.toFloat(),
+            codes = IntArray(count) { values[it * fields].toInt() },
+            flags = ByteArray(count) { if (values[it * fields + 1] != 0f) PageGlyphs.GENERATED else 0 },
+            boxes = FloatArray(count * 4) { values[it / 4 * fields + 2 + it % 4] },
+        ).also { lastGlyphs = page to it }
     }
 
     @Synchronized
@@ -267,56 +246,6 @@ internal class PdfiumTextEngine(
         matches
     }
 
-    private fun boundaryIndex(entry: TextPage, mapper: PageMapper, boundary: PdfTextBoundary): Int? {
-        val x = boundary.x
-        val y = boundary.y
-        if (x == null && y == null) return boundary.index.coerceIn(0, entry.count)
-        // Restored engine boundaries carry a native character edge as well as a display point.
-        // Keep that exact edge; hit-testing its glyph edge again could pick the next character.
-        // New pointer boundaries use index=0, the AndroidX constructor's default.
-        if (boundary.index != 0) return boundary.index.coerceIn(0, entry.count)
-        if (x == null || y == null || !x.isFinite() || !y.isFinite()) {
-            throw IOException("Invalid PDF selection point")
-        }
-        val point = mapper.toNative(x, y)
-        val nearby = mapper.toNative(x + HIT_TOLERANCE, y + HIT_TOLERANCE)
-        val tolerance = max(abs(nearby.x - point.x), abs(nearby.y - point.y)).toDouble()
-        // Text stacks vertically with small inter-line leading. First try with anisotropic tolerance
-        // (wider horizontally to bridge spaces between words, tight vertically) so horizontal drags
-        // across word boundaries never jump to adjacent lines. Fall back to isotropic tolerance if no same-line hit.
-        return entry.text.textPageGetCharIndexAtPos(
-            point.x.toDouble(), point.y.toDouble(), tolerance * 2.5, tolerance * 0.4,
-        ).takeIf { it in 0 until entry.count } ?: entry.text.textPageGetCharIndexAtPos(
-            point.x.toDouble(), point.y.toDouble(), tolerance, tolerance,
-        ).takeIf { it in 0 until entry.count }
-    }
-
-    /**
-     * PDFium indices refer to native characters, not Kotlin UTF-16 offsets. Build a local mapping
-     * from one-native-character extractions before using ICU word boundaries, so ligatures,
-     * generated line breaks and supplementary characters never move the selection anchors.
-     */
-    private fun wordRange(entry: TextPage, character: Int): IntRange {
-        var radius = 64
-        while (true) {
-            val from = (character - radius).coerceAtLeast(0)
-            val until = (character + radius + 1).coerceAtMost(entry.count)
-            val pieces = (from until until).map { index ->
-                checkWork()
-                entry.text.textPageGetText(index, 1) ?: throw IOException("Cannot read PDF character")
-            }
-            val mapped = PdfNativeWordMap(pieces)
-            val range = mapped.wordRange(character - from)
-            val reachesLeft = range.first == 0 && from > 0
-            val reachesRight = range.last == pieces.lastIndex && until < entry.count
-            if ((!reachesLeft && !reachesRight) || radius >= MAX_WORD_RADIUS) {
-                if (reachesLeft || reachesRight) throw IOException("PDF word is too large to select")
-                return (range.first + from)..(range.last + from)
-            }
-            radius *= 2
-        }
-    }
-
     private fun extractText(entry: TextPage, first: Int, count: Int): String {
         if (count > PdfTextProtocol.MAX_TEXT_CHARS) throw IOException("PDF text selection is too large")
         val text = entry.text.textPageGetText(first, count) ?: throw IOException("Cannot extract PDF text")
@@ -335,9 +264,6 @@ internal class PdfiumTextEngine(
             mapper.rect(nativeRect)
         }
     }
-
-    private fun characterRect(entry: TextPage, mapper: PageMapper, index: Int): PdfTextRect? =
-        entry.text.textPageGetCharBox(index)?.let(mapper::rect)
 
     private fun getPage(page: Int): TextPage {
         checkOpen()
@@ -396,6 +322,7 @@ internal class PdfiumTextEngine(
         closed = true
         pages.values.forEach { runCatching { it.close() } }
         pages.clear()
+        lastGlyphs = null
         try { document.close() } finally { source.close() }
     }
 
@@ -444,8 +371,6 @@ internal class PdfiumTextEngine(
         const val MAX_CACHED_PAGES = 8
         const val MAX_PAGE_DIMENSION = 1_000_000
         const val MAPPING_SCALE = 8
-        const val HIT_TOLERANCE = 8f
-        const val MAX_WORD_RADIUS = 4_096
         const val MAX_WORK_NANOS = 10_000_000_000L
         const val MAX_ANNOTATION_WORK_NANOS = 60_000_000_000L
     }
@@ -486,29 +411,5 @@ private class PdfiumOutlineAccess : PdfOutlineSource {
         val pointer = nativeDocument.loadPage(documentPointer, page)
         if (pointer == 0L) throw IOException("Cannot load PDF annotation page")
         try { action(pointer) } finally { nativePage.closePage(pointer) }
-    }
-}
-
-/** Pure mapping logic is independently testable without loading the native library. */
-internal class PdfNativeWordMap(private val characters: List<String>) {
-    private val text = characters.joinToString("")
-    private val offsets = IntArray(characters.size + 1).also { offsets ->
-        characters.forEachIndexed { index, value -> offsets[index + 1] = offsets[index] + value.length }
-    }
-
-    fun wordRange(nativeIndex: Int): IntRange {
-        require(nativeIndex in characters.indices)
-        if (text.isEmpty()) return nativeIndex..nativeIndex
-        val offset = offsets[nativeIndex].coerceAtMost(text.lastIndex)
-        // BreakIterator also exposes a Java getText() property; qualify the source to avoid
-        // accidentally assigning its initial empty CharacterIterator back to itself.
-        val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(this@PdfNativeWordMap.text) }
-        val begin = if (words.isBoundary(offset)) offset else words.preceding(offset)
-        val end = words.following(offset).takeIf { it != BreakIterator.DONE } ?: text.length
-        var first = nativeIndex
-        while (first > 0 && offsets[first] > begin) first--
-        var last = nativeIndex
-        while (last < characters.lastIndex && offsets[last + 1] < end) last++
-        return first..last
     }
 }

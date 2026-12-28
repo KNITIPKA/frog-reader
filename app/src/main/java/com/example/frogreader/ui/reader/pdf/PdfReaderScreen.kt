@@ -69,6 +69,7 @@ import androidx.pdf.PdfRect
 import androidx.pdf.compose.PdfViewerState
 import androidx.pdf.view.PdfInitialViewport
 import androidx.pdf.view.PdfSharedCacheDocument
+import androidx.pdf.selection.model.TextSelection
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.MainActivity
 import com.example.frogreader.R
@@ -399,9 +400,6 @@ internal fun PdfReadingSurface(
             native?.onFastScrollTargetPageChanged = null
         }
     }
-    LaunchedEffect(ready, colors) {
-        if (ready) composeView.findPdfView(renderDocument)?.let { it.isAutoScrollingEnabled = false }
-    }
     val query by model.searchInput.collectAsStateWithLifecycle()
     var matchIndex by remember { mutableIntStateOf(0) }
     val search by model.search.collectAsStateWithLifecycle()
@@ -423,14 +421,12 @@ internal fun PdfReadingSurface(
     val undo = stringResource(R.string.quotes_bookmarks_undo)
     val selectionFailureMessage = stringResource(R.string.pdf_selection_error)
     LaunchedEffect(document) {
-        val failures = (document as? StabilizedPdfDocument)?.selectionFailures
-            ?: (document as? CompatibilityPdfDocument)?.selectionFailures
-        failures?.collect {
+        (document as? ReaderPdfDocument)?.selectionFailures?.collect {
             snackbar.showMessage(selectionFailureMessage, MessageTone.PROBLEM)
         }
     }
     val rawSelection = viewer.currentSelection
-    val selection = rawSelection.toActionTextSelection()
+    val selection = rawSelection as? TextSelection
     var noteDraft by notes.draft
     var viewedNoteId by notes.viewedId
     var pendingNoteId by notes.pendingId
@@ -739,7 +735,6 @@ internal fun PdfReadingSurface(
                 while (!sheet.hasDisplayContent(size)) withFrameNanos { }
             }
             sheet.nativeView?.takeIf { it.isAttachedToWindow && it.pdfDocument === sheet.document }?.let { native ->
-                native.isAutoScrollingEnabled = false
                 native.setHighlights(pageHighlights(targetPage..targetPage, true))
             }
             sheet.ready = true
@@ -770,7 +765,6 @@ internal fun PdfReadingSurface(
                 null
             }
             readyNative?.let { native ->
-                native.isAutoScrollingEnabled = false
                 continuousViewport.nativeView = native
                 continuousViewport.fallbackFitZoom = native.zoom
                 val cachedInfo = (document as? PdfSharedCacheDocument)?.cachedPageInfo(targetPage)

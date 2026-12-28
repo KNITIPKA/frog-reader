@@ -32,7 +32,7 @@ internal class PdfViewMouseActionHandler(pdfView: PdfView) : PdfViewExternalInpu
         if (event.action == MotionEvent.ACTION_DOWN) {
             pdfView.requestFocus()
         }
-        return pdfView.maybeDragSelection(event, isSourceMouse = true)
+        return pdfView.maybeDragSelection(event)
     }
 
     private companion object {

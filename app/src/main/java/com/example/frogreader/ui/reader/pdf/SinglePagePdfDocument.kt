@@ -21,6 +21,8 @@ import androidx.pdf.content.PdfPageGotoLinkContent
 import androidx.pdf.content.PdfPageLinkContent
 import androidx.pdf.content.SelectionBoundary
 import androidx.pdf.models.FormWidgetInfo
+import androidx.pdf.selection.text.PageText
+import androidx.pdf.selection.text.PageTextSource
 import androidx.pdf.view.PdfPageBitmapCache
 import androidx.pdf.view.PdfSharedCacheDocument
 import java.util.IdentityHashMap
@@ -38,7 +40,7 @@ import java.util.concurrent.Executor
 internal class SinglePagePdfDocument(
     private val delegate: PdfDocument,
     val sourcePageIndex: Int,
-) : PdfDocument by delegate, PdfSharedCacheDocument {
+) : PdfDocument by delegate, PdfSharedCacheDocument, PageTextSource {
     internal val sourceDocument: PdfDocument get() = delegate
 
     override val bitmapCache: PdfPageBitmapCache
@@ -105,6 +107,10 @@ internal class SinglePagePdfDocument(
         }
         return result
     }
+
+    override suspend fun pageText(page: Int): PageText? = (delegate as? PageTextSource)?.pageText(sourcePage(page))
+
+    override fun onTextUnavailable() { (delegate as? PageTextSource)?.onTextUnavailable() }
 
     override suspend fun getSelectionBounds(pageNumber: Int, start: PointF, stop: PointF): PageSelection? =
         delegate.getSelectionBounds(sourcePage(pageNumber), start, stop)?.toLocal()

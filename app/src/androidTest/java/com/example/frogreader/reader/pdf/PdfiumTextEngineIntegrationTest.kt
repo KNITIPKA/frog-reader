@@ -4,10 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.pdf.selection.text.PageText
+import androidx.pdf.selection.text.TextSpan
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.frogreader.data.pdf.compat.PdfTextBoundary
 import com.example.frogreader.data.pdf.compat.PdfTextProtocol
 import com.example.frogreader.data.pdf.compat.PdfTextRect
 import com.example.frogreader.data.pdf.compat.PdfiumTextEngine
@@ -38,23 +39,17 @@ class PdfiumTextEngineIntegrationTest {
                 assertTrue(content.text.contains("Frog Reader Café"))
                 val reader = engine.search(0, 300, 400, "reader").single()
                 assertTrue(reader.bounds.isNotEmpty())
-                val box = reader.bounds.first()
-                val caret = PdfTextBoundary(x = (box.left + box.right) / 2f, y = (box.top + box.bottom) / 2f)
-                val word = engine.selection(0, 300, 400, caret, caret)!!
-                assertEquals("Reader", word.text)
-                assertTrue(word.stop.index > word.start.index)
-                assertEquals("Restored character edges must not select an extra letter", "Reader",
-                    engine.selection(0, 300, 400, word.start, word.stop)!!.text)
-                val accent = engine.search(0, 300, 400, "Café").single()
-                val accentBox = accent.bounds.first()
-                val accentCaret = PdfTextBoundary(x = (accentBox.left + accentBox.right) / 2f,
-                    y = (accentBox.top + accentBox.bottom) / 2f)
-                assertEquals("Café", engine.selection(0, 300, 400, accentCaret, accentCaret)!!.text)
-                val all = engine.selection(0, 300, 400, PdfTextBoundary(index = 0),
-                    PdfTextBoundary(index = Int.MAX_VALUE))!!
-                assertTrue(all.text.contains("Frog Reader Café"))
-                assertTrue(all.text.contains("Next line"))
-                assertEquals(all, PdfTextProtocol.decodeSelection(PdfTextProtocol.encodeSelection(all)))
+                val glyphs = engine.glyphs(0, 300, 400)
+                val page = PageText.of(glyphs)!!
+                assertEquals("Reader", page.wordAt(reader.bounds.first()))
+                assertEquals("Café", page.wordAt(engine.search(0, 300, 400, "Café").single().bounds.first()))
+                val all = page.text(TextSpan(0, page.length))
+                assertTrue(all, all.contains("Frog Reader Café"))
+                assertTrue(all, all.contains("Next line"))
+                val part = PdfTextProtocol.decodeGlyphs(PdfTextProtocol.encodeGlyphs(glyphs, first = 5))
+                assertEquals(glyphs.size, part.total)
+                assertArrayEquals(glyphs.codes.copyOfRange(5, glyphs.size), part.codes)
+                assertArrayEquals(glyphs.boxes.copyOfRange(20, glyphs.boxes.size), part.boxes, 0f)
                 assertEquals(listOf(reader), PdfTextProtocol.decodeMatches(PdfTextProtocol.encodeMatches(listOf(reader))))
             }
             assertArrayEquals(before, sha256(file))
@@ -76,10 +71,8 @@ class PdfiumTextEngineIntegrationTest {
                             assertTrue("Search highlight must overlap rendered text after CropBox and Rotate", match.bounds.all {
                                 hasDarkPixels(bitmap, it)
                             })
-                            val box = match.bounds.first()
-                            val caret = PdfTextBoundary(x = (box.left + box.right) / 2f,
-                                y = (box.top + box.bottom) / 2f)
-                            assertEquals("Reader", engine.selection(0, page.width, page.height, caret, caret)!!.text)
+                            val text = PageText.of(engine.glyphs(0, page.width, page.height))!!
+                            assertEquals("Reader", text.wordAt(match.bounds.first()))
                         } finally { bitmap.recycle() }
                     }
                 }
@@ -94,7 +87,7 @@ class PdfiumTextEngineIntegrationTest {
             val engine = PdfiumTextEngine(descriptor(file), null)
             assertTrue(engine.pageContent(0, 300, 400).text.isEmpty())
             assertTrue(engine.search(0, 300, 400, "Frog").isEmpty())
-            assertNull(engine.selection(0, 300, 400, PdfTextBoundary(), PdfTextBoundary(Int.MAX_VALUE)))
+            assertNull(PageText.of(engine.glyphs(0, 300, 400)))
             engine.close()
             engine.close()
             try {
@@ -133,6 +126,9 @@ class PdfiumTextEngineIntegrationTest {
             }
         } finally { file.delete() }
     }
+
+    private fun PageText.wordAt(box: PdfTextRect): String =
+        text(wordAt((box.left + box.right) / 2f, (box.top + box.bottom) / 2f, reach = 1f)!!)
 
     private fun fixture(rotateAndCrop: Boolean = false, imageOnly: Boolean = false): File {
         val content = if (imageOnly) "0.5 g 60 100 80 120 re f" else

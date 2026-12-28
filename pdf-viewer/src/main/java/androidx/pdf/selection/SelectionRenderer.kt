@@ -19,164 +19,88 @@ package androidx.pdf.selection
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Paint.Style
+import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.PorterDuff.Mode
-import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
-import androidx.annotation.VisibleForTesting
 import androidx.pdf.PdfRect
 import androidx.pdf.R
 import androidx.pdf.view.PdfPageColorStyle
-import kotlin.math.roundToInt
 
-/**
- * Draws content-selection related UI to a [Canvas]. UI state required for drawing, including the
- * [Canvas], and selection state are provided externally; this class is stateless.
- */
-internal class SelectionRenderer(
-    private val context: Context,
-    private val rightHandleFactory: () -> Drawable = {
-        requireNotNull(context.getDrawable(R.drawable.selection_drag_handle_right)).also {
-            it.colorFilter =
-                PorterDuffColorFilter(
-                    context.getColor(R.color.pdf_viewer_selection_handles),
-                    Mode.SRC_ATOP,
-                )
-        }
-    },
-    private val leftHandleFactory: () -> Drawable = {
-        requireNotNull(context.getDrawable(R.drawable.selection_drag_handle_left)).also {
-            it.colorFilter =
-                PorterDuffColorFilter(
-                    context.getColor(R.color.pdf_viewer_selection_handles),
-                    Mode.SRC_ATOP,
-                )
-        }
-    },
-) {
-    private var rightHandleCache: Drawable? = null
-    private var leftHandleCache: Drawable? = null
-    private var darkPageMode: Boolean = false
-    private var darkHandleColor: Int = PdfPageColorStyle.DEFAULT_DARK_HANDLE_COLOR
-    private val darkBoundsPaint =
-        Paint().apply {
-            style = Style.FILL
-            xfermode = PorterDuffXfermode(Mode.SCREEN)
-            color = PdfPageColorStyle.DEFAULT_DARK_SELECTION_COLOR
-            isAntiAlias = true
-            isDither = true
-        }
+/** Draws the selection on a page: the marked text and the two handles. */
+internal class SelectionRenderer(private val context: Context) {
+    private val density = context.resources.displayMetrics.density
+    private var darkPageMode = false
 
-    private val rightHandle: Drawable
-        get() = rightHandleCache ?: rightHandleFactory().also {
-            applyHandleTint(it)
-            rightHandleCache = it
-        }
-
-    private val leftHandle: Drawable
-        get() = leftHandleCache ?: leftHandleFactory().also {
-            applyHandleTint(it)
-            leftHandleCache = it
-        }
-
-    internal fun setColorStyle(style: PdfPageColorStyle) {
-        val handleChanged = darkPageMode != style.invert ||
-            (style.invert && darkHandleColor != style.selectionHandleColor)
-        darkPageMode = style.invert
-        darkHandleColor = style.selectionHandleColor
-        darkBoundsPaint.color = style.selectionColor
-        if (handleChanged) {
-            rightHandleCache?.let(::applyHandleTint)
-            leftHandleCache?.let(::applyHandleTint)
-        }
-    }
-
-    private fun applyHandleTint(drawable: Drawable) {
-        val tint = if (darkPageMode) darkHandleColor else context.getColor(R.color.pdf_viewer_selection_handles)
-        drawable.colorFilter = PorterDuffColorFilter(tint, Mode.SRC_ATOP)
-    }
-
-    fun drawSelectionOnPage(
-        model: SelectionModel,
-        pageNum: Int,
-        canvas: Canvas,
-        locationInView: RectF,
-        currentZoom: Float,
-    ) {
-        // Draw the bounds first so the handles appear on top of them
-        model.documentSelection.selectedContents[pageNum]?.forEach {
-            it.bounds.forEach { drawBoundsOnPage(canvas, it, locationInView) }
-        }
-
-        // TODO(b/441196273): Drag handles for modifying a selection are currently only supported
-        // for selections that consist exclusively of text. For mixed-content or non-text
-        // selections, the handles are disabled as this functionality is not yet supported.
-        if (model.documentSelection.containsOnlyTextSelections) {
-            model.startBoundary.let {
-                val startLoc = it.location
-                if (startLoc.pageNum == pageNum) {
-                    val pointInView =
-                        PointF(locationInView.left + startLoc.x, locationInView.top + startLoc.y)
-                    drawHandleAtPosition(canvas, pointInView, isRight = it.isRtl, currentZoom)
-                }
-            }
-
-            model.endBoundary.let {
-                val endLoc = it.location
-                if (endLoc.pageNum == pageNum) {
-                    val pointInView =
-                        PointF(locationInView.left + endLoc.x, locationInView.top + endLoc.y)
-                    drawHandleAtPosition(canvas, pointInView, isRight = !it.isRtl, currentZoom)
-                }
-            }
-        }
-    }
-
-    private fun drawHandleAtPosition(
-        canvas: Canvas,
-        pointInView: PointF,
-        isRight: Boolean,
-        currentZoom: Float,
-    ) {
-        // The sharp point of the handle is found at a particular point in the image - (25%, 10%)
-        // for the right handle, and (75%, 10%) for a left handle. We apply these as negative
-        // margins so that the handle's point is at the point specified
-        val relativePointLocX = if (isRight) -0.25f else -0.75f
-        val relativePointLocY = -0.10f
-        val drawable = if (isRight) rightHandle else leftHandle
-        // Don't draw ridiculously large selection handles at low zoom levels
-        val scale = minOf(1 / currentZoom, 0.5f)
-        val left = pointInView.x + relativePointLocX * drawable.intrinsicWidth * scale
-        val top = pointInView.y + relativePointLocY * drawable.intrinsicHeight * scale
-        drawable.setBounds(
-            left.roundToInt(),
-            top.roundToInt(),
-            (left + drawable.intrinsicWidth * scale).roundToInt(),
-            (top + drawable.intrinsicHeight * scale).roundToInt(),
-        )
-        drawable.draw(canvas)
-    }
-
-    private fun drawBoundsOnPage(canvas: Canvas, bounds: PdfRect, pageLocationInView: RectF) {
-        val boundsRect = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
-        boundsRect.offset(pageLocationInView.left, pageLocationInView.top)
-        canvas.drawRect(boundsRect, if (darkPageMode) darkBoundsPaint else BOUNDS_PAINT)
-    }
-}
-
-/**
- * Note the use of [Mode.MULTIPLY], which means this paint will darken the light areas of the
- * destination, but leave dark areas unchanged, like a fluorescent highlighter
- */
-@VisibleForTesting
-internal val BOUNDS_PAINT =
-    Paint().apply {
-        style = Style.FILL
+    private val lightTextPaint = Paint().apply {
         xfermode = PorterDuffXfermode(Mode.MULTIPLY)
         setARGB(255, 160, 215, 255)
         isAntiAlias = true
-        isDither = true
     }
+    private val darkTextPaint = Paint().apply {
+        xfermode = PorterDuffXfermode(Mode.SCREEN)
+        color = PdfPageColorStyle.DEFAULT_DARK_SELECTION_COLOR
+        isAntiAlias = true
+    }
+    private val handlePaint = Paint().apply {
+        color = context.getColor(R.color.pdf_viewer_selection_handles)
+        isAntiAlias = true
+    }
+    private val path = Path()
+
+    internal fun setColorStyle(style: PdfPageColorStyle) {
+        darkPageMode = style.invert
+        darkTextPaint.color = style.selectionColor
+        handlePaint.color =
+            if (style.invert) style.selectionHandleColor else context.getColor(R.color.pdf_viewer_selection_handles)
+    }
+
+    /** The canvas is scaled by [zoom]; [page] is where the page lies on it. */
+    fun drawSelectionOnPage(model: SelectionModel, pageNum: Int, canvas: Canvas, page: RectF, zoom: Float, withHandles: Boolean) {
+        model.pages[pageNum]?.bounds?.let { drawText(it, canvas, page) }
+        if (!withHandles) return
+        for (edge in SelectionEdge.entries) {
+            val boundary = model.boundary(edge)
+            if (boundary.location.pageNum == pageNum) drawHandle(boundary, edge, canvas, page, zoom)
+        }
+    }
+
+    /** As one shape: where the boxes of two close lines overlap the color must not double. */
+    private fun drawText(boxes: List<PdfRect>, canvas: Canvas, page: RectF) {
+        path.rewind()
+        for (box in boxes) {
+            path.addRect(page.left + box.left, page.top + box.top, page.left + box.right, page.top + box.bottom, Path.Direction.CW)
+        }
+        canvas.drawPath(path, if (darkPageMode) darkTextPaint else lightTextPaint)
+    }
+
+    /** The same drop as in books: a circle below the line with one corner pointing at the letter. */
+    private fun drawHandle(boundary: UiSelectionBoundary, edge: SelectionEdge, canvas: Canvas, page: RectF, zoom: Float) {
+        val radius = handleRadius(boundary, zoom) / zoom
+        val x = page.left + boundary.location.x
+        val y = page.top + boundary.location.y
+        val center = if (boundary.hangsRight(edge)) x + radius else x - radius
+        canvas.drawCircle(center, y + radius, radius, handlePaint)
+        canvas.drawRect(minOf(x, center), y, maxOf(x, center), y + radius, handlePaint)
+    }
+
+    /** In pixels. Beside small print a full-size handle would hide the next two lines. */
+    private fun handleRadius(boundary: UiSelectionBoundary, zoom: Float): Float =
+        (boundary.lineHeight * zoom * RADIUS_OF_LINE).coerceIn(MIN_RADIUS_DP * density, MAX_RADIUS_DP * density)
+
+    /** From the point of a handle to the middle of its round part, in pixels. */
+    fun handleCenter(boundary: UiSelectionBoundary, edge: SelectionEdge, zoom: Float): PointF {
+        val radius = handleRadius(boundary, zoom)
+        return PointF(if (boundary.hangsRight(edge)) radius else -radius, radius)
+    }
+
+    /** Handles hang outwards, clear of the selected text. */
+    private fun UiSelectionBoundary.hangsRight(edge: SelectionEdge) = (edge == SelectionEdge.END) != isRtl
+
+    private companion object {
+        const val RADIUS_OF_LINE = .6f
+        const val MIN_RADIUS_DP = 7f
+        const val MAX_RADIUS_DP = 10f
+    }
+}

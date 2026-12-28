@@ -45,7 +45,6 @@ import com.example.frogreader.ui.reader.pdf.pdfChromeTapObserver
 import com.example.frogreader.ui.reader.pdf.pdfNoteAt
 import com.example.frogreader.ui.reader.pdf.PdfSelectionToolbar
 import com.example.frogreader.ui.reader.pdf.openReaderPdfDocument
-import com.example.frogreader.ui.reader.pdf.toActionTextSelection
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import kotlinx.coroutines.CancellationException
@@ -98,7 +97,7 @@ class PdfSelectionTestActivity : ComponentActivity() {
         setContent {
             FrogReaderTheme(theme = AppTheme.WHITE, dynamicColor = false) {
                 val state = rememberPdfViewerState()
-                val selected = state.currentSelection.toActionTextSelection()
+                val selected = state.currentSelection as? androidx.pdf.selection.model.TextSelection
                 val colors = readerColors(AppTheme.WHITE)
                 var viewport by remember { mutableStateOf(IntSize.Zero) }
                 var draft by remember { mutableStateOf<QuoteNoteDraft?>(null) }
