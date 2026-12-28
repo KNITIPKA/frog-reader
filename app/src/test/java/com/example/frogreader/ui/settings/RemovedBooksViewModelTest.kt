@@ -10,7 +10,7 @@ import com.example.frogreader.data.StagedImport
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookMetadata
-import com.example.frogreader.ui.library.ConflictChoice
+import com.example.frogreader.data.importing.ConflictChoice
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

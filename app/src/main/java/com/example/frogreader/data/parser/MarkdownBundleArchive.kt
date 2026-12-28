@@ -397,7 +397,7 @@ private fun ByteBuffer.uint(offset: Int) = getInt(offset).toLong() and 0xfffffff
 private fun unsafePathCharacter(char: Char): Boolean =
     char.isISOControl() || char in '\u202a'..'\u202e' || char in '\u2066'..'\u2069'
 
-internal fun copyMarkdownBundleBytes(input: InputStream, output: OutputStream, limit: Long, crc: CRC32? = null): Long {
+internal fun copyMarkdownBundleBytes(input: InputStream, output: OutputStream, limit: Long, crc: CRC32? = null, onChunk: () -> Unit = {}): Long {
     val buffer = ByteArray(32 * 1024)
     var total = 0L
     while (true) {
@@ -407,6 +407,7 @@ internal fun copyMarkdownBundleBytes(input: InputStream, output: OutputStream, l
         output.write(buffer, 0, count)
         crc?.update(buffer, 0, count)
         total += count
+        onChunk()
     }
 }
 

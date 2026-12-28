@@ -101,6 +101,10 @@ internal val ColorScheme.dockSurface: Color get() = blended[this]?.dock ?: when 
 /** A card that says something went wrong: the page's own card with a breath of red, so the text on it stays the usual color. */
 internal val ColorScheme.problemSurface: Color get() = lerp(cardSurface, error, .14f)
 
+/** Buttons of the Add menu, which lies on [librarySurface]. The dark containers are too close to that panel to show an edge. */
+internal val ColorScheme.menuControl: Color
+    get() = if (surface.luminance() > .5f) lerp(librarySurface, surfaceContainerHigh, .56f) else lerp(librarySurface, onSurface, .08f)
+
 /** Rows and buttons lying on a floating panel. */
 internal val ColorScheme.sheetControl: Color get() = lerp(floatingSurface, surfaceContainerHighest, .74f)
 

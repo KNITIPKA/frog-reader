@@ -27,6 +27,8 @@ import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.StatsRepository
 import com.example.frogreader.data.diagnostics.ReaderDiagnosticsTracker
 import com.example.frogreader.data.backup.BackupRepository
+import com.example.frogreader.data.importing.ImportQueue
+import com.example.frogreader.data.importing.ScanFolderMemory
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.update.GitHubUpdates
 import com.example.frogreader.data.update.createUpdateBackend
@@ -40,6 +42,10 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val bookRepository: BookRepository by lazy { BookRepository(this, asyncInitialLoad = true) }
+    /** Adds books for as long as the app lives, whatever page is open. */
+    internal val importQueue by lazy { ImportQueue(bookRepository, importScope) }
+    internal val scanFolder by lazy { ScanFolderMemory(this, bookRepository, importScope) { importQueue.state.first { it == null } } }
+    private val importScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
     val statsRepository: StatsRepository by lazy { StatsRepository(this, asyncInitialLoad = true) }
     val readingTraces: ReadingTraceRepository by lazy { ReadingTraceRepository(filesDir) }

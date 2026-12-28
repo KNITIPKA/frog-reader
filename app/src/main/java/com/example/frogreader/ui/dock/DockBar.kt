@@ -1,5 +1,9 @@
 package com.example.frogreader.ui.dock
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -154,7 +158,10 @@ private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enab
                 // Gone before it is too narrow to be a button, so no slivers are left at the ends.
                 alpha = ((size.width - 10.dp.toPx()) / 26.dp.toPx()).coerceIn(0f, 1f)
             }
-            .drawBehind { drawRect(tile.container(colors)) }
+            .drawBehind {
+                drawRect(tile.container(colors))
+                item.ring?.let { drawRing(it, tile.ink(colors)) }
+            }
             .then(action)
             .semantics {
                 (item.description ?: item.label)?.let { contentDescription = it }
@@ -205,6 +212,16 @@ private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enab
             label?.beside(fits)
         }
     }
+}
+
+private fun DrawScope.drawRing(ring: DockRing, ink: Color) {
+    val strength = ring.strength().coerceIn(0f, 1f)
+    if (strength <= 0f) return
+    val line = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+    val side = 40.dp.toPx() * (.86f + .14f * strength)
+    val corner = Offset((size.width - side) / 2f, (size.height - side) / 2f)
+    drawArc(ink, 0f, 360f, false, corner, Size(side, side), .2f * strength, line)
+    drawArc(ink, -90f, 360f * ring.amount().coerceIn(.02f, 1f), false, corner, Size(side, side), strength, line)
 }
 
 private enum class DockPart { ICON, LABEL, OLD_ICON, OLD_LABEL }

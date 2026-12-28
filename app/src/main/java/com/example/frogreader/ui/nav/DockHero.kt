@@ -73,6 +73,7 @@ internal fun DockMorphContainer(
     onLibrary: Boolean,
     heroReveal: () -> Float,
     importExpanded: Boolean,
+    adding: AddingBooks,
     cardColor: Color,
     isLight: Boolean,
     onDismiss: () -> Unit,
@@ -333,7 +334,12 @@ internal fun DockMorphContainer(
                         if (menuMounted) {
                             DockAddMenu(
                                 enabled = importExpanded,
+                                adding = adding,
                                 morphProgress = { morph.value },
+                                onScanLast = {
+                                    onDismiss()
+                                    adding.onScanLast()
+                                },
                                 onAddBook = {
                                     onDismiss()
                                     onAddBook()

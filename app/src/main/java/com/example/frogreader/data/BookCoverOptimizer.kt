@@ -21,6 +21,7 @@ internal object BookCoverOptimizer {
     const val MAX_HEIGHT_PX = 1350
     const val SKIP_REENCODE_BELOW_BYTES = 64 * 1024
     private const val WEBP_QUALITY = 84
+    private const val MAX_DECODED_PIXELS = 16_000_000L
 
     internal data class EncodedImage(
         val bytes: ByteArray,
@@ -130,6 +131,8 @@ internal object BookCoverOptimizer {
         while (srcW / (sampleSize * 2) >= MAX_WIDTH_PX && srcH / (sampleSize * 2) >= MAX_HEIGHT_PX) {
             sampleSize *= 2
         }
+        // A picture a few hundred points wide and a hundred thousand tall passes the test above.
+        while (srcW.toLong() / sampleSize * (srcH / sampleSize) > MAX_DECODED_PIXELS) sampleSize *= 2
         val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions) ?: return null
         var scaled: Bitmap? = null

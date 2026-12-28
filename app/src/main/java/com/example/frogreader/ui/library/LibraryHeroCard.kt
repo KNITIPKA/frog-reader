@@ -134,6 +134,7 @@ internal fun HeroCard(
             Box(
                 modifier = Modifier
                     .size(40.dp, 60.dp)
+                    .then(coverPlace(book.id, 7.dp))
                     .shadow(
                         elevation = 3.dp,
                         shape = coverShape,

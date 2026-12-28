@@ -1,13 +1,6 @@
 package com.example.frogreader.e2e
 
-import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.model.Book
-import com.example.frogreader.data.model.BookFormat
-import com.example.frogreader.ui.library.LibraryMessage
-import com.example.frogreader.ui.library.LibraryViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -91,16 +84,6 @@ class Tier2BoundaryCornerCasesTest {
         }
 
         assertTrue(errorCaught)
-    }
-
-    @Test
-    fun testBoundary_InvalidURIs() = runBlocking {
-        val testRepo = TestBookRepository()
-        val viewModel = LibraryViewModel(testRepo)
-
-        // Passing null URI should be ignored silently without state change or crash
-        viewModel.importBook(null)
-        assertEquals(false, viewModel.importing.value)
     }
 
     @Test

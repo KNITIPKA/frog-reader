@@ -270,8 +270,10 @@ internal class MobiDoc(
     companion object {
         fun open(file: File): MobiDoc = open(file, ReaderResourceLimits.DEFAULT)
 
-        fun open(file: File, limits: ReaderResourceLimits): MobiDoc {
-            val source = FilePdbSource(file)
+        fun open(file: File, limits: ReaderResourceLimits): MobiDoc = open(FilePdbSource(file), limits)
+
+        /** Takes ownership of [source]. */
+        fun open(source: PdbSource, limits: ReaderResourceLimits): MobiDoc {
             val pdb = try {
                 PdbFile(source, limits)
             } catch (e: Throwable) {

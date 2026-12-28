@@ -116,7 +116,7 @@ internal fun BookAboutCard(
     }
 }
 
-private data class EditionFact(
+internal data class EditionFact(
     val label: String,
     val value: String,
     val copyable: Boolean = false,
@@ -219,7 +219,7 @@ internal fun BookDetailsAndFileSection(
 }
 
 @Composable
-private fun EditionFactRow(fact: EditionFact) {
+internal fun EditionFactRow(fact: EditionFact) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptic = LocalFrogHaptics.current

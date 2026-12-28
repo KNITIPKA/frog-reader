@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.nav
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,7 +50,9 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.components.rememberPagerPillInteraction
 import com.example.frogreader.ui.dock.DockEdgePadding
 import com.example.frogreader.ui.dock.DockHost
+import com.example.frogreader.data.importing.ImportState
 import com.example.frogreader.ui.dock.DockItem
+import com.example.frogreader.ui.dock.DockRing
 import com.example.frogreader.ui.dock.DockSpec
 import com.example.frogreader.ui.dock.DockTone
 import com.example.frogreader.ui.dock.FrogDock
@@ -80,7 +83,7 @@ internal fun FrogMainScaffold(
     selectedTab: NavTab,
     onTabSelected: (NavTab) -> Unit,
     tabProgress: () -> Float = { if (selectedTab == NavTab.PROFILE) 1f else 0f },
-    importing: Boolean,
+    adding: AddingBooks = remember { AddingBooks() },
     importExpanded: Boolean,
     onImportExpandedChange: (Boolean) -> Unit,
     onAddBook: () -> Unit,
@@ -128,7 +131,7 @@ internal fun FrogMainScaffold(
     val retiring = home && !waiting && !shown && !profileActive && !held.tabs && !libraryCollapsed
     val spec = when {
         waiting || retiring -> held.spec
-        home -> homeDock(selectedTab, pill, importing, menuExpanded) { onImportExpandedChange(!menuExpanded) }
+        home -> homeDock(selectedTab, pill, adding.state, menuExpanded) { onImportExpandedChange(!menuExpanded) }
         else -> published ?: DockSpec.None
     }
     SideEffect {
@@ -232,6 +235,7 @@ internal fun FrogMainScaffold(
                         else (1f - tabProgress()).coerceIn(0f, 1f) * (1f - away.value.coerceIn(0f, 1f))
                     },
                     importExpanded = menuExpanded,
+                    adding = adding,
                     cardColor = scheme.dockSurface,
                     isLight = light,
                     onDismiss = { onImportExpandedChange(false) },
@@ -258,17 +262,29 @@ private class HeldDock {
 
 @Composable
 private fun homeDock(
-    selectedTab: NavTab, pill: PagerPillInteraction, importing: Boolean, menuExpanded: Boolean, onAdd: () -> Unit,
+    selectedTab: NavTab, pill: PagerPillInteraction, importing: ImportState?, menuExpanded: Boolean, onAdd: () -> Unit,
 ): DockSpec {
     // One reversible timeline keeps the icon and both colors in sync on rapid taps.
     val open = animateFloatAsState(if (menuExpanded) 1f else 0f, FrogMotion.move(.002f), label = "quickAddProgress")
+    val fraction = importing?.fraction
+    val present = animateFloatAsState(if (fraction != null) 1f else 0f, FrogMotion.fade(.004f), label = "importRingPresence")
+    // It leaves as far as it got: full after the last book, and where it was when it is stopped.
+    val filled = remember { Animatable(0f) }
+    LaunchedEffect(fraction) {
+        if (fraction == null) return@LaunchedEffect
+        if (present.value < .05f) filled.snapTo(0f)
+        filled.animateTo(fraction, FrogMotion.fill(.002f))
+    }
+    val ring = remember { DockRing({ filled.value }, { present.value }) }
     return DockSpec(listOf(
         DockItem("library", frogIcon(R.drawable.ic_fr_book_open), stringResource(R.string.nav_library),
             selected = selectedTab == NavTab.LIBRARY, selection = { 1f - pill.progress() }, onClick = { pill.select(0) }),
-        DockItem("add", frogIcon(R.drawable.ic_fr_plus), label = null, tone = DockTone.ADD, busy = importing,
+        DockItem("add", frogIcon(R.drawable.ic_fr_plus), label = null, tone = DockTone.ADD,
+            busy = importing != null && fraction == null && !menuExpanded, ring = ring,
             width = 56.dp, selection = { open.value }, turn = { 45f * open.value },
             description = stringResource(if (menuExpanded) R.string.fab_menu_close else R.string.fab_menu_open),
-            state = stringResource(if (menuExpanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed),
+            state = importing?.let { importProgressText(it) }
+                ?: stringResource(if (menuExpanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed),
             onClick = onAdd),
         DockItem("profile", frogIcon(R.drawable.ic_fr_user), stringResource(R.string.nav_profile),
             selected = selectedTab == NavTab.PROFILE, selection = { pill.progress() }, onClick = { pill.select(1) }),

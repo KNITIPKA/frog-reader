@@ -43,6 +43,10 @@ enum EntryError {
 impl EpubZip {
     fn open(path: &Path, max_entries: usize, max_declared: u64) -> Result<Self, OpenError> {
         let file = File::open(path).map_err(|_| OpenError::Archive)?;
+        Self::from_file(file, max_entries, max_declared)
+    }
+
+    fn from_file(file: File, max_entries: usize, max_declared: u64) -> Result<Self, OpenError> {
         let archive = ZipArchive::new(BufReader::new(file)).map_err(|_| OpenError::Archive)?;
         if archive.len() > max_entries {
             return Err(OpenError::EntryCount);
@@ -183,24 +187,69 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustEpubZipNative_open
             return Ok(0);
         }
         let path: String = env.get_string(&path).map_err(|e| e.to_string())?.into();
-        let archive =
-            match EpubZip::open(Path::new(&path), max_entries as usize, max_declared as u64) {
-                Ok(archive) => archive,
-                Err(OpenError::EntryCount) => return Ok(-1),
-                Err(OpenError::DeclaredBytes) => return Ok(-2),
-                Err(OpenError::Archive) => return Ok(0),
-            };
-        let Ok(mut sessions) = sessions().lock() else {
-            return Ok(0);
-        };
-        if sessions.live.len() == MAX_SESSIONS || sessions.last == i64::MAX {
+        Ok(register(EpubZip::open(
+            Path::new(&path),
+            max_entries as usize,
+            max_declared as u64,
+        )))
+    })
+}
+
+/// Reads a picked file in place. The descriptor stays with the caller: the archive keeps its own copy.
+#[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_engine_RustEpubZipNative_openFd(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    fd: jint,
+    max_entries: jint,
+    max_declared: jlong,
+) -> jlong {
+    call_jni(&mut env, 0, |_| {
+        if fd < 0 || max_entries <= 0 || max_declared < 0 {
             return Ok(0);
         }
-        sessions.last += 1;
-        let handle = sessions.last;
-        sessions.live.insert(handle, Arc::new(Mutex::new(archive)));
-        Ok(handle)
+        let Some(file) = duplicate(fd) else {
+            return Ok(0);
+        };
+        Ok(register(EpubZip::from_file(
+            file,
+            max_entries as usize,
+            max_declared as u64,
+        )))
     })
+}
+
+#[cfg(unix)]
+fn duplicate(fd: jint) -> Option<File> {
+    use std::os::fd::BorrowedFd;
+    // SAFETY: the caller holds the descriptor open for the whole call, and only a duplicate is kept.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    borrowed.try_clone_to_owned().ok().map(File::from)
+}
+
+#[cfg(not(unix))]
+fn duplicate(_fd: jint) -> Option<File> {
+    None
+}
+
+/// The handle of an opened archive, or the code of the limit it broke.
+fn register(opened: Result<EpubZip, OpenError>) -> jlong {
+    let archive = match opened {
+        Ok(archive) => archive,
+        Err(OpenError::EntryCount) => return -1,
+        Err(OpenError::DeclaredBytes) => return -2,
+        Err(OpenError::Archive) => return 0,
+    };
+    let Ok(mut sessions) = sessions().lock() else {
+        return 0;
+    };
+    if sessions.live.len() == MAX_SESSIONS || sessions.last == i64::MAX {
+        return 0;
+    }
+    sessions.last += 1;
+    let handle = sessions.last;
+    sessions.live.insert(handle, Arc::new(Mutex::new(archive)));
+    handle
 }
 
 #[no_mangle]

@@ -1,10 +1,15 @@
 package com.example.frogreader.ui.library
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
@@ -40,8 +45,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -117,76 +120,13 @@ private val SidePadding = 16.dp
 
 private val BottomInset = 20.dp
 
-/**
- * Which shelf, if any, has just been created and still owes the user an
- * arrival animation.
- *
- * A holder rather than a bare `String?` so the tiles can read it themselves.
- * Read at the `items` call site instead, creating one folder would invalidate
- * every book tile on screen twice.
- */
-@Stable
-internal class ShelfPopState {
-    /**
-     * The book or folder that has just appeared, so it can grow into place
-     * while the tiles around it slide aside. Books use it too now: one arriving
-     * from outside the app should be visible as an arrival, not just be there
-     * the next time you look.
-     */
-    var entryId by mutableStateOf<String?>(null)
-}
-
 /** What the grid showed last. Not state: it is written and read in the same composition. */
 private class FoundEntries {
     var list: List<LibraryEntry>? = null
 }
 
-/** Scale a brand-new folder grows from. */
-internal const val ShelfPopFrom = 0.62f
-
 /** How small the entries get while the grid turns into a list behind them. */
 private const val ModeSwapScale = 0.92f
-
-internal val IdleArrivalState: State<Float> = mutableStateOf(1f)
-
-/**
- * The arrival animation for [entryId], or a flat `1f` for every entry that has
- * been there all along — so existing items allocate no [Animatable] or
- * [LaunchedEffect] when scrolling or switching between grid and list modes.
- */
-@Composable
-internal fun rememberEntryArrival(
-    entryId: String,
-    pop: ShelfPopState,
-    // A cover lands like a small thing. A row as wide as the screen does not bounce.
-    spec: AnimationSpec<Float> = FrogMotion.pop(.001f),
-): State<Float> {
-    val justCreated = pop.entryId == entryId
-    val animating = remember(entryId) { mutableStateOf(justCreated) }
-    if (justCreated && !animating.value) {
-        animating.value = true
-    }
-    if (!animating.value) return IdleArrivalState
-
-    val arrival = remember(entryId) { Animatable(0f) }
-
-    LaunchedEffect(justCreated) {
-        if (justCreated) {
-            // The tile can compose a frame before the new id reaches us — the
-            // shelf flow and the callback are separate trips to the main
-            // thread — so start from scratch rather than trust the initial.
-            arrival.snapTo(0f)
-            arrival.animateTo(1f, spec)
-            pop.entryId = null
-        } else if (arrival.value != 1f) {
-            // A second folder created mid-animation cancels this effect. Never
-            // leave a tile stranded at two-thirds size.
-            arrival.animateTo(1f, spec)
-        }
-        animating.value = false
-    }
-    return arrival.asState()
-}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -381,7 +321,7 @@ internal fun LibraryScreen(
             // the entry rather than opening a panel with nothing behind it.
             ?: return@LaunchedEffect
         selection.clear()
-        pop.entryId = id
+        pop.add(id)
         renameOnOpen = true
         onOpenShelf(match)
         viewModel.consumeOpenShelfRequest()
@@ -566,52 +506,6 @@ internal fun LibraryScreen(
                     snackbarHostState.showMessage(resources.getString(R.string.shelf_update_failed), MessageTone.PROBLEM)
                 }
 
-                is LibraryMessage.Imported -> {
-                    haptics.confirm()
-                    snackbarHostState.showMessage(resources.getString(R.string.library_imported, message.title), MessageTone.DONE)
-                }
-
-                is LibraryMessage.Replaced -> {
-                    haptics.confirm()
-                    snackbarHostState.showMessage(resources.getString(R.string.library_replaced, message.title), MessageTone.DONE)
-                }
-
-                is LibraryMessage.Returned -> {
-                    haptics.confirm()
-                    snackbarHostState.showMessage(resources.getString(R.string.removed_returned, message.title), MessageTone.DONE)
-                }
-
-                is LibraryMessage.ImportedMany -> {
-                    if (message.failed > 0) haptics.reject() else haptics.confirm()
-                    snackbarHostState.showMessage(
-                        if (message.failed > 0) {
-                            context.pluralText(R.plurals.library_imported_many_partial, message.added, message.added, message.failed)
-                        } else {
-                            context.pluralText(R.plurals.library_imported_many, message.added, message.added)
-                        },
-                        if (message.failed > 0) MessageTone.PROBLEM else MessageTone.DONE,
-                    )
-                }
-
-                LibraryMessage.ImportCancelled -> {
-                    snackbarHostState.showMessage(resources.getString(R.string.library_import_cancelled), MessageTone.NOTE)
-                }
-
-                LibraryMessage.ImportFailed -> {
-                    haptics.reject()
-                    snackbarHostState.showMessage(resources.getString(R.string.library_import_failed), MessageTone.PROBLEM)
-                }
-
-                LibraryMessage.ImportFailedDrm -> {
-                    haptics.reject()
-                    snackbarHostState.showMessage(resources.getString(R.string.library_import_failed_drm), MessageTone.PROBLEM)
-                }
-
-                LibraryMessage.ImportFailedTooLarge -> {
-                    haptics.reject()
-                    snackbarHostState.showMessage(resources.getString(R.string.library_import_failed_too_large), MessageTone.PROBLEM)
-                }
-
                 is LibraryMessage.BundleRefreshed -> {
                     haptics.confirm()
                     val notesLabel = context.pluralText(
@@ -639,15 +533,56 @@ internal fun LibraryScreen(
         }
     }
 
-    // A book added from outside the app: hand its id to the grid so the tile
-    // grows into place, and clear it so a rotation does not replay the arrival.
-    val arrived by viewModel.arrived.collectAsStateWithLifecycle()
-    LaunchedEffect(arrived) {
-        val id = arrived ?: return@LaunchedEffect
-        pop.entryId = id
-        viewModel.consumeArrival()
+    ImportReports(viewModel.imports, snackbarHostState)
+    viewModel.imports?.let { ImportProblems(it, snackbarHostState) }
+    val arrivals = rememberCoroutineScope()
+    // The grid holds on to the tile it began with, so whatever comes in above it would come in unseen. At the
+    // very top the new books are what there is to look at. Anywhere else the page stays where it is.
+    val laidOut = remember { arrayOf(visibleEntries) }
+    SideEffect {
+        val before = laidOut[0]
+        if (before === visibleEntries) return@SideEffect
+        laidOut[0] = visibleEntries
+        val first = visibleEntries.firstOrNull()?.id ?: return@SideEffect
+        val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+        if (atTop && before.none { it.id == first }) gridState.requestScrollToItem(0)
     }
 
+    // A single book is what the user is waiting for, so the library goes to it, whatever was on the screen.
+    // A folder of them grows in quietly: whoever has scrolled away or opened something stays where they are.
+    val flight = LocalCoverFlight.current
+    val arrival = viewModel.imports?.arrival?.collectAsStateWithLifecycle()?.value
+    val shownEntries by rememberUpdatedState(visibleEntries)
+    LaunchedEffect(arrival) {
+        val now = arrival ?: return@LaunchedEffect
+        val keys = now.ids
+        viewModel.imports?.consumeArrival(keys)
+        if (flight?.flying != true) pop.add(keys)
+        arrivals.launch {
+            if (now.single) {
+                viewModel.setQuery("")
+                category = 0
+                openShelfId = null
+                openBundleId = null
+                selection.clear()
+                val book = keys.single()
+                fun place() = shownEntries.indexOfFirst { entry ->
+                    (entry as? LibraryEntry.BookEntry)?.book?.id == book ||
+                        (entry as? LibraryEntry.ShelfEntry)?.shelf?.bookIds?.contains(book) == true
+                }
+                // The new list reaches the grid within a few frames. The latest book may also be the card in the dock.
+                val index = withTimeoutOrNull(400) { snapshotFlow { place() }.first { it >= 0 } } ?: 0
+                val seen = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                if (index == 0) showFirstEntry() else if (!seen) gridState.requestScrollToItem(index)
+                flight?.land(book)
+            }
+            // Books that never came into view must not grow in days later, when someone scrolls there.
+            delay(1_500)
+            pop.done(keys)
+        }
+    }
+
+    // Going from grid to list changes the column count and every tile's
     // shape. Done in one frame it reads as a stutter, so fade the entries out,
     // relayout while they are invisible, and fade them back — the Material
     // fade-through. `renderMode` is what is actually on screen; `viewMode` is
@@ -1019,7 +954,7 @@ internal fun LibraryScreen(
                     val reportHero by rememberUpdatedState(onHeroChange)
                     val heroKey = heroDismissKey(heroBook)
                     val onDismissHero by rememberUpdatedState {
-                        pop.entryId = heroBook.id
+                        pop.add(heroBook.id)
                         viewModel.dismissHero(heroBook)
                     }
                     DisposableEffect(heroKey, accent) {

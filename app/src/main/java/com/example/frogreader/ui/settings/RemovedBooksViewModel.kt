@@ -12,10 +12,10 @@ import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.DuplicateOf
 import com.example.frogreader.data.ImportMode
 import com.example.frogreader.data.model.Book
-import com.example.frogreader.ui.library.ConflictChoice
-import com.example.frogreader.ui.library.ConflictPrompt
-import com.example.frogreader.ui.library.ImportConflict
-import com.example.frogreader.ui.library.conflictFor
+import com.example.frogreader.data.importing.ConflictChoice
+import com.example.frogreader.data.importing.ConflictPrompt
+import com.example.frogreader.data.importing.ImportConflict
+import com.example.frogreader.data.importing.conflictFor
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable

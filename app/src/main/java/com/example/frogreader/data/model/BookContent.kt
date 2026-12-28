@@ -31,6 +31,9 @@ class BookMetadata(
 ) {
     /** Derived import result, seeded into a rebuildable cache after the file is committed. */
     internal var pdfOutline: PdfOutline? = null
+
+    /** Shown before a PDF is added. The library counts pages itself once the book is opened. */
+    internal var pdfPages: Int? = null
 }
 
 /**

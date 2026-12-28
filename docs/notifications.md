@@ -6,9 +6,11 @@ editor), saved quotes/bookmarks, profile-save errors and reader/translation erro
 Screen owners retain `SnackbarHostState`, event handling and Undo results.
 
 - Show one with `SnackbarHostState.showMessage(text, tone, action)`, not with
-  Material's `showSnackbar`. The tone picks the icon: `DONE`, `REMOVED`, `NOTE`,
-  `PROBLEM`. An action returns `true` when pressed and makes the message stay 10 s.
-- The text must say what really happened. If nothing changed, say so with `NOTE`.
+  Material's `showSnackbar`. The tone picks the icon: `DONE`, `READING`, `REMOVED`,
+  `NOTE`, `PROBLEM`. `DONE` is only for messages without an action: a check beside a button looked like "confirm". An action returns `true` when pressed and makes the message stay 10 s.
+- The text must say what really happened, in as few words as it takes. If nothing changed, say so with `NOTE`.
+- Adding books ends with one message, however many there were. If some files did not become books,
+  it says how many, and Details opens a panel with their names and reasons, in the order they were picked.
 - The card is as wide as its text, up to 560 dp, with a 20 dp radius, 16 dp side
   margins, `floatingSurface` and a soft shadow, without an outline. The icon lies on
   a 34 dp chip in `highlightSurface`, or in `error` colors for a problem.

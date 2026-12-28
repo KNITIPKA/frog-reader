@@ -1,4 +1,4 @@
-package com.example.frogreader.ui.library
+package com.example.frogreader.data.importing
 
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.DuplicateMatch
@@ -68,10 +68,7 @@ internal suspend fun BookRepository.conflictFor(
 /**
  * Lets an import stop and show the user the book before adding it.
  *
- * For files arriving from outside — a tap in a browser, a messenger, a file
- * manager. Those used to land in the library unannounced and open straight
- * into the reader, so a mis-tap silently became a book, and a book the user
- * meant to look at first was decided for them.
+ * One file is a decision still being made: a mis-tap in a browser or a messenger must not silently become a book.
  */
 class ImportOffer {
 
@@ -108,13 +105,8 @@ class ImportOffer {
 /**
  * Lets an import stop and wait for an answer.
  *
- * The import loop is the queue: it suspends in place on [ask] and the next file
- * is not even staged until this one is settled. That is why there is no queue
- * class here — one would only be a second, disagreeing account of where the run
- * has got to.
- *
- * Everything is touched from one coroutine on the main dispatcher, so none of
- * it is synchronized.
+ * Belongs to one lane of [ImportQueue], which suspends in place on [ask]. Everything is touched from one
+ * coroutine on the main dispatcher, so none of it is synchronized.
  */
 class ConflictPrompt {
 

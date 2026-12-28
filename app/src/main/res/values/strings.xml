@@ -13,6 +13,8 @@
     <string name="fab_import_book_sub">EPUB, PDF, FB2, Markdown &amp; more</string>
     <string name="fab_scan_folder_short">Scan device folder</string>
     <string name="fab_scan_folder_sub">Find books and Markdown vaults</string>
+    <string name="fab_scan_folder_sub_short">Books and vaults</string>
+    <string name="fab_scan_again">Scan %1$s again</string>
     <string name="fab_new_folder_sub">Group books in your library</string>
     <string name="fab_add_queue">Add to queue</string>
     <string name="fab_log_book">Log a book</string>
@@ -21,7 +23,19 @@
     <string name="library_import_failed_drm">This book is copy-protected (DRM) and can\'t be opened.</string>
     <string name="library_import_failed_too_large">This text file is too large. The limit is 64 MB.</string>
     <string name="library_replaced">“%1$s” was replaced</string>
-    <string name="library_import_cancelled">Nothing was added</string>
+    <string name="library_import_failed_gone">Couldn\'t open this file. It may have been moved or deleted.</string>
+    <string name="library_import_failed_space">Not enough free space on this phone to add books.</string>
+    <string name="library_returned">“%1$s” is back in your library</string>
+    <string name="import_reason_drm">Copy-protected (DRM)</string>
+    <string name="import_reason_too_large">Too large</string>
+    <string name="import_reason_gone">Moved, deleted or no longer accessible</string>
+    <string name="import_reason_space">Not enough free space on this phone</string>
+    <string name="import_reason_unreadable">Damaged, or not a book</string>
+    <string name="import_file_unnamed">Unnamed file</string>
+    <!-- Progress in the Add menu -->
+    <string name="import_progress">Adding %1$d of %2$d</string>
+    <string name="import_reading">Reading file…</string>
+    <string name="import_stop">Stop</string>
 
     <!-- A book opened from another app, shown before it is kept -->
     <string name="preview_add">Add to library</string>
@@ -590,7 +604,7 @@
     <string name="scan_section_found">Found in this folder</string>
     <string name="scan_state_reading">Reading…</string>
     <string name="scan_add_none">Select books to add</string>
-    <string name="scan_adding">Adding %1$d of %2$d…</string>
+    <string name="scan_known_section">Already in your library · %1$d</string>
     <string name="scan_state_in_library">Already in your library</string>
     <string name="scan_state_similar">Looks like a book you have</string>
     <string name="scan_state_failed">Couldn\'t read this file</string>

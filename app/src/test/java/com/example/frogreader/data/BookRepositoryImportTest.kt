@@ -9,10 +9,6 @@ import com.example.frogreader.data.model.anchorText
 import com.example.frogreader.data.parser.BookTooLargeException
 import com.example.frogreader.data.parser.TextBookParser
 import com.example.frogreader.data.model.ReadingProgress
-import com.example.frogreader.ui.library.ScanFolderState
-import com.example.frogreader.ui.library.ScanRow
-import com.example.frogreader.ui.library.ScanRowState
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
@@ -213,10 +209,10 @@ class BookRepositoryImportTest {
 
         val shelf = coroutineScope {
             val firstCommit = async {
-                repository.commitImportToShelf(first, ImportMode.New, ImportShelfDestination.New(" Fantasy "))
+                checkNotNull(repository.commitImport(first, ImportMode.New, ImportShelfDestination.New(" Fantasy ")).shelf)
             }
             val secondCommit = async {
-                repository.commitImportToShelf(second, ImportMode.New, ImportShelfDestination.New("fantasy"))
+                checkNotNull(repository.commitImport(second, ImportMode.New, ImportShelfDestination.New("fantasy")).shelf)
             }
             firstCommit.await().also { assertEquals(it, secondCommit.await()) }
         }
@@ -228,44 +224,6 @@ class BookRepositoryImportTest {
     }
 
     @Test
-    fun `folder scan moves a selected identical file to the target shelf without importing another copy`() = runTest {
-        picked = fb2()
-        val repository = repository()
-        val book = repository.commitImport(repository.stageImport(anyUri), ImportMode.New)
-        val previous = repository.createShelf(listOf(book.id), "Previous")
-        val scan = ScanFolderState(repository, this, testDir)
-        try {
-            scan.chooseShelf(ImportShelfDestination.New(" Fantasy "))
-            scan.rows += ScanRow(
-                id = "duplicate",
-                uri = anyUri,
-                name = picked.name,
-                format = BookFormat.FB2,
-                sizeBytes = picked.length(),
-                lastModifiedMillis = 0L,
-                title = book.title,
-                state = ScanRowState.IN_LIBRARY,
-                match = DuplicateMatch.SAME_FILE,
-                selected = true,
-            )
-            val finished = CompletableDeferred<Pair<Int, Int>>()
-            scan.addSelected { added, failed -> finished.complete(added to failed) }
-
-            assertEquals(1 to 0, finished.await())
-            assertEquals(listOf(book.id), repository.books.value.map { it.id })
-            assertTrue(repository.shelves.value.single { it.id == previous.id }.bookIds.isEmpty())
-            val target = repository.shelves.value.single { it.name == "Fantasy" }
-            assertEquals(listOf(book.id), target.bookIds)
-            assertEquals(ImportShelfDestination.Existing(target.id), scan.shelfDestination)
-            assertFalse(scan.rows.single().selected)
-            assertEquals(1, booksDir.listFiles()?.size)
-            assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
-        } finally {
-            scan.dispose()
-        }
-    }
-
-    @Test
     fun `import to a removed shelf fails without leaving a book or its file behind`() = runTest {
         picked = fb2()
         val repository = repository()
@@ -274,7 +232,7 @@ class BookRepositoryImportTest {
         val staged = repository.stageImport(anyUri)
 
         val failure = runCatching {
-            repository.commitImportToShelf(staged, ImportMode.New, ImportShelfDestination.Existing(shelf.id))
+            checkNotNull(repository.commitImport(staged, ImportMode.New, ImportShelfDestination.Existing(shelf.id)).shelf)
         }.exceptionOrNull()
 
         assertTrue(failure is IOException)

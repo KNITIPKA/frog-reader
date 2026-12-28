@@ -36,6 +36,8 @@ import coil3.compose.AsyncImage
 import com.example.frogreader.R
 import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.model.Book
+import com.example.frogreader.data.importing.ConflictChoice
+import com.example.frogreader.data.importing.ImportConflict
 import com.example.frogreader.data.normalizeForMatch
 import com.example.frogreader.ui.components.FrogSheet
 import com.example.frogreader.ui.components.SheetHeading

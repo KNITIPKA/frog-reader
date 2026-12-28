@@ -47,7 +47,10 @@ object MobiParser {
         parseMetadata(file, ReaderResourceLimits.DEFAULT)
 
     internal fun parseMetadata(file: File, limits: ReaderResourceLimits): BookMetadata =
-        MobiDoc.open(file, limits).use { doc ->
+        parseMetadata(FilePdbSource(file), limits)
+
+    internal fun parseMetadata(source: PdbSource, limits: ReaderResourceLimits): BookMetadata =
+        MobiDoc.open(source, limits).use { doc ->
         val main = doc.kf8 ?: doc.mobi6
         val mainCharset = main.mobi?.charset ?: Charsets.UTF_8
         val backupCharset = doc.mobi6.mobi?.charset ?: Charsets.UTF_8

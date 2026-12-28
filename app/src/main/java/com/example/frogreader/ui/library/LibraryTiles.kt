@@ -93,40 +93,29 @@ internal fun BookGridTile(
 ) {
     val tileRadius = gridTileCorner(columns)
     val tileShape = RoundedCornerShape(tileRadius)
-    if (book.isMarkdownBundle) {
-        VaultGridTile(book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
-            columns, selecting, selected, onClick, onLongClick, modifier)
-        return
-    }
-
     // A book that has just been added grows into its slot while the tiles
     // around it slide aside — the same arrival a new folder gets.
     val arrival = rememberEntryArrival(book.id, pop)
-    val arrivalAnimating = arrival !== IdleArrivalState
+    if (book.isMarkdownBundle) {
+        VaultGridTile(book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
+            columns, selecting, selected, onClick, onLongClick, modifier.arriving(arrival), coverPlace(book.id, tileRadius))
+        return
+    }
+
     val percent = book.libraryReadPercent
     val press = remember { MutableInteractionSource() }
     val origin = rememberBookOrigin(book.id)
     val ring = selectionAmount(selected)
 
     Column(
-        modifier = (if (arrivalAnimating) {
-            modifier.graphicsLayer {
-                // Grows from ShelfPopFrom into place. A layer, so the arrival
-                // costs a draw and not a re-measure of the row it lands in.
-                val progress = arrival.value
-                scaleX = ShelfPopFrom + (1f - ShelfPopFrom) * progress
-                scaleY = ShelfPopFrom + (1f - ShelfPopFrom) * progress
-                alpha = progress.coerceIn(0f, 1f)
-            }
-        } else {
-            modifier
-        }).preparesBook(origin).pressScale(press).tileClick(press, onClick, onLongClick),
+        modifier = modifier.arriving(arrival).preparesBook(origin).pressScale(press).tileClick(press, onClick, onLongClick),
     ) {
         val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .then(coverPlace(book.id, tileRadius))
                 .bookOrigin(origin, tileRadius)
                 .clip(tileShape)
                 .drawWithContent {
@@ -441,14 +430,13 @@ internal fun BookListRow(
     seriesLabel: String? = null,
 ) {
     val rowShape = libraryRowShape(first, last)
+    val arrival = rememberEntryArrival(book.id, pop, FrogMotion.move(.001f))
     if (book.isMarkdownBundle) {
         VaultListRow(book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
-            compact, rowShape, baseColor, selecting, selected, onClick, onLongClick, modifier)
+            compact, rowShape, baseColor, selecting, selected, onClick, onLongClick, modifier.arriving(arrival), coverPlace(book.id, 7.dp))
         return
     }
 
-    val arrival = rememberEntryArrival(book.id, pop, FrogMotion.move(.001f))
-    val arrivalAnimating = arrival !== IdleArrivalState
     val press = remember { MutableInteractionSource() }
     val origin = rememberBookOrigin(book.id)
     val scheme = MaterialTheme.colorScheme
@@ -458,18 +446,7 @@ internal fun BookListRow(
 
     Box(
         modifier = modifier
-            .let { base ->
-                if (arrivalAnimating) {
-                    base.graphicsLayer {
-                        val progress = arrival.value
-                        scaleX = ShelfPopFrom + (1f - ShelfPopFrom) * progress
-                        scaleY = ShelfPopFrom + (1f - ShelfPopFrom) * progress
-                        alpha = progress.coerceIn(0f, 1f)
-                    }
-                } else {
-                    base
-                }
-            }
+            .arriving(arrival)
             .fillMaxWidth()
             .preparesBook(origin)
             .pressScale(press)
@@ -494,6 +471,7 @@ internal fun BookListRow(
             Box(
                 modifier = Modifier
                     .size(if (compact) 32.dp else 38.dp, if (compact) 46.dp else 56.dp)
+                    .then(coverPlace(book.id, 7.dp))
                     .clip(RoundedCornerShape(7.dp)),
             ) {
                 BookCover(book = book, coverFile = coverFile, titleSize = 7.sp, padding = 6.dp)

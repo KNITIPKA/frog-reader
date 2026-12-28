@@ -58,7 +58,6 @@ private fun ProfilePreview(name: String, theme: AppTheme) {
             topLevel = true,
             selectedTab = NavTab.PROFILE,
             onTabSelected = {},
-            importing = false,
             importExpanded = menuExpanded,
             onImportExpandedChange = { menuExpanded = it },
             onAddBook = {},

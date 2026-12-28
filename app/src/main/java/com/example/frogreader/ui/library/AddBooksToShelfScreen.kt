@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.library
 
+import com.example.frogreader.ui.components.sheetRowShape
 import com.example.frogreader.ui.motion.rememberLast
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,22 +14,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,9 +54,7 @@ import com.example.frogreader.ui.dock.ScreenDock
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
-import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.theme.cardSurface
-import com.example.frogreader.ui.theme.highlightSurface
 
 /**
  * Pick books to put on a shelf.
@@ -107,62 +102,14 @@ internal fun AddBooksToShelfScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .texturedBackground(scheme.surface)
-                .imePadding(),
+        PickerPage(
+            title = stringResource(R.string.shelf_add_books),
+            subtitle = shelfName,
+            query = query,
+            onQueryChange = { query = it },
+            searchHint = stringResource(R.string.shelf_add_books_search),
+            onClose = onDismiss,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(WindowInsets.statusBarsIgnoringVisibility.asPaddingValues())
-                    .padding(bottom = 14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.shelf_add_books),
-                            fontSize = 23.sp,
-                            lineHeight = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.3).sp,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = shelfName,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(frogIcon(R.drawable.ic_fr_x), stringResource(R.string.dup_action_cancel),
-                            Modifier.size(20.dp), tint = scheme.onSurface)
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                FrogSearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    hint = stringResource(R.string.shelf_add_books_search),
-                    containerColor = scheme.cardSurface,
-                    corner = 14.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                )
-            }
-
             val list = rememberLazyListState()
             val lastQuery = remember { arrayOf(query) }
             if (lastQuery[0] != query) {
@@ -176,17 +123,17 @@ internal fun AddBooksToShelfScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 14.dp,
                         bottom = 14.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(shown, key = { it.id }, contentType = { 0 }) { book ->
+                    itemsIndexed(shown, key = { _, book -> book.id }, contentType = { _, _ -> 0 }) { index, book ->
                         CandidateRow(
                             book = book,
                             coverFile = coverOf(book),
                             inShelf = shelfNameOf(book),
                             selected = book.id in picked,
+                            shape = sheetRowShape(index == 0, index == shown.lastIndex),
                             onToggle = {
                                 haptics.tick()
                                 if (!picked.remove(book.id)) picked += book.id
@@ -237,6 +184,7 @@ private fun CandidateRow(
     coverFile: java.io.File?,
     inShelf: String?,
     selected: Boolean,
+    shape: Shape,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -246,18 +194,18 @@ private fun CandidateRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .pressScale(press)
-            .clip(RoundedCornerShape(12.dp))
-            .animatedFill(scheme.highlightSurface.copy(alpha = if (selected) 1f else 0f))
+            .pressScale(press, 2.dp)
+            .clip(shape)
+            .background(scheme.cardSurface)
             .clickable(press, LocalIndication.current, onClick = onToggle)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
+            .padding(start = 11.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(width = 38.dp, height = 57.dp)
-                .clip(RoundedCornerShape(6.dp)),
+                .size(width = 38.dp, height = 56.dp)
+                .clip(RoundedCornerShape(7.dp)),
         ) {
             BookCover(book = book, coverFile = coverFile, titleSize = 7.sp, padding = 5.dp)
         }

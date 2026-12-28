@@ -52,7 +52,7 @@ private fun NavigationPreview(theme: AppTheme, selected: NavTab, progress: Float
         FrogMainScaffold(
             topLevel = true, selectedTab = selected, onTabSelected = {},
             tabProgress = { progress },
-            importing = false, importExpanded = false,
+            importExpanded = false,
             onImportExpandedChange = {}, onAddBook = {}, onScanFolder = {}, onNewShelf = {},
         ) {}
     }

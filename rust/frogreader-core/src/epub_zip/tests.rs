@@ -443,3 +443,23 @@ fn cached_image_reader_reads_bounds_probes_dimensions_and_invalidates_on_replace
         Some(png2)
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_borrowed_descriptor_is_read_in_place_and_left_open() {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+
+    let scratch = Scratch::new();
+    let path = scratch.input("book.epub", &streamed_epub());
+    let mut picked = fs::File::open(&path).unwrap();
+    let file = super::duplicate(picked.as_raw_fd()).unwrap();
+    let mut archive = EpubZip::from_file(file, 10, 1_000_000).ok().unwrap();
+    assert_eq!(archive.read(0).ok().unwrap(), b"application/epub+zip");
+    drop(archive);
+
+    let mut byte = [0; 1];
+    use std::io::Seek;
+    picked.rewind().unwrap();
+    assert_eq!(picked.read(&mut byte).unwrap(), 1);
+}

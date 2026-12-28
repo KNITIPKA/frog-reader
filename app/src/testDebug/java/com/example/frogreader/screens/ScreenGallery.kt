@@ -657,6 +657,11 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "reader-bookmarks" to { readerBookmarks(app); readerBookmarksWhole(theme) },
         "book-closing" to { bookClosing(app) },
         "book-places" to { bookPlaces(app) },
+        "import-folder" to { importFolder(covers) },
+        "import-progress" to { importProgress(covers) },
+        "import-one" to { importOne(covers) },
+        "import-problems" to { importProblems(covers) },
+        "import-sizes" to { importSizes(covers) },
         "motion-library" to { motionLibrary() },
         "motion-vault" to { motionVault() },
         "motion-profile" to { motionProfile() },
@@ -735,6 +740,9 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             show { DockPagesDemo(theme, coverBytes = File(covers, "dune.jpg").takeIf { it.exists() }?.readBytes(), page = 0) }
             settle(1_500)
             shot("18_import")
+            show { DockPagesDemo(theme, coverBytes = File(covers, "dune.jpg").takeIf { it.exists() }?.readBytes(), page = 4) }
+            settle(1_500)
+            shot("18_import_pdf")
             show { DockPagesDemo(theme, null, page = 1) }
             settle(2_500)
             shot("18_scan")

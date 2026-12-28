@@ -173,7 +173,6 @@ private fun LibraryChrome(
             topLevel = true,
             selectedTab = NavTab.LIBRARY,
             onTabSelected = {},
-            importing = false,
             importExpanded = menuExpanded,
             onImportExpandedChange = { menuExpanded = it },
             onAddBook = {},

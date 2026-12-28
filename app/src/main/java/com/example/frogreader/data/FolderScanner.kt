@@ -8,12 +8,14 @@ import android.provider.DocumentsContract
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.parser.MarkdownBundleArchive
 import com.example.frogreader.data.parser.MarkdownFolderPacker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import java.io.IOException
 import java.util.Locale
 
 /** A book file found in a picked folder, before anything has been parsed. */
@@ -62,7 +64,9 @@ data class RootMarkdownFolderSummary(
 /** Streaming events emitted by [FolderScanner.scanTree]. */
 sealed interface FolderScanEvent {
     data class RootVaultDetected(val rootDocumentId: String, val folderName: String) : FolderScanEvent
-    data class BookFound(val candidate: ScanCandidate, val insideNestedVault: Boolean = false) : FolderScanEvent
+
+    /** The books of one directory together, so a folder of two hundred changes the list once. */
+    data class BooksFound(val candidates: List<ScanCandidate>) : FolderScanEvent
     data class NestedVaultFound(val vault: ScanVaultCandidate) : FolderScanEvent
     data class RootSummary(val summary: RootMarkdownFolderSummary) : FolderScanEvent
 }
@@ -77,12 +81,8 @@ sealed interface FolderScanEvent {
  * failure; on 13 and up scoped storage made them meaningless. It looked like a
  * feature and was dead code.
  *
- * The walk is deliberately split in two. Finding files is a directory listing
- * and takes milliseconds; working out a book's title, author and cover means
- * copying it out of the provider and parsing it, which takes about a second
- * each. Emitting the first as it goes lets the list appear at once and fill
- * itself in, instead of showing a spinner until every book on the device has
- * been parsed — which is what the old scan did, every time it was opened.
+ * Finding files is a directory listing and takes milliseconds. What each of them is gets worked out
+ * afterwards, one by one, so the list is there at once and fills itself in.
  */
 object FolderScanner {
 
@@ -101,81 +101,6 @@ object FolderScanner {
             .trim()
             .takeIf { it.isNotBlank() }
     }.getOrNull()
-
-    /**
-     * Every supported book under [treeUri], emitted as it is found.
-     *
-     * Breadth-first, so the books sitting directly in the folder the user
-     * picked appear before anything buried in subfolders — which is the order
-     * they are most likely to want.
-     */
-    fun enumerate(
-        context: Context,
-        treeUri: Uri,
-        maxDepth: Int = MAX_DEPTH,
-    ): Flow<ScanCandidate> = flow {
-        val root = DocumentsContract.getTreeDocumentId(treeUri)
-        val queue = ArrayDeque<Pair<String, Int>>()
-        // A tree can contain a shortcut back to a folder already visited, and
-        // some providers report one. Without this the walk never ends.
-        val seen = HashSet<String>()
-        queue += root to 0
-        seen += root
-
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-        )
-
-        while (queue.isNotEmpty()) {
-            currentCoroutineContext().ensureActive()
-            val (documentId, depth) = queue.removeFirst()
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-
-            // Each directory's cursor is drained and closed before descending,
-            // so a deep tree never holds more than one open at a time.
-            val found = ArrayList<ScanCandidate>()
-            val subdirectories = ArrayList<String>()
-            context.contentResolver.query(children, projection, null, null, null)?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
-                val dateColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-
-                while (cursor.moveToNext()) {
-                    currentCoroutineContext().ensureActive()
-                    val childId = cursor.getString(idColumn) ?: continue
-                    val name = cursor.getString(nameColumn) ?: continue
-                    if (name.startsWith('.')) continue
-
-                    if (cursor.getString(mimeColumn) == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        // The missing piece in the old scan: without asking for
-                        // the MIME type there was no way to tell a folder from a
-                        // file, so it never descended at all.
-                        if (depth < maxDepth && seen.add(childId)) subdirectories += childId
-                        continue
-                    }
-
-                    val format = inferFormat(name) ?: continue
-                    found += ScanCandidate(
-                        documentId = childId,
-                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId),
-                        name = name,
-                        format = format,
-                        sizeBytes = cursor.getLong(sizeColumn),
-                        lastModifiedMillis = cursor.getLong(dateColumn),
-                    )
-                }
-            }
-
-            found.forEach { emit(it) }
-            subdirectories.forEach { queue += it to depth + 1 }
-        }
-    }.flowOn(Dispatchers.IO)
 
     /**
      * Walks [treeUri] while detecting:
@@ -210,7 +135,7 @@ object FolderScanner {
         while (queue.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             val (documentId, relPrefix, depth) = queue.removeFirst()
-            val rawEntries = listDirectory(context, treeUri, documentId, requireReadable = depth == 0)
+            val rawEntries = listDirectory(context, treeUri, documentId, root = depth == 0)
             val hasObsidianMarker = rawEntries.any { it.isDir && it.name == OBSIDIAN_DIR_NAME }
 
             if (depth == 0 && hasObsidianMarker) {
@@ -231,7 +156,7 @@ object FolderScanner {
                     nestedVaultCount++
                     emit(FolderScanEvent.NestedVaultFound(vault))
                 }
-                nestedBooks.forEach { emit(FolderScanEvent.BookFound(it, insideNestedVault = true)) }
+                if (nestedBooks.isNotEmpty()) emit(FolderScanEvent.BooksFound(nestedBooks))
                 continue
             }
 
@@ -291,7 +216,7 @@ object FolderScanner {
                 )
             }
 
-            foundBooks.forEach { emit(FolderScanEvent.BookFound(it, insideNestedVault = false)) }
+            if (foundBooks.isNotEmpty()) emit(FolderScanEvent.BooksFound(foundBooks))
             subdirectories.forEach { queue += it }
         }
 
@@ -321,44 +246,50 @@ object FolderScanner {
         val lastModifiedMillis: Long,
     )
 
+    /**
+     * What lies in one directory. A provider may answer with any exception: for the [root] the whole scan has
+     * failed, while one closed or vanished subfolder is only skipped.
+     */
     private suspend fun listDirectory(
         context: Context,
         treeUri: Uri,
         documentId: String,
-        requireReadable: Boolean = false,
-    ): List<RawDirEntry> {
+        root: Boolean = false,
+    ): List<RawDirEntry> = try {
+        readDirectory(context, treeUri, documentId)
+            ?: if (root) throw IOException("Cannot read the selected folder.") else emptyList()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        if (root) throw error
+        emptyList()
+    }
+
+    private suspend fun readDirectory(context: Context, treeUri: Uri, documentId: String): List<RawDirEntry>? {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-        )
-        val result = ArrayList<RawDirEntry>()
-        val cursor = context.contentResolver.query(children, projection, null, null, null)
-            ?: if (requireReadable) throw SecurityException("Cannot read selected folder.") else return emptyList()
-        cursor.use { c ->
+        val cursor = context.contentResolver.query(children, DIRECTORY_COLUMNS, null, null, null) ?: return null
+        return cursor.use { c ->
             val idColumn = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameColumn = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeColumn = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val sizeColumn = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
-            val dateColumn = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            while (c.moveToNext()) {
-                currentCoroutineContext().ensureActive()
-                val childId = c.getString(idColumn) ?: continue
-                val name = c.getString(nameColumn) ?: continue
-                val isDir = c.getString(mimeColumn) == DocumentsContract.Document.MIME_TYPE_DIR
-                result += RawDirEntry(
-                    documentId = childId,
-                    name = name,
-                    isDir = isDir,
-                    sizeBytes = c.getLong(sizeColumn).coerceAtLeast(0L),
-                    lastModifiedMillis = c.getLong(dateColumn),
-                )
+            // A provider may leave these two out, and the books are still there.
+            val sizeColumn = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val dateColumn = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            buildList {
+                while (c.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
+                    add(
+                        RawDirEntry(
+                            documentId = c.getString(idColumn) ?: continue,
+                            name = c.getString(nameColumn) ?: continue,
+                            isDir = c.getString(mimeColumn) == DocumentsContract.Document.MIME_TYPE_DIR,
+                            sizeBytes = if (sizeColumn < 0) 0L else c.getLong(sizeColumn).coerceAtLeast(0L),
+                            lastModifiedMillis = if (dateColumn < 0) 0L else c.getLong(dateColumn),
+                        ),
+                    )
+                }
             }
         }
-        return result
     }
 
     private suspend fun scanNestedVaultSubtree(
@@ -491,6 +422,13 @@ object FolderScanner {
         prefs.edit { remove(LEGACY_KEY) }
     }
 
+    private val DIRECTORY_COLUMNS = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+    )
     private const val OBSIDIAN_DIR_NAME = ".obsidian"
     private val MOBI_EXTENSIONS = listOf(".mobi", ".prc", ".azw", ".azw3")
 

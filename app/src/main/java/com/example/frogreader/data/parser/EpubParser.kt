@@ -278,101 +278,102 @@ object EpubParser {
     fun parseMetadata(file: File): BookMetadata =
         parseMetadata(file, ReaderResourceLimits.DEFAULT)
 
-    internal fun parseMetadata(file: File, limits: ReaderResourceLimits): BookMetadata {
-        RustEpubArchive.open(file, limits).use { zip ->
-            val opfPath = findOpfPath(zip, limits)
-                ?: throw IllegalArgumentException("Not a valid EPUB: missing OPF")
-            val opfDir = opfPath.substringBeforeLast('/', "")
-            val opf = readOpf(zip, opfPath, limits)
+    internal fun parseMetadata(file: File, limits: ReaderResourceLimits): BookMetadata =
+        RustEpubArchive.open(file, limits).use { parseMetadata(it, limits) }
 
-            val title = opf.dcFields("title").firstOrNull()?.text?.trim()
+    internal fun parseMetadata(zip: RustEpubArchive, limits: ReaderResourceLimits): BookMetadata {
+        val opfPath = findOpfPath(zip, limits)
+            ?: throw IllegalArgumentException("Not a valid EPUB: missing OPF")
+        val opfDir = opfPath.substringBeforeLast('/', "")
+        val opf = readOpf(zip, opfPath, limits)
 
-            // EPUB 3 refinements: <meta refines="#id" property="…">value</meta>.
-            val metadata = opf.metadata.filter { it.tag.equals("meta", ignoreCase = true) }
-            fun refined(id: String, property: String): String? {
-                if (id.isEmpty()) return null
-                return metadata.firstOrNull {
-                    it.refines.removePrefix("#") == id && it.property.substringAfterLast(':') == property
-                }?.text?.trim()?.takeIf { it.isNotEmpty() }
+        val title = opf.dcFields("title").firstOrNull()?.text?.trim()
+
+        // EPUB 3 refinements: <meta refines="#id" property="…">value</meta>.
+        val metadata = opf.metadata.filter { it.tag.equals("meta", ignoreCase = true) }
+        fun refined(id: String, property: String): String? {
+            if (id.isEmpty()) return null
+            return metadata.firstOrNull {
+                it.refines.removePrefix("#") == id && it.property.substringAfterLast(':') == property
+            }?.text?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+        val authors = mutableListOf<String>()
+        val translators = mutableListOf<String>()
+        for (creator in opf.dcFields("creator")) {
+            val name = creator.text.trim().takeIf { it.isNotEmpty() } ?: continue
+            val role = creator.role.ifEmpty { refined(creator.id, "role").orEmpty() }
+            when {
+                role.isEmpty() || role.equals("aut", ignoreCase = true) -> authors += name
+                role.equals("trl", ignoreCase = true) -> translators += name
+                else -> Unit // editors, illustrators… stay out of the card
             }
+        }
+        for (contributor in opf.dcFields("contributor")) {
+            val name = contributor.text.trim().takeIf { it.isNotEmpty() } ?: continue
+            val role = contributor.role.ifEmpty { refined(contributor.id, "role").orEmpty() }
+            if (role.equals("trl", ignoreCase = true)) translators += name
+        }
 
-            val authors = mutableListOf<String>()
-            val translators = mutableListOf<String>()
-            for (creator in opf.dcFields("creator")) {
-                val name = creator.text.trim().takeIf { it.isNotEmpty() } ?: continue
-                val role = creator.role.ifEmpty { refined(creator.id, "role").orEmpty() }
-                when {
-                    role.isEmpty() || role.equals("aut", ignoreCase = true) -> authors += name
-                    role.equals("trl", ignoreCase = true) -> translators += name
-                    else -> Unit // editors, illustrators… stay out of the card
-                }
-            }
-            for (contributor in opf.dcFields("contributor")) {
-                val name = contributor.text.trim().takeIf { it.isNotEmpty() } ?: continue
-                val role = contributor.role.ifEmpty { refined(contributor.id, "role").orEmpty() }
-                if (role.equals("trl", ignoreCase = true)) translators += name
-            }
+        var isbn: String? = null
+        for (identifier in opf.dcFields("identifier")) {
+            val text = identifier.text.trim().takeIf { it.isNotEmpty() } ?: continue
+            isbn = when {
+                identifier.scheme.equals("ISBN", ignoreCase = true) -> text
+                text.startsWith("urn:isbn:", ignoreCase = true) ->
+                    text.substringAfterLast(':').trim()
+                looksLikeIsbn(text) -> text
+                else -> null
+            } ?: continue
+            break
+        }
 
-            var isbn: String? = null
-            for (identifier in opf.dcFields("identifier")) {
-                val text = identifier.text.trim().takeIf { it.isNotEmpty() } ?: continue
-                isbn = when {
-                    identifier.scheme.equals("ISBN", ignoreCase = true) -> text
-                    text.startsWith("urn:isbn:", ignoreCase = true) ->
-                        text.substringAfterLast(':').trim()
-                    looksLikeIsbn(text) -> text
-                    else -> null
-                } ?: continue
+        var series: String? = null
+        var seriesNumber: Float? = null
+        metadata.firstOrNull { it.name.equals("calibre:series", ignoreCase = true) }
+            ?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { name ->
+                series = name
+                seriesNumber = metadata.firstOrNull { it.name.equals("calibre:series_index", ignoreCase = true) }
+                    ?.content?.trim()?.toFloatOrNull()
+            }
+        if (series == null) {
+            for (meta in metadata) {
+                if (!meta.property.equals("belongs-to-collection", ignoreCase = true)) continue
+                val type = refined(meta.id, "collection-type")
+                if (type != null && !type.equals("series", ignoreCase = true)) continue
+                val name = meta.text.trim().takeIf { it.isNotEmpty() } ?: continue
+                series = name
+                seriesNumber = refined(meta.id, "group-position")?.toFloatOrNull()
                 break
             }
-
-            var series: String? = null
-            var seriesNumber: Float? = null
-            metadata.firstOrNull { it.name.equals("calibre:series", ignoreCase = true) }
-                ?.content?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { name ->
-                    series = name
-                    seriesNumber = metadata.firstOrNull { it.name.equals("calibre:series_index", ignoreCase = true) }
-                        ?.content?.trim()?.toFloatOrNull()
-                }
-            if (series == null) {
-                for (meta in metadata) {
-                    if (!meta.property.equals("belongs-to-collection", ignoreCase = true)) continue
-                    val type = refined(meta.id, "collection-type")
-                    if (type != null && !type.equals("series", ignoreCase = true)) continue
-                    val name = meta.text.trim().takeIf { it.isNotEmpty() } ?: continue
-                    series = name
-                    seriesNumber = refined(meta.id, "group-position")?.toFloatOrNull()
-                    break
-                }
-            }
-
-            val coverHref = findCoverHref(opf.manifest, metadata)
-            val coverBytes = coverHref
-                ?.let { zipEntry(zip, resolvePath(opfDir, it)) }
-                ?.let { zip.readOptional(it, limits.maxCoverBytes, "EPUB cover") }
-
-            return BookMetadata(
-                title = title,
-                author = authors.firstOrNull(),
-                coverBytes = coverBytes,
-                authors = authors,
-                genres = opf.dcFields("subject").map { it.text.trim() }.filter { it.isNotEmpty() },
-                series = series,
-                seriesNumber = seriesNumber,
-                publisher = opf.dcFields("publisher").firstOrNull()?.text
-                    ?.trim()?.takeIf { it.isNotEmpty() },
-                year = opf.dcFields("date").firstOrNull()?.text
-                    ?.let { Regex("""\d{4}""").find(it)?.value },
-                isbn = isbn,
-                translators = translators,
-                // Descriptions frequently carry HTML markup — flatten it.
-                description = opf.dcFields("description").firstOrNull()?.text
-                    ?.let { Jsoup.parse(it).text().trim() }?.takeIf { it.isNotEmpty() },
-                language = opf.dcFields("language").firstOrNull()?.text
-                    ?.trim()?.takeIf { it.isNotEmpty() },
-            )
         }
+
+        val coverHref = findCoverHref(opf.manifest, metadata)
+        val coverBytes = coverHref
+            ?.let { zipEntry(zip, resolvePath(opfDir, it)) }
+            ?.let { zip.readOptional(it, limits.maxCoverBytes, "EPUB cover") }
+
+        return BookMetadata(
+            title = title,
+            author = authors.firstOrNull(),
+            coverBytes = coverBytes,
+            authors = authors,
+            genres = opf.dcFields("subject").map { it.text.trim() }.filter { it.isNotEmpty() },
+            series = series,
+            seriesNumber = seriesNumber,
+            publisher = opf.dcFields("publisher").firstOrNull()?.text
+                ?.trim()?.takeIf { it.isNotEmpty() },
+            year = opf.dcFields("date").firstOrNull()?.text
+                ?.let { Regex("""\d{4}""").find(it)?.value },
+            isbn = isbn,
+            translators = translators,
+            // Descriptions frequently carry HTML markup — flatten it.
+            description = opf.dcFields("description").firstOrNull()?.text
+                ?.let { Jsoup.parse(it).text().trim() }?.takeIf { it.isNotEmpty() },
+            language = opf.dcFields("language").firstOrNull()?.text
+                ?.trim()?.takeIf { it.isNotEmpty() },
+        )
     }
 
     private fun Package.dcFields(localName: String): List<Metadata> =

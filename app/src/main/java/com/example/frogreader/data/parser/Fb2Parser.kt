@@ -1,5 +1,6 @@
 package com.example.frogreader.data.parser
 
+import com.example.frogreader.data.importing.withoutOwnKeys
 import com.example.frogreader.data.FrbModelCodec
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookMetadata
@@ -605,7 +606,7 @@ object Fb2Parser {
             translators = translators,
             description = description,
             language = language,
-            additionalMetadata = if (customInfo.isEmpty()) emptyMap() else customInfo.toMap(),
+            additionalMetadata = customInfo.withoutOwnKeys(),
         )
     }
 

@@ -1,5 +1,17 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.data.importing.withParsedMetadata
+import com.example.frogreader.data.importing.moveBookFile
+import com.example.frogreader.data.importing.importCoverId
+import com.example.frogreader.data.importing.cachePdfOutline
+import com.example.frogreader.data.importing.StagedMarkdownFolder
+import com.example.frogreader.data.importing.ImportStore
+import com.example.frogreader.data.importing.GroupCommit
+import com.example.frogreader.data.importing.CommittedImport
+import com.example.frogreader.data.importing.BookStaging
+import com.example.frogreader.data.importing.BookImporter
+import com.example.frogreader.data.importing.bounded
+import com.example.frogreader.data.importing.MAX_LINE_CHARS
 import com.example.frogreader.data.db.ReadingInterval
 import com.example.frogreader.data.db.splitDays
 import android.content.Context
@@ -7,6 +19,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.example.frogreader.data.importing.ScanFolderMemory
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -39,15 +53,9 @@ import com.example.frogreader.data.model.BookMetadata
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.DocumentLocation
 import com.example.frogreader.data.model.EditableBookMetadata
-import com.example.frogreader.data.model.MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_LINK_PREFIX
-import com.example.frogreader.data.model.MARKDOWN_BUNDLE_METADATA_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_NOTE_COUNT_KEY
-import com.example.frogreader.data.model.MARKDOWN_BUNDLE_ORIGIN_KEY
-import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY
-import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY
 import com.example.frogreader.data.model.MARKDOWN_BUNDLE_SYNCED_AT_KEY
-import com.example.frogreader.data.model.TXT_LAYOUT_KEY
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.data.model.PrivateQueueAttachment
 import com.example.frogreader.data.model.Quote
@@ -73,11 +81,8 @@ import com.example.frogreader.data.parser.MarkdownBundleArchive
 import com.example.frogreader.data.parser.MarkdownBundleInventory
 import com.example.frogreader.data.parser.MarkdownBundleBaseNote
 import com.example.frogreader.data.parser.MarkdownBundleParser
-import com.example.frogreader.data.parser.MarkdownFolderPackResult
-import com.example.frogreader.data.parser.MarkdownFolderPacker
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.TextBookParser
-import com.example.frogreader.data.parser.limitedTo
 import com.example.frogreader.data.parser.copyMarkdownBundleBytes
 import com.example.frogreader.data.parser.encodeMarkdownBundleAttachment
 import com.example.frogreader.data.parser.markdownBundleLinkSource
@@ -152,8 +157,6 @@ private const val STAGING_LIFETIME_MILLIS = 30L * 60 * 1000
 private const val SHARED_BOOK_LIFETIME_MILLIS = 7L * 24 * 60 * 60 * 1000
 private const val CAMERA_CACHE_LIFETIME_MILLIS = 24L * 60 * 60 * 1000
 
-/** The title a book gets when neither the file nor its name offers one. */
-private const val UNTITLED = "Untitled"
 
 /** Minimum interval between home-screen widget IPC refreshes during rapid page turns. */
 private const val WIDGET_REFRESH_THROTTLE_MILLIS = 1_500L
@@ -638,8 +641,8 @@ open class BookRepository(
         val keptCovers = allAssets.mapNotNullTo(HashSet()) { it.coverFileName }
         keptCovers += snap.readingLog.mapNotNull { it.coverFileName }
         val keptIds = allAssets.mapTo(HashSet()) { it.id }
-        booksDir.listFiles()?.forEach { if (it.name !in keptBooks) it.delete() }
-        coversDir.listFiles()?.forEach { if (it.name !in keptCovers) it.delete() }
+        booksDir.listFiles()?.forEach { if (it.name !in keptBooks && !importer.isArriving(it)) it.delete() }
+        coversDir.listFiles()?.forEach { if (it.name !in keptCovers && !importer.isArriving(it)) it.delete() }
         refreshCoverFileIndex()
         imagesDir.listFiles()?.forEach { if (it.isDirectory && it.name !in keptIds) it.deleteRecursively() }
         paginationCacheDir.listFiles()?.forEach {
@@ -1207,10 +1210,10 @@ open class BookRepository(
                 val file = File(booksDir, "$id.${BookParsers.bookFileExtension(staged.file)}")
                 var cover: String? = null
                 try {
-                    moveFile(staged.file, file)
+                    moveBookFile(staged.file, file)
                     FileOutputStream(file, true).use { it.fd.sync() }
                     cover = writeCover(importCoverId(id, staged.format), staged.coverBytes)
-                    cachePdfOutline(file, staged.contentHash, staged.metadata)
+                    cachePdfOutline(context, file, staged.contentHash, staged.metadata)
                     Book(
                         id, staged.title, staged.author, staged.format, file.name, cover,
                         addedAtMillis = System.currentTimeMillis(), contentHash = staged.contentHash,
@@ -1404,6 +1407,43 @@ open class BookRepository(
     open fun coverFileFor(book: Book): File? =
         resolveCoverFile(book.coverFileName)
 
+    /** How [staging] and [importer] reach the library. Overridden parts of this class are honoured. */
+    private val importStore = object : ImportStore {
+        private val library = this@BookRepository
+        override val context get() = library.context
+        override val filesRoot get() = library.filesRoot
+        override val booksDir get() = library.booksDir
+        override val coversDir get() = library.coversDir
+        override val imagesDir get() = library.imagesDir
+        override val shownBooks get() = library._books.value
+
+        override fun displayNameFor(uri: Uri) = library.displayNameFor(uri)
+        override fun openStream(uri: Uri) = library.openStream(uri)
+        override fun openDescriptor(uri: Uri) = library.openDescriptor(uri)
+        override suspend fun stageImport(uri: Uri) = library.stageImport(uri)
+        override suspend fun discardImport(staged: StagedImport) = library.discardImport(staged)
+        override suspend fun parseImportMetadata(file: File, format: BookFormat) = library.parseImportMetadata(file, format)
+        override suspend fun allBooks() = library.ensureLoadedSnapshotSuspend().books
+        override fun bookById(bookId: String) = library.bookById(bookId)
+        override fun bookFileFor(book: Book) = library.bookFileFor(book)
+        override fun findMarkdownBundleBySource(treeUri: Uri, folderDocId: String) =
+            library.findMarkdownBundleBySource(treeUri, folderDocId)
+        override suspend fun updateBooks(transform: (List<Book>) -> List<Book>) = library.updateBooks(transform = transform)
+        override suspend fun publishImportedBooks(
+            bookIds: List<String>,
+            destination: ImportShelfDestination?,
+            transform: (List<Book>) -> List<Book>,
+        ) = library.publishImportedBooks(bookIds, destination, transform)
+        override fun writeCover(name: String, bytes: ByteArray?) = library.writeCover(name, bytes)
+        override fun storeCover(name: String, bytes: ByteArray) = library.storeCover(name, bytes)
+        override fun recordCoverRemoved(fileName: String) = library.recordCoverRemoved(fileName)
+        override fun referencedQueueFiles() = library.referencedQueueFiles()
+        override fun referencedCovers() = library.referencedCovers()
+        override fun purgeDerived(bookId: String) = library.purgeDerived(bookId)
+    }
+    private val staging = BookStaging(importStore)
+    private val importer = BookImporter(importStore)
+
     /** Adds a book outright. Stage and commit in one call, for callers with no question to ask. */
     open suspend fun importBook(uri: Uri): Book {
         val staged = stageImport(uri)
@@ -1415,129 +1455,16 @@ open class BookRepository(
         }
     }
 
-    open suspend fun stageImport(uri: Uri): StagedImport = withContext(Dispatchers.IO) {
-        val stagingId = UUID.randomUUID().toString()
-        val temp = createTempFile("import-")
-        try {
-            val originalName = displayNameFor(uri)
-            val maxBytes = if (originalName?.endsWith(".mdzip", ignoreCase = true) == true) {
-                MarkdownBundleArchive.MAX_ARCHIVE_BYTES
-            } else ReaderResourceLimits.DEFAULT.maxArchiveDeclaredBytes
-            val plainText = originalName?.endsWith(".txt", ignoreCase = true) == true
-            openStream(uri).use { input ->
-                // One byte over the limit is enough to refuse a text file, however many gigabytes follow.
-                val source = if (plainText) input.limitedTo(TextBookParser.MAX_TXT_BYTES + 1) else input
-                temp.outputStream().use { copyMarkdownBundleBytes(source, it, maxBytes) }
-            }
+    open suspend fun stageImport(uri: Uri): StagedImport = staging.stage(uri)
 
-            val mimeType = runCatching { context?.contentResolver?.getType(uri) }.getOrNull()
-            // If the library still contains legacy uncompressed .fb2 files, capture the raw file
-            // fingerprint before auto-compression so re-imports still match SAME_FILE and backfill hashes.
-            val hasLegacyPlainFb2 = ensureLoadedSnapshotSuspend().books.any {
-                it.format == BookFormat.FB2 &&
-                    it.fileName != null &&
-                    !it.fileName.endsWith(".fb2.zip", ignoreCase = true)
-            }
-            val rawSize = temp.length()
-            val rawHash = if (hasLegacyPlainFb2 &&
-                rawSize in 1L..ReaderResourceLimits.DEFAULT.maxFb2Bytes &&
-                !BookParsers.isZippedFb2(temp)
-            ) {
-                ContentHash.of(temp)
-            } else {
-                null
-            }
-            val (format, stored) = BookParsers.detectAndStore(temp, stagingDir, stagingId, originalName, mimeType)
-            try {
-                val metadata = parseImportMetadata(stored, format)
-                val title = metadata.title?.takeIf { it.isNotBlank() }
-                    ?: originalName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
-                    ?: UNTITLED
-                val author = metadata.authors.takeIf { it.isNotEmpty() }?.joinToString(", ")
-                    ?: metadata.author
-                val hash = ContentHash.of(stored)
-                val size = stored.length()
+    /** Says what a file is, for a list. Reads it where it lies when it can, and copies it in when it cannot. */
+    open suspend fun inspectFile(uri: Uri): InspectedFile = staging.inspect(uri)
 
-                StagedImport(
-                    file = stored,
-                    metadata = metadata,
-                    format = format,
-                    title = title,
-                    author = author,
-                    contentHash = hash,
-                    sizeBytes = size,
-                    coverBytes = metadata.coverBytes,
-                    duplicateOf = findDuplicate(
-                        hash = hash,
-                        size = size,
-                        title = title,
-                        author = author,
-                        rawFb2Hash = if (format == BookFormat.FB2) rawHash else null,
-                        rawFb2Size = if (format == BookFormat.FB2 && rawHash != null) rawSize else null,
-                    ),
-                )
-            } catch (e: Exception) {
-                stored.delete()
-                throw e
-            }
-        } finally {
-            temp.delete()
-        }
-    }
+    internal open fun openDescriptor(uri: Uri): ParcelFileDescriptor? =
+        runCatching { context?.contentResolver?.openFileDescriptor(uri, "r") }.getOrNull()
 
-    open suspend fun inspectFile(uri: Uri): InspectedFile {
-        val staged = stageImport(uri)
-        try {
-            return InspectedFile(
-                format = staged.format,
-                title = staged.title,
-                author = staged.author,
-                coverBytes = staged.coverBytes,
-                contentHash = staged.contentHash,
-                sizeBytes = staged.sizeBytes,
-                duplicateOf = staged.duplicateOf,
-            )
-        } finally {
-            discardImport(staged)
-        }
-    }
-
-    protected open suspend fun parseImportMetadata(file: File, format: BookFormat): BookMetadata {
-        val fallback = BookParsers.parseMetadata(file, format)
-        if (format != BookFormat.PDF) return fallback
-        val owner = context ?: return fallback
-        var extracted = fallback
-        return try {
-            withTimeoutOrNull(20_000) {
-                com.example.frogreader.data.pdf.compat.PdfTextClient.connect(owner, Uri.fromFile(file), null).use { client ->
-                    extracted = client.importMetadata()
-                    extracted.pdfOutline = try {
-                        withTimeoutOrNull(3_000) { client.outline() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                    extracted
-                }
-            } ?: extracted
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            extracted
-        }
-    }
-
-    private suspend fun cachePdfOutline(file: File, hash: String?, metadata: BookMetadata) {
-        val outline = metadata.pdfOutline ?: return
-        val owner = context ?: return
-        try {
-            com.example.frogreader.data.pdf.PdfOutlineCache(owner).write(file, hash, outline)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-        }
-    }
+    protected open suspend fun parseImportMetadata(file: File, format: BookFormat): BookMetadata =
+        staging.parseMetadata(file, format)
 
     open suspend fun discardImport(staged: StagedImport) = withContext(Dispatchers.IO) {
         staged.file.delete()
@@ -1547,160 +1474,24 @@ open class BookRepository(
     open suspend fun commitImport(staged: StagedImport, mode: ImportMode): Book =
         commitImport(staged, mode, destination = null).book
 
-    internal suspend fun commitImportToShelf(
-        staged: StagedImport,
-        mode: ImportMode,
-        destination: ImportShelfDestination,
-    ): ImportShelfDestination.Existing = checkNotNull(commitImport(staged, mode, destination).shelf)
-
-    private data class CommittedImport(val book: Book, val shelf: ImportShelfDestination.Existing?)
-
-    private suspend fun commitImport(
+    internal suspend fun commitImport(
         staged: StagedImport,
         mode: ImportMode,
         destination: ImportShelfDestination?,
-    ): CommittedImport =
-        withContext(Dispatchers.IO) {
-            val match = if (mode == ImportMode.New) ensureLoadedSnapshotSuspend().books.singleOrNull {
-                it.archived && it.contentHash != null && it.contentHash == staged.contentHash
-            } else null
-            if (match != null) return@withContext commitOverBook(staged, match.id, destination)
-            when (mode) {
-                ImportMode.New, ImportMode.Clone -> commitAsNewBook(staged, destination)
-                is ImportMode.Replace -> commitOverBook(staged, mode.bookId, destination)
-            }
-        }
+    ): CommittedImport = importer.commit(staged, mode, destination)
 
-    private suspend fun commitAsNewBook(
-        staged: StagedImport,
+    internal suspend fun commitNewBooks(
+        group: List<StagedImport>,
         destination: ImportShelfDestination?,
-    ): CommittedImport {
-        val id = UUID.randomUUID().toString()
-        booksDir.mkdirs()
-        val stored = File(booksDir, "$id.${BookParsers.bookFileExtension(staged.file)}")
-        moveFile(staged.file, stored)
-        var coverFileName: String? = null
-        try {
-            coverFileName = writeCover(importCoverId(id, staged.format), staged.coverBytes)
-            val book = Book(
-                id = id,
-                title = staged.title,
-                author = staged.author,
-                format = staged.format,
-                fileName = stored.name,
-                coverFileName = coverFileName,
-                addedAtMillis = System.currentTimeMillis(),
-                contentHash = staged.contentHash,
-                sizeBytes = staged.sizeBytes,
-                genres = staged.metadata.genres,
-                series = staged.metadata.series,
-                seriesNumber = staged.metadata.seriesNumber,
-                publisher = staged.metadata.publisher,
-                year = staged.metadata.year,
-                isbn = staged.metadata.isbn,
-                translators = staged.metadata.translators,
-                description = staged.metadata.description,
-                language = staged.metadata.language,
-                additionalMetadata = staged.metadata.additionalMetadata.let {
-                    if (MarkdownBundleArchive.isBundle(stored)) {
-                        val withBundle = it + (MARKDOWN_BUNDLE_METADATA_KEY to "1")
-                        if (MARKDOWN_BUNDLE_ORIGIN_KEY in withBundle) withBundle
-                        else withBundle + (MARKDOWN_BUNDLE_ORIGIN_KEY to MarkdownBundleOrigin.MDZIP.wireValue)
-                    } else it
-                },
-            )
-            cachePdfOutline(stored, staged.contentHash, staged.metadata)
-            val shelf = publishImportedBook(id, destination) { listOf(book) + it }
-            return CommittedImport(book, shelf)
-        } catch (e: Exception) {
-            stored.delete()
-            coverFileName?.let {
-                File(coversDir, it).delete()
-                recordCoverRemoved(it)
-            }
-            throw e
-        }
-    }
+        newestAt: Long = System.currentTimeMillis(),
+    ): GroupCommit = importer.commitTogether(group, destination, newestAt)
 
-    private suspend fun commitOverBook(
-        staged: StagedImport,
-        bookId: String,
-        destination: ImportShelfDestination?,
-    ): CommittedImport {
-        val existing = bookById(bookId) ?: throw IOException("No such book")
-        booksDir.mkdirs()
-        val stamp = System.currentTimeMillis()
-        val stored = File(booksDir, "$bookId-$stamp.${BookParsers.bookFileExtension(staged.file)}")
-        moveFile(staged.file, stored)
+    internal suspend fun prepareCover(staged: StagedImport) = importer.prepareCover(staged)
 
-        val newCover = try {
-            if (staged.format == BookFormat.PDF && (!existing.generatePdfCover ||
-                    (staged.contentHash == existing.contentHash && existing.coverFileName != null))
-            ) null
-            else writeCover(importCoverId(bookId, staged.format) + "-$stamp", staged.coverBytes)
-        } catch (e: Exception) {
-            stored.delete()
-            throw e
-        }
+    internal suspend fun recheckDuplicate(staged: StagedImport) = staging.recheckDuplicate(staged)
 
-        // An FB2 is stored zipped, so the same file may carry the hash of either form.
-        val same = staged.duplicateOf?.let { it.match == DuplicateMatch.SAME_FILE && it.book.id == bookId } == true
-        val moved = !same && staged.contentHash != existing.contentHash
-        val inheritedCover = existing.coverFileName?.takeUnless {
-            moved && it.startsWith("$bookId-pdf-")
-        }
-        val coverAfter = newCover ?: inheritedCover
-        val pdfTransition = moved && (existing.format == BookFormat.PDF || staged.format == BookFormat.PDF)
-        val finder = if (moved && staged.format != BookFormat.PDF) finderFor(staged, stored, bookId) else null
-        val previousCovers = HashSet<String>()
-
-        val shelf = try {
-            cachePdfOutline(stored, staged.contentHash, staged.metadata)
-            publishImportedBook(bookId, destination) { books ->
-                if (books.none { it.id == bookId }) throw IOException("No such book")
-                books.map { book ->
-                    if (book.id != bookId) {
-                        book
-                    } else {
-                        book.coverFileName?.let(previousCovers::add)
-                        book.copy(archived = false).withParsedMetadata(
-                            metadata = staged.metadata,
-                            format = staged.format,
-                            fileName = stored.name,
-                            coverFileName = newCover ?: book.coverFileName?.takeUnless {
-                                moved && it.startsWith("$bookId-pdf-")
-                            },
-                            contentHash = staged.contentHash,
-                            sizeBytes = staged.sizeBytes,
-                        ).let {
-                            if (moved) it.movedTo(finder, pdf = pdfTransition, coverItems = if (coverAfter == null) 0 else 1)
-                                .withCurrentTxtLayout() else it
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            stored.delete()
-            newCover?.let {
-                File(coversDir, it).delete()
-                recordCoverRemoved(it)
-            }
-            throw e
-        }
-
-        existing.fileName?.takeIf { it != stored.name && it !in referencedQueueFiles() }
-            ?.let { File(booksDir, it).delete() }
-        val retainedCovers = referencedCovers()
-        previousCovers.filterNot { it in retainedCovers }.forEach {
-            File(coversDir, it).delete()
-            recordCoverRemoved(it)
-        }
-        purgeDerived(bookId)
-        return CommittedImport(bookById(bookId) ?: existing, shelf)
-    }
-
-    private suspend fun publishImportedBook(
-        bookId: String,
+    private suspend fun publishImportedBooks(
+        bookIds: List<String>,
         destination: ImportShelfDestination?,
         transform: (List<Book>) -> List<Book>,
     ): ImportShelfDestination.Existing? {
@@ -1708,7 +1499,7 @@ open class BookRepository(
         // can cancel. Otherwise the import's rollback could delete the committed book file.
         currentCoroutineContext().ensureActive()
         return withContext(NonCancellable) {
-            val assignment = destination?.let { ShelfImportAssignment(bookId, it) }
+            val assignment = destination?.let { ShelfImportAssignment(bookIds, it) }
             updateBooks(assignment, transform)
             assignment?.shelf
         }
@@ -1719,7 +1510,7 @@ open class BookRepository(
         destination: ImportShelfDestination,
     ): ImportShelfDestination.Existing? {
         val duplicate = checkNotNull(staged.duplicateOf?.takeIf { it.match == DuplicateMatch.SAME_FILE }).book
-        val assignment = ShelfImportAssignment(duplicate.id, destination)
+        val assignment = ShelfImportAssignment(listOf(duplicate.id), destination)
         mutateSnapshot(syncCurrentReadingsAfter = false) { before ->
             val current = before.books.firstOrNull { it.id == duplicate.id }
             if (current == null || current.contentHash != duplicate.contentHash) {
@@ -1732,32 +1523,15 @@ open class BookRepository(
         return assignment.shelf
     }
 
-    /** Looks in a picked file for what was saved from [book], before that file is used. Null when it cannot be read. */
-    open suspend fun passagesIn(staged: StagedImport, book: Book): PassagesFound? = withContext(Dispatchers.IO) {
-        val saved = book.quotes.isNotEmpty() || book.bookmarks.isNotEmpty()
-        if (!saved || staged.format == BookFormat.PDF) return@withContext PassagesFound(0, 0)
-        val finder = finderFor(staged, staged.file, book.id) ?: return@withContext null
-        book.movedTo(finder, pdf = book.format == BookFormat.PDF).passagesWithPlace
-    }
+    open suspend fun passagesIn(staged: StagedImport, book: Book): PassagesFound? = importer.passagesIn(staged, book)
 
-    /** Null when the text cannot be read. */
-    private fun finderFor(staged: StagedImport, file: File, bookId: String): PassageFinder? {
-        staged.passages?.let { return it }
-        val scratch = File(imagesDir, "$bookId-reanchor")
-        return try {
-            PassageFinder(BookParsers.parseContent(file, staged.format, scratch)).also { staged.passages = it }
-        } catch (_: Exception) {
-            null
-        } finally {
-            scratch.deleteRecursively()
-        }
-    }
+    private fun writeCover(name: String, bytes: ByteArray?): String? =
+        bytes?.let { storeCover(name, BookCoverOptimizer.optimize(it)) }
 
-    private fun writeCover(name: String, bytes: ByteArray?): String? {
-        if (bytes == null) return null
+    private fun storeCover(name: String, bytes: ByteArray): String {
         coversDir.mkdirs()
         val fileName = "$name.img"
-        File(coversDir, fileName).writeBytes(BookCoverOptimizer.optimize(bytes))
+        File(coversDir, fileName).writeBytes(bytes)
         recordCoverAdded(fileName)
         return fileName
     }
@@ -1798,130 +1572,6 @@ open class BookRepository(
         if (cachedContentId == bookId) releaseContentCache()
         parsedContentCache.removeEpubSourceIndex(bookId)
         readerCacheBudget.remove(bookId, force = true)
-    }
-
-    private suspend fun findDuplicate(
-        hash: String,
-        size: Long,
-        title: String,
-        author: String?,
-        rawFb2Hash: String? = null,
-        rawFb2Size: Long? = null,
-    ): DuplicateOf? {
-        val (removed, books) = ensureLoadedSnapshotSuspend().books.partition { it.archived }
-        fun Book.isThisFile() = contentHash == hash ||
-            (rawFb2Hash != null && format == BookFormat.FB2 && contentHash == rawFb2Hash)
-        books.firstOrNull { it.isThisFile() }?.let { return DuplicateOf(it, DuplicateMatch.SAME_FILE) }
-
-        val backfilled = HashMap<String, String>()
-        for (book in books) {
-            if (book.contentHash != null) continue
-            val file = bookFileFor(book) ?: continue
-            val knownSize = book.sizeBytes.takeIf { it != 0L } ?: file.length()
-            val sizeMatches = knownSize == size ||
-                (rawFb2Size != null && book.format == BookFormat.FB2 && knownSize == rawFb2Size)
-            if (!sizeMatches) continue
-            val computed = runCatching { ContentHash.of(file) }.getOrNull() ?: continue
-            backfilled[book.id] = computed
-        }
-        if (backfilled.isNotEmpty()) {
-            updateBooks { current ->
-                current.map { book ->
-                    val computed = backfilled[book.id]
-                    if (computed == null) book else book.copy(
-                        contentHash = computed,
-                        sizeBytes = book.sizeBytes.takeIf { it != 0L }
-                            ?: bookFileFor(book)?.length() ?: 0L,
-                    )
-                }
-            }
-            _books.value.firstOrNull {
-                backfilled[it.id] == hash ||
-                    (rawFb2Hash != null && it.format == BookFormat.FB2 && backfilled[it.id] == rawFb2Hash)
-            }?.let {
-                return DuplicateOf(it, DuplicateMatch.SAME_FILE)
-            }
-        }
-
-        // Library books come first; then a removed one whose history could come back with this file.
-        removed.firstOrNull { it.isThisFile() }?.let { return DuplicateOf(it, DuplicateMatch.SAME_FILE) }
-        val wantedTitle = normalizeForMatch(title)
-        if (wantedTitle.isEmpty()) return null
-        val wantedAuthor = normalizeForMatch(author)
-        fun Book.looksTheSame() = normalizeForMatch(this.title) == wantedTitle &&
-            (wantedAuthor.isEmpty() ||
-                normalizeForMatch(this.author).isEmpty() ||
-                normalizeForMatch(this.author) == wantedAuthor)
-        return (_books.value.firstOrNull { it.looksTheSame() } ?: removed.firstOrNull { it.looksTheSame() })
-            ?.let { DuplicateOf(it, DuplicateMatch.SAME_BOOK) }
-    }
-
-    private fun Book.withParsedMetadata(
-        metadata: BookMetadata,
-        format: BookFormat,
-        fileName: String,
-        coverFileName: String?,
-        contentHash: String?,
-        sizeBytes: Long,
-    ): Book = copy(
-        author = author ?: metadata.authors.takeIf { it.isNotEmpty() }?.joinToString(", ")
-            ?: metadata.author,
-        format = format,
-        fileName = fileName,
-        coverFileName = coverFileName,
-        contentHash = contentHash,
-        sizeBytes = sizeBytes,
-        genres = genres.ifEmpty { metadata.genres },
-        series = series ?: metadata.series,
-        seriesNumber = seriesNumber ?: metadata.seriesNumber,
-        publisher = publisher ?: metadata.publisher,
-        year = year ?: metadata.year,
-        isbn = isbn ?: metadata.isbn,
-        translators = translators.ifEmpty { metadata.translators },
-        description = description ?: metadata.description,
-        language = language ?: metadata.language,
-        additionalMetadata = when {
-            format == BookFormat.MD && fileName.endsWith(".mdzip", ignoreCase = true) ->
-                additionalMetadata.filterKeys {
-                    it.startsWith(MARKDOWN_BUNDLE_LINK_PREFIX) ||
-                        it == MARKDOWN_BUNDLE_ORIGIN_KEY ||
-                        it == MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY ||
-                        it == MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY ||
-                        it == MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY ||
-                        it == MARKDOWN_BUNDLE_SYNCED_AT_KEY
-                } + metadata.additionalMetadata + (MARKDOWN_BUNDLE_METADATA_KEY to "1")
-            format == BookFormat.PDF -> additionalMetadata + metadata.additionalMetadata
-            // Attaching the file again does not move the places that were saved in it.
-            format == BookFormat.TXT -> metadata.additionalMetadata - TXT_LAYOUT_KEY +
-                additionalMetadata.filterKeys { it == TXT_LAYOUT_KEY }
-            else -> metadata.additionalMetadata
-        },
-    )
-
-    private fun importCoverId(id: String, format: BookFormat): String =
-        if (format == BookFormat.PDF) "$id-pdf-${UUID.randomUUID()}" else id
-
-    private fun moveFile(source: File, target: File) {
-        if (!source.renameTo(target)) {
-            source.copyTo(target, overwrite = true)
-            source.delete()
-        }
-    }
-
-    private fun createTempFile(prefix: String): File {
-        val dir = context?.cacheDir ?: File(filesRoot, "cache").apply { mkdirs() }
-        return File.createTempFile(prefix, null, dir)
-    }
-
-    private val stagingDir by lazy { File(filesRoot, "staging") }
-
-    private fun sweepStaging(now: Long = System.currentTimeMillis()) {
-        val deadline = now - STAGING_LIFETIME_MILLIS
-        stagingDir.listFiles()?.forEach { file ->
-            if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.lastModified() < deadline) {
-                file.delete()
-            }
-        }
     }
 
     private fun markRecentlyUnreferenced(fileName: String) {
@@ -2058,8 +1708,9 @@ open class BookRepository(
         }
     }
 
-    private fun releaseFolderReadGrantIfUnused(treeUriString: String?) {
-        if (treeUriString.isNullOrBlank()) return
+    /** A folder stays readable while a vault is refreshed from it, or while the Add menu offers to scan it again. */
+    internal fun releaseFolderReadGrantIfUnused(treeUriString: String?) {
+        if (treeUriString.isNullOrBlank() || context?.let { ScanFolderMemory.isKept(it, treeUriString) } == true) return
         val stillUsed = ensureLoadedSnapshot().books.any { it.markdownBundleSourceTreeUri == treeUriString }
         if (stillUsed) return
         runCatching {
@@ -2824,11 +2475,6 @@ open class BookRepository(
         MarkdownBundleArchive(requireMarkdownBundleFile(book)).use { it.inventory(includeAllImageRefs) }
     }
 
-    internal data class StagedMarkdownFolder(
-        val staged: StagedImport,
-        val packResult: MarkdownFolderPackResult,
-    )
-
     internal sealed interface MarkdownBundleRefreshResult {
         data class Updated(
             val book: Book,
@@ -2850,10 +2496,6 @@ open class BookRepository(
         }
     }
 
-    /**
-     * Packs a SAF folder (Obsidian vault or plain Markdown folder) into a deterministic `.mdzip`
-     * staged file ready for [commitImport] or [commitImportToShelf].
-     */
     internal suspend fun stageMarkdownFolder(
         treeUri: Uri,
         folderDocId: String,
@@ -2862,84 +2504,11 @@ open class BookRepository(
         includePdfs: Boolean,
         existingBookId: String? = null,
         onProgress: ((packed: Int, total: Int) -> Unit)? = null,
-    ): StagedMarkdownFolder = withContext(Dispatchers.IO) {
-        val ctx = context ?: throw IOException("Storage context is unavailable.")
-        stagingDir.mkdirs()
-        val stagingId = UUID.randomUUID().toString()
-        val stored = File(stagingDir, "$stagingId.${MarkdownBundleArchive.EXTENSION}")
-        try {
-            val packResult = MarkdownFolderPacker.packDocumentTreeFolder(
-                context = ctx,
-                treeUri = treeUri,
-                folderDocId = folderDocId,
-                includePdfs = includePdfs,
-                destination = stored,
-                onProgress = onProgress,
-            )
-            val parsedMetadata = parseImportMetadata(stored, BookFormat.MD)
-            val now = System.currentTimeMillis()
-            val mergedMetadata = BookMetadata(
-                title = parsedMetadata.title,
-                author = parsedMetadata.author,
-                coverBytes = parsedMetadata.coverBytes,
-                authors = parsedMetadata.authors,
-                genres = parsedMetadata.genres,
-                series = parsedMetadata.series,
-                seriesNumber = parsedMetadata.seriesNumber,
-                publisher = parsedMetadata.publisher,
-                year = parsedMetadata.year,
-                isbn = parsedMetadata.isbn,
-                translators = parsedMetadata.translators,
-                description = parsedMetadata.description,
-                language = parsedMetadata.language,
-                additionalMetadata = parsedMetadata.additionalMetadata + mapOf(
-                    MARKDOWN_BUNDLE_METADATA_KEY to "1",
-                    MARKDOWN_BUNDLE_ORIGIN_KEY to origin.wireValue,
-                    MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY to treeUri.toString(),
-                    MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY to folderDocId,
-                    MARKDOWN_BUNDLE_INCLUDE_PDFS_KEY to if (includePdfs) "1" else "0",
-                    MARKDOWN_BUNDLE_SYNCED_AT_KEY to now.toString(),
-                ),
-            )
-            val title = folderName.trim().ifBlank {
-                parsedMetadata.title?.takeIf { it.isNotBlank() } ?: UNTITLED
-            }
-            val author = parsedMetadata.authors.takeIf { it.isNotEmpty() }?.joinToString(", ")
-                ?: parsedMetadata.author
-            val hash = ContentHash.of(stored)
-            val size = stored.length()
-            val duplicate = if (existingBookId != null) {
-                null
-            } else {
-                findMarkdownBundleBySource(treeUri, folderDocId)?.let { existing ->
-                    DuplicateOf(
-                        book = existing,
-                        match = if (existing.contentHash == hash) DuplicateMatch.SAME_FILE else DuplicateMatch.SAME_BOOK,
-                    )
-                } ?: findDuplicate(hash = hash, size = size, title = title, author = author)
-            }
-            StagedMarkdownFolder(
-                staged = StagedImport(
-                    file = stored,
-                    metadata = mergedMetadata,
-                    format = BookFormat.MD,
-                    title = title,
-                    author = author,
-                    contentHash = hash,
-                    sizeBytes = size,
-                    coverBytes = parsedMetadata.coverBytes,
-                    duplicateOf = duplicate,
-                ),
-                packResult = packResult,
-            )
-        } catch (failure: Throwable) {
-            stored.delete()
-            throw failure
-        }
-    }
+    ): StagedMarkdownFolder =
+        staging.stageFolder(treeUri, folderDocId, folderName, origin, includePdfs, existingBookId, onProgress)
 
-    /** Takes a read-only persistable SAF grant so 1-tap refresh keeps working across restarts. */
-    internal fun rememberFolderGrantForBundle(treeUri: Uri) {
+    /** Keeps the folder readable across restarts, so that one tap refreshes a vault or scans the folder again. */
+    internal fun keepFolderReadable(treeUri: Uri) {
         persistFolderReadGrant(treeUri)
     }
 
@@ -3223,8 +2792,8 @@ open class BookRepository(
             val keptCovers = allFiles.mapNotNullTo(HashSet()) { it.coverFileName }
             keptCovers += readingLog.mapNotNull { it.coverFileName }
             val keptIds = allFiles.mapTo(HashSet()) { it.id }
-            booksDir.listFiles()?.forEach { if (it.name !in keptBooks) it.delete() }
-            coversDir.listFiles()?.forEach { if (it.name !in keptCovers) it.delete() }
+            booksDir.listFiles()?.forEach { if (it.name !in keptBooks && !importer.isArriving(it)) it.delete() }
+            coversDir.listFiles()?.forEach { if (it.name !in keptCovers && !importer.isArriving(it)) it.delete() }
             refreshCoverFileIndex()
             imagesDir.listFiles()?.forEach { if (it.isDirectory && it.name !in keptIds) it.deleteRecursively() }
             paginationCacheDir.listFiles()?.forEach {
@@ -3267,7 +2836,7 @@ open class BookRepository(
                     ?: writeCover(importCoverId(bookId, format), metadata.coverBytes.takeUnless {
                         format == BookFormat.PDF && !existing.generatePdfCover
                     })?.also { writtenCover = it }
-                cachePdfOutline(stored, hash, metadata)
+                cachePdfOutline(context, stored, hash, metadata)
                 updateBooks { books ->
                     books.map { book ->
                         if (book.id != bookId) return@map book
@@ -3304,7 +2873,7 @@ open class BookRepository(
 
     open suspend fun cleanOrphanCaches() = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        sweepStaging(now)
+        staging.sweep(now - STAGING_LIFETIME_MILLIS)
         sweepAbandonedTempCaches(now)
         val snapshot = ensureLoadedSnapshotSuspend()
         if (isIndexCorrupted || DatabaseManager.hasPendingRestoreArtifacts(filesRoot)) return@withContext
@@ -4155,12 +3724,13 @@ open class BookRepository(
             .sortedWith(compareByDescending<Shelf> { it.sortTs }.thenBy { it.id })
     }
 
-    private class ShelfImportAssignment(val bookId: String, val destination: ImportShelfDestination) {
+    private class ShelfImportAssignment(val bookIds: List<String>, val destination: ImportShelfDestination) {
         var shelf: ImportShelfDestination.Existing? = null
     }
 
     private fun Snapshot.withImportShelf(assignment: ShelfImportAssignment): Snapshot {
-        val book = books.firstOrNull { it.id == assignment.bookId } ?: throw IOException("No such book")
+        val moving = books.filter { it.id in assignment.bookIds }
+        if (moving.size != assignment.bookIds.size) throw IOException("No such book")
         val destination = assignment.destination
         val target = when (destination) {
             is ImportShelfDestination.Existing -> shelves.firstOrNull { it.id == destination.shelfId }
@@ -4173,13 +3743,13 @@ open class BookRepository(
                         id = UUID.randomUUID().toString(),
                         name = name,
                         createdAtMillis = System.currentTimeMillis(),
-                        sortKey = book.sortTs,
+                        sortKey = moving.maxOf { it.sortTs },
                     )
             }
         }
         assignment.shelf = ImportShelfDestination.Existing(target.id)
         val available = if (shelves.any { it.id == target.id }) shelves else shelves + target
-        return copy(shelves = moveBooksToShelf(available, target.id, listOf(book.id)))
+        return copy(shelves = moveBooksToShelf(available, target.id, moving.map { it.id }))
     }
 
     private suspend fun updateBooks(
@@ -4532,7 +4102,8 @@ open class BookRepository(
     internal open fun displayNameFor(uri: Uri): String? = if (uri.scheme == "file") uri.lastPathSegment else runCatching {
         context?.contentResolver?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
+                // The end of it, where the extension is: another app may answer with any length.
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeLast(MAX_LINE_CHARS) else null
             }
     }.getOrNull()
 

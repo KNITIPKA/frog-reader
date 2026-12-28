@@ -1,7 +1,6 @@
 package com.example.frogreader.ui.library
 
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import com.example.frogreader.ui.components.frogIcon
@@ -34,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyListState
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.R
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.ui.motion.pressScale
@@ -46,7 +47,6 @@ import com.example.frogreader.ui.theme.cardSurface
 internal fun ScanImportModeSelector(
     isVault: Boolean,
     selectedMode: ScanImportMode,
-    enabled: Boolean,
     onSelect: (ScanImportMode) -> Unit,
     modifier: Modifier = Modifier,
 ) = ReadingLogChoice(
@@ -55,7 +55,7 @@ internal fun ScanImportModeSelector(
         stringResource(R.string.scan_mode_files_title),
     ),
     selected = if (selectedMode == ScanImportMode.COLLECTION) 0 else 1,
-    enabled = enabled,
+    enabled = true,
     onSelect = { onSelect(if (it == 0) ScanImportMode.COLLECTION else ScanImportMode.SEPARATE_FILES) },
     modifier = modifier,
     icons = listOf(R.drawable.ic_fr_folders, R.drawable.ic_fr_book_open),
@@ -63,28 +63,30 @@ internal fun ScanImportModeSelector(
 )
 
 @Composable
-internal fun ScanCollectionBody(
-    state: ScanFolderState,
-    folderName: String,
-    companionRows: List<ScanRow>,
-    enabled: Boolean,
-    onSelectMode: (ScanImportMode) -> Unit,
-    onToggleCollection: () -> Unit,
-    onToggleIncludePdfs: () -> Unit,
-    onToggleRow: (String) -> Unit,
-    onSelectAllCompanions: (Boolean) -> Unit,
-    onRetry: (String) -> Unit,
-) {
+internal fun ScanCollectionBody(state: ScanFolderState, folderName: String, list: LazyListState) {
+    val haptics = LocalFrogHaptics.current
     val summary = state.rootSummary
+    val rows = rememberScanRows(state, list)
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
+        Modifier.fillMaxSize(), list,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         item(key = "mode") {
-            ScanImportModeSelector(state.rootIsObsidianVault, state.importMode, enabled, onSelectMode, Modifier.padding(bottom = 11.dp))
+            ScanImportModeSelector(state.rootIsObsidianVault, state.importMode, {
+                if (it != state.importMode) haptics.tick()
+                state.chooseImportMode(it)
+            }, Modifier.padding(bottom = 11.dp))
         }
-        item(key = "vault") { FoundVault(state, folderName, enabled, onToggleCollection, onToggleIncludePdfs) }
+        item(key = "vault") {
+            FoundVault(state, folderName, onToggle = {
+                haptics.tick()
+                state.toggleCollectionSelected()
+            }, onTogglePdfs = {
+                haptics.tick()
+                state.chooseIncludePdfs(!state.includePdfsInCollection)
+            })
+        }
         if (summary != null && summary.oversizedCount > 0) item(key = "oversized") {
             Row(moving().fillMaxWidth().padding(horizontal = 3.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(frogIcon(R.drawable.ic_fr_info), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,25 +94,21 @@ internal fun ScanCollectionBody(
                     fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (companionRows.isNotEmpty()) {
-            item(key = "books") {
-                Column(moving().padding(start = 3.dp, top = 8.dp, bottom = 7.dp)) {
-                    ScanHeading(stringResource(R.string.scan_companion_books_section), companionRows, enabled, onSelectAll = onSelectAllCompanions)
-                    Text(stringResource(R.string.scan_companion_books_hint), fontSize = 13.sp, lineHeight = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            itemsIndexed(companionRows, key = { _, row -> row.id }, contentType = { _, _ -> "row" }) { index, row ->
-                ScanRowCard(row, index == 0, index == companionRows.lastIndex, enabled, { onToggleRow(row.id) }, { onRetry(row.id) }, moving())
+        if (state.offeredCount > 0) item(key = "books") {
+            Column(moving().padding(start = 3.dp, top = 8.dp, bottom = 7.dp)) {
+                ScanHeading(stringResource(R.string.scan_companion_books_section), state)
+                Text(stringResource(R.string.scan_companion_books_hint), fontSize = 13.sp, lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        scanRows(rows)
     }
 }
 
 /** The vault the picked folder makes: its cover, what is in it, and whether its PDFs come along. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FoundVault(state: ScanFolderState, folderName: String, enabled: Boolean, onToggle: () -> Unit, onTogglePdfs: () -> Unit) {
+private fun FoundVault(state: ScanFolderState, folderName: String, onToggle: () -> Unit, onTogglePdfs: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val summary = state.rootSummary
     val origin = state.rootCollectionOrigin
@@ -118,7 +116,7 @@ private fun FoundVault(state: ScanFolderState, folderName: String, enabled: Bool
     val files = if (summary == null) 0 else if (withPdfs) summary.totalAttachmentCount else summary.otherAttachmentCount
     val pdfs = (summary?.pdfCount ?: 0) > 0
     Column {
-        FoundPart(first = true, last = !pdfs, enabled = enabled && summary != null, onClick = onToggle) {
+        FoundPart(first = true, last = !pdfs, enabled = summary != null, onClick = onToggle) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(56.dp, 84.dp).clip(RoundedCornerShape(9.dp))) {
                     VaultCover(summary?.let { MarkdownBundleSummary(it.noteCount, files) }, origin)
@@ -137,25 +135,21 @@ private fun FoundVault(state: ScanFolderState, folderName: String, enabled: Bool
                     if (state.collectionExistingBookId != null) Text(stringResource(R.string.scan_collection_already_added), fontSize = 13.sp,
                         lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 }
-                SelectionCheck(selected = state.collectionSelected, enabled = enabled && summary != null)
+                SelectionCheck(selected = state.collectionSelected, enabled = summary != null)
             }
             Text(stringResource(if (origin == MarkdownBundleOrigin.VAULT) R.string.scan_collection_vault_hint else R.string.scan_collection_bundle_hint),
                 Modifier.padding(top = 12.dp), fontSize = 13.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant)
-            val error = state.collectionError?.takeIf { it.isNotBlank() }
-            Unfolding(error != null, 8.dp) {
-                Text(rememberLast(error).orEmpty(), fontSize = 13.sp, lineHeight = 18.sp, color = scheme.error)
-            }
         }
         Unfolding(pdfs, 3.dp) {
             val count = rememberLast(summary?.pdfCount?.takeIf { it > 0 }) ?: 0
-            FoundPart(first = false, last = true, enabled = enabled, onClick = onTogglePdfs) {
+            FoundPart(first = false, last = true, enabled = true, onClick = onTogglePdfs) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(pluralText(R.plurals.scan_include_pdfs_title, count, count), fontSize = 15.sp, lineHeight = 19.sp,
                             letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.scan_include_pdfs_hint), fontSize = 13.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant)
                     }
-                    SelectionCheck(selected = withPdfs, enabled = enabled)
+                    SelectionCheck(selected = withPdfs)
                 }
             }
         }

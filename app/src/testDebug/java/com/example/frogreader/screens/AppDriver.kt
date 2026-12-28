@@ -126,11 +126,14 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         act(label, index, SemanticsActions.OnClick, settleMillis)
 
     /** Answers the system photo picker the app has just opened. */
-    fun pickPhoto(file: File, settleMillis: Long = 900) {
+    fun pickPhoto(file: File, settleMillis: Long = 900) = answerPicker(android.net.Uri.fromFile(file), settleMillis)
+
+    /** Answers any system picker the app has just opened, with its permission to read. */
+    fun answerPicker(uri: android.net.Uri, settleMillis: Long = 900) {
         val activity = controller.get()
-        val shadow = org.robolectric.Shadows.shadowOf(activity)
+        val shadow = shadowOf(activity)
         val asked = shadow.nextStartedActivityForResult
-        shadow.receiveResult(asked.intent, android.app.Activity.RESULT_OK, android.content.Intent().setData(android.net.Uri.fromFile(file)))
+        shadow.receiveResult(asked.intent, android.app.Activity.RESULT_OK, android.content.Intent().setData(uri))
         settle(settleMillis)
     }
 

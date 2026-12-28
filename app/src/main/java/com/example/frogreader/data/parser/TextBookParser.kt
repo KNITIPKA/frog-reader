@@ -71,9 +71,11 @@ internal object TextBookParser {
         if (format == BookFormat.TXT) return BookMetadata(
             title = null, author = null, coverBytes = null, additionalMetadata = mapOf(TXT_LAYOUT_KEY to TXT_LAYOUT),
         )
-        val bytes = file.inputStream().use {
-            it.readBytesBounded(ReaderResourceLimits.DEFAULT.maxTextBytes, "text document")
-        }
+        return file.inputStream().use(::parseMarkdownMetadata)
+    }
+
+    internal fun parseMarkdownMetadata(input: InputStream): BookMetadata {
+        val bytes = input.readBytesBounded(ReaderResourceLimits.DEFAULT.maxTextBytes, "text document")
         val title = decodeTextWire(native("Markdown") { RustFb2TxtNative.parseMarkdownTitle(bytes) })
         return BookMetadata(title = title.takeIf { it.isNotBlank() }, author = null, coverBytes = null)
     }

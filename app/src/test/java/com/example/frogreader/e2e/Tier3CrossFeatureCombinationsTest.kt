@@ -1,15 +1,9 @@
 package com.example.frogreader.e2e
 
-import com.example.frogreader.data.LibraryViewMode
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.ui.library.filterScanRows
-import com.example.frogreader.ui.library.LibraryViewModel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -17,23 +11,6 @@ class Tier3CrossFeatureCombinationsTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
-
-    @Test
-    fun testCrossFeature_ViewToggleWhileImporting() = runBlocking {
-        val testRepo = TestBookRepository()
-        val viewModel = LibraryViewModel(testRepo)
-
-        // Simulate active importing state
-        val dummyUri = M3TestFixtures.mockUri("content://dummy/123")
-        viewModel.importBook(dummyUri)
-
-        // Toggle view mode while import flow is executing/triggered
-        viewModel.toggleViewMode()
-        assertEquals(LibraryViewMode.LIST, viewModel.viewMode.first())
-
-        viewModel.toggleViewMode()
-        assertEquals(LibraryViewMode.GRID, viewModel.viewMode.first())
-    }
 
     @Test
     fun testCrossFeature_HeroCardVsGridListOpen() {

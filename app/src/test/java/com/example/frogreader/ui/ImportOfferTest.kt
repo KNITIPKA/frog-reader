@@ -3,7 +3,7 @@ package com.example.frogreader.ui
 import com.example.frogreader.data.StagedImport
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookMetadata
-import com.example.frogreader.ui.library.ImportOffer
+import com.example.frogreader.data.importing.ImportOffer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield

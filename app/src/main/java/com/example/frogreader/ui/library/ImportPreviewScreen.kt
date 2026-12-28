@@ -1,5 +1,20 @@
 package com.example.frogreader.ui.library
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.R
+import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.StagedImport
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.dock.DockItem
@@ -89,6 +105,14 @@ fun ImportPreviewScreen(
         animationSpec = FrogMotion.fill(.004f),
         label = "coverGlow",
     )
+
+    // Accepted, the cover leaves this page for its place in the library, and the page goes down without it.
+    val flight = LocalCoverFlight.current
+    val picture = rememberGraphicsLayer()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var leaving by remember(staged) { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -146,10 +170,16 @@ fun ImportPreviewScreen(
                         )
                     }
                     .size(width = 186.dp, height = 274.dp)
+                    .onPlaced { place = it }
+                    // In the air it is drawn over the library, not here.
+                    .drawWithContent { if (flight?.flying != true) drawContent() }
                     .shadow(6.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(scheme.surfaceContainerHighest)
-,
+                    .drawWithContent {
+                        picture.record { this@drawWithContent.drawContent() }
+                        drawLayer(picture)
+                    }
+                    .background(scheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 if (staged.coverBytes != null) {
@@ -164,7 +194,7 @@ fun ImportPreviewScreen(
                         frogIcon(R.drawable.ic_fr_book_open),
                         contentDescription = null,
                         modifier = Modifier.size(52.dp),
-                        tint = frog.ink2.copy(alpha = 0.5f),
+                        tint = frog.ink2,
                     )
                 }
             }
@@ -219,7 +249,7 @@ fun ImportPreviewScreen(
                     text = imprint,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
-                    color = frog.ink2.copy(alpha = 0.75f),
+                    color = frog.ink2,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -272,17 +302,7 @@ fun ImportPreviewScreen(
                 )
             }
 
-            if (staged.format == com.example.frogreader.data.model.BookFormat.PDF) {
-                val fields = linkedMapOf<String, String>()
-                if (metadata.genres.isNotEmpty()) fields[stringResource(R.string.details_genres)] = metadata.genres.joinToString(", ")
-                metadata.series?.let { fields[stringResource(R.string.details_series)] = listOfNotNull(it,
-                    metadata.seriesNumber?.toString()?.removeSuffix(".0")).joinToString(" · ") }
-                metadata.language?.let { fields[stringResource(R.string.details_language)] = it }
-                metadata.isbn?.let { fields[stringResource(R.string.details_isbn)] = it }
-                if (metadata.translators.isNotEmpty()) fields[stringResource(R.string.details_translators)] = metadata.translators.joinToString(", ")
-                fields.putAll(metadata.additionalMetadata)
-                EmbeddedMetadataSection(fields, Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-            }
+            if (staged.format == BookFormat.PDF) PdfFactsCard(metadata, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
 
             Spacer(Modifier.height(28.dp + dockClearance()))
         }
@@ -292,8 +312,22 @@ fun ImportPreviewScreen(
             DockTone.QUIET, weight = .62f, onClick = onCancel),
         DockItem("import:add", frogIcon(R.drawable.ic_fr_book_plus), stringResource(R.string.preview_add),
             DockTone.SAVE, selected = true) {
-            onAdd()
+            if (!leaving) {
+                leaving = true
+                scope.launch {
+                    val at = place?.takeIf { it.isAttached }
+                    if (flight != null && at != null) runCatching {
+                        withTimeoutOrNull(PictureMillis) { picture.toImageBitmap() }?.let { cover ->
+                            flight.depart(cover, Rect(at.localToRoot(Offset.Zero), at.size.toSize()), with(density) { 16.dp.toPx() })
+                        }
+                    }
+                    onAdd()
+                }
+            }
         },
     )))
     }
 }
+
+/** A picture that takes longer is not worth waiting for: the book is added without the flight. */
+private const val PictureMillis = 250L

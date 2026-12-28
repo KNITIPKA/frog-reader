@@ -191,6 +191,18 @@ class ThemePaletteTest {
     }
 
     @Test
+    fun `buttons of the Add menu stand out from its panel`() {
+        for (theme in AppTheme.entries) {
+            val colors = colorSchemeFor(theme)
+            val (light, dark) = listOf(colors.menuControl, colors.librarySurface).map { it.luminance() + .05f }.sortedDescending()
+            assertTrue("$theme ${light / dark}", light / dark >= if (colors.surface.luminance() < .5f) 1.18f else 1.08f)
+            assertContrast("$theme title", colors.onSurface, colors.menuControl)
+            assertContrast("$theme second line", colors.onSurfaceVariant, colors.menuControl)
+            assertContrast("$theme icon", colors.primary, colors.menuControl, 3f)
+        }
+    }
+
+    @Test
     fun `floating actions have readable text across themes`() {
         for (theme in AppTheme.entries) {
             val colors = colorSchemeFor(theme)

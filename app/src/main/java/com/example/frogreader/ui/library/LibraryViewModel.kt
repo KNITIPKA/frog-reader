@@ -12,13 +12,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.FolderScanner
-import com.example.frogreader.data.DuplicateMatch
-import com.example.frogreader.data.ImportMode
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
-import com.example.frogreader.data.parser.BookTooLargeException
-import com.example.frogreader.data.parser.mobi.MobiDrmException
 import com.example.frogreader.data.search.LibrarySearchRepository
 import com.example.frogreader.data.search.RankedLibraryBook
 import com.example.frogreader.data.search.SearchTextNormalizer
@@ -26,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import com.example.frogreader.data.importing.ImportQueue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -49,14 +46,6 @@ import com.example.frogreader.data.SettingsRepository
 
 sealed interface LibraryMessage {
     data class Removed(val receipt: BookRepository.Removal) : LibraryMessage
-    data class Imported(val title: String) : LibraryMessage
-    data class Replaced(val title: String) : LibraryMessage
-    data class Returned(val title: String) : LibraryMessage
-    data class ImportedMany(val added: Int, val failed: Int) : LibraryMessage
-    data object ImportCancelled : LibraryMessage
-    data object ImportFailed : LibraryMessage
-    data object ImportFailedDrm : LibraryMessage
-    data object ImportFailedTooLarge : LibraryMessage
     data object ShelfUpdateFailed : LibraryMessage
     data class BundleRefreshed(val title: String, val noteCount: Int) : LibraryMessage
     data class BundleUpToDate(val title: String) : LibraryMessage
@@ -92,6 +81,9 @@ class LibraryViewModel(
     /** Null in unit tests, which have no Context and need none of what it is for. */
     private val application: Application? = null,
 ) : ViewModel() {
+    /** How books get in. What it says and brings is shown by the library. */
+    internal var imports: ImportQueue? = null
+        private set
 
     /** Guards Mockito mocks where unstubbed StateFlow properties return null at runtime. */
     @Suppress("USELESS_ELVIS")
@@ -195,9 +187,6 @@ class LibraryViewModel(
         }
     }
 
-    private val _importing = MutableStateFlow(false)
-    val importing = _importing.asStateFlow()
-
     private val _messages = Channel<LibraryMessage>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
@@ -252,27 +241,6 @@ class LibraryViewModel(
         return file
     }
 
-    /** Questions this import needs answered before it can finish. */
-    val conflicts = ConflictPrompt()
-
-    /** A book from outside the app, waiting to be looked at before it is kept. */
-    val offers = ImportOffer()
-
-    private val _arrived = MutableStateFlow<String?>(null)
-
-    /**
-     * The book that has just been added, for the library to grow into place.
-     *
-     * An id rather than a flag: the grid has to know WHICH tile is the new one,
-     * and by the time the library sees it the book is already just another
-     * entry in a sorted list.
-     */
-    val arrived: StateFlow<String?> = _arrived.asStateFlow()
-
-    fun consumeArrival() {
-        _arrived.value = null
-    }
-
     private val _dismissedHeroKey = MutableStateFlow(
         application?.let { app ->
             runCatching {
@@ -300,135 +268,6 @@ class LibraryViewModel(
                     .apply()
             }
         }
-    }
-
-    fun answerConflict(choice: ConflictChoice, applyToRest: Boolean = false) {
-        conflicts.answer(choice, applyToRest)
-    }
-
-    fun answerOffer(add: Boolean) {
-        offers.answer(add)
-    }
-
-    /**
-     * Reports a folder scan's batch. The scan screen runs its own import loop —
-     * it needs per-row results, which a shared one could not give it — but the
-     * library owns the snackbar, so the outcome comes back here.
-     */
-    fun reportBatchImport(added: Int, failed: Int) {
-        if (added == 0 && failed == 0) return
-        viewModelScope.launch { _messages.send(LibraryMessage.ImportedMany(added, failed)) }
-    }
-
-    fun importBook(uri: Uri?) {
-        importBooks(listOfNotNull(uri))
-    }
-
-    /**
-     * Adds every picked file, one at a time.
-     *
-     * Sequential because a conflict can only be put to the user one at a time,
-     * and because every commit serializes on the repository's index lock
-     * anyway — running them together would buy nothing and interleave the
-     * questions.
-     */
-    fun importBooks(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _importing.value = true
-            var added = 0
-            var failed = 0
-            try {
-                uris.forEachIndexed { index, uri ->
-                    runCatching {
-                        addOne(
-                            uri = uri,
-                            remaining = uris.size - index - 1,
-                            // One file is a decision still being made, and the
-                            // book gets shown before it is kept. Several is a
-                            // decision already taken in bulk — a preview each
-                            // would be ten screens to dismiss.
-                            offerPreview = uris.size == 1,
-                        )
-                    }
-                        .onSuccess { message ->
-                            if (message !is LibraryMessage.ImportCancelled) added++
-                            // One file gets a name; a batch gets a count, sent
-                            // once at the end rather than as a queue of
-                            // snackbars nobody can read.
-                            if (uris.size == 1) _messages.send(message)
-                        }
-                        .onFailure { error ->
-                            failed++
-                            if (uris.size == 1) _messages.send(error.toMessage())
-                        }
-                }
-                if (uris.size > 1) _messages.send(LibraryMessage.ImportedMany(added, failed))
-            } finally {
-                _importing.value = false
-                conflicts.reset()
-                offers.reset()
-            }
-        }
-    }
-
-    /**
-     * Stage, ask if there is anything to ask, then commit or throw away.
-     *
-     * The discard is NonCancellable because the alternative is a book-sized
-     * file left in staging every time someone backs out mid-question. It would
-     * be swept eventually; "eventually" is half an hour of the user's storage.
-     */
-    private suspend fun addOne(
-        uri: Uri,
-        remaining: Int,
-        offerPreview: Boolean = false,
-    ): LibraryMessage {
-        val staged = repository.stageImport(uri)
-        var committed = false
-        try {
-            val duplicate = staged.duplicateOf
-            val mode = when {
-                duplicate == null -> if (offerPreview && !offers.ask(staged)) null else ImportMode.New
-                // In a batch the very same file simply comes back: nothing can go wrong, so there is nothing to ask.
-                !offerPreview && duplicate.book.archived && duplicate.match == DuplicateMatch.SAME_FILE ->
-                    ImportMode.Replace(duplicate.book.id)
-                else -> when (conflicts.ask(repository.conflictFor(staged, duplicate, remaining))) {
-                    ConflictChoice.CANCEL -> null
-                    ConflictChoice.CLONE -> ImportMode.Clone
-                    ConflictChoice.REPLACE -> ImportMode.Replace(duplicate.book.id)
-                }
-            } ?: return LibraryMessage.ImportCancelled
-
-            val book = repository.commitImport(staged, mode)
-            committed = true
-            _arrived.value = book.id
-            return when {
-                mode !is ImportMode.Replace -> LibraryMessage.Imported(book.title)
-                duplicate?.book?.archived == true -> LibraryMessage.Returned(book.title)
-                else -> LibraryMessage.Replaced(book.title)
-            }
-        } finally {
-            if (!committed) withContext(NonCancellable) { repository.discardImport(staged) }
-        }
-    }
-
-    /**
-     * "Open with Frog Reader" from a browser, a messenger, a file manager.
-     *
-     * The same path as one file picked in the app, because it is the same act:
-     * a book the user has not seen yet, offered before it is kept. It used to
-     * be added on the spot and opened, so a mis-tap silently became a library
-     * entry and a book they wanted to look at first was decided for them.
-     */
-    fun importFromIntent(uri: Uri) {
-        importBooks(listOf(uri))
-    }
-
-    private fun Throwable.toMessage(): LibraryMessage = when (this) {
-        is MobiDrmException -> LibraryMessage.ImportFailedDrm
-        is BookTooLargeException -> LibraryMessage.ImportFailedTooLarge
-        else -> LibraryMessage.ImportFailed
     }
 
     fun deleteBook(book: Book) {
@@ -471,7 +310,7 @@ class LibraryViewModel(
      * it itself — the FAB lives in MainActivity, outside the library composable,
      * and "add to a brand-new shelf" only learns the id once the write lands.
      *
-     * Same shape as [arrived], and for the same reason: an id, consumed once.
+     * An id rather than a flag, consumed once.
      */
     val openShelfRequest: StateFlow<String?> = _openShelfRequest.asStateFlow()
 
@@ -573,7 +412,7 @@ class LibraryViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FrogReaderApp
-                LibraryViewModel(app.bookRepository, app.settingsRepository, app)
+                LibraryViewModel(app.bookRepository, app.settingsRepository, app).also { it.imports = app.importQueue }
             }
         }
     }

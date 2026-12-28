@@ -207,8 +207,13 @@ object BookParsers {
         header.size >= 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
     }.getOrDefault(false)
 
+    internal const val FB2_PROBE_BYTES = 2048
+
     internal fun looksLikePlainFb2(file: File): Boolean = runCatching {
-        val head = file.inputStream().use { readPrefix(it, 2048) }
+        looksLikePlainFb2(file.inputStream().use { readPrefix(it, FB2_PROBE_BYTES) })
+    }.getOrDefault(false)
+
+    internal fun looksLikePlainFb2(head: ByteArray): Boolean {
         val headText = when {
             head.size >= 2 && head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte() ->
                 String(head, Charsets.UTF_16BE)
@@ -216,9 +221,16 @@ object BookParsers {
                 String(head, Charsets.UTF_16LE)
             else -> String(head, Charsets.ISO_8859_1)
         }
-        headText.contains("<FictionBook", ignoreCase = true) ||
+        return headText.contains("<FictionBook", ignoreCase = true) ||
             (headText.contains("<?xml") && headText.contains("FictionBook", ignoreCase = true))
-    }.getOrDefault(false)
+    }
+
+    /** The name of a book without its extension, "Book" for "Book.fb2.zip" too. */
+    internal fun titleFromFileName(name: String): String {
+        val stem = if (name.endsWith(".fb2.zip", ignoreCase = true)) name.dropLast(".fb2.zip".length)
+            else name.substringBeforeLast('.')
+        return stem.ifBlank { name }
+    }
 
     internal fun findZippedFb2EntryName(file: File): String? = ZipFile(file).use { zip ->
         findZippedFb2Entry(zip)?.name

@@ -127,7 +127,9 @@ internal fun frogSnackbarDurationMillis(duration: SnackbarDuration): Long = when
 
 /** What a message is about. It picks the icon, so the meaning is clear before the text is read. */
 internal enum class MessageTone(@DrawableRes val icon: Int) {
+    /** Not for a message with an action: a check beside a button reads as "confirm". */
     DONE(R.drawable.ic_fr_check),
+    READING(R.drawable.ic_fr_book_open),
     REMOVED(R.drawable.ic_fr_trash_2),
     NOTE(R.drawable.ic_fr_info),
     PROBLEM(R.drawable.ic_fr_circle_alert),

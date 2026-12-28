@@ -100,10 +100,11 @@ internal fun VaultGridTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    place: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(gridTileCorner(columns))
     Column(modifier.fillMaxWidth().vaultClick(selecting, selected, onClick, onLongClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).selectionOverlay(selectionAmount(selected), shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).then(place).clip(shape).selectionOverlay(selectionAmount(selected), shape)) {
             VaultCover(summary, origin)
             SelectionMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
@@ -125,6 +126,7 @@ internal fun VaultListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    place: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -134,7 +136,7 @@ internal fun VaultListRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        Box(Modifier.size(if (compact) 32.dp else 38.dp, if (compact) 46.dp else 56.dp).clip(RoundedCornerShape(7.dp))) {
+        Box(Modifier.size(if (compact) 32.dp else 38.dp, if (compact) 46.dp else 56.dp).then(place).clip(RoundedCornerShape(7.dp))) {
             VaultCover(summary, origin)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

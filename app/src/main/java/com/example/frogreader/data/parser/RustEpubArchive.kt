@@ -143,12 +143,21 @@ internal class RustEpubArchive private constructor(
         private const val ENTRY_METADATA_BYTES = 2 * Long.SIZE_BYTES + 1
 
         fun open(file: File, limits: ReaderResourceLimits): RustEpubArchive {
+            requireLibrary()
+            return opened(RustEpubZipNative.open(file.absolutePath, limits.maxArchiveEntries, limits.maxArchiveDeclaredBytes), limits)
+        }
+
+        /** Reads a file that belongs to someone else where it lies. [fd] must be seekable and stays with the caller. */
+        fun open(fd: Int, limits: ReaderResourceLimits): RustEpubArchive {
+            requireLibrary()
+            return opened(RustEpubZipNative.openFd(fd, limits.maxArchiveEntries, limits.maxArchiveDeclaredBytes), limits)
+        }
+
+        private fun requireLibrary() {
             if (!RustBridge.shared.isLibraryReady) throw IOException("Rust EPUB archive reader is unavailable")
-            val handle = RustEpubZipNative.open(
-                file.absolutePath,
-                limits.maxArchiveEntries,
-                limits.maxArchiveDeclaredBytes,
-            )
+        }
+
+        private fun opened(handle: Long, limits: ReaderResourceLimits): RustEpubArchive {
             when (handle) {
                 -1L -> throw ResourceLimitException(
                     ResourceLimitKind.ENTRY_COUNT,

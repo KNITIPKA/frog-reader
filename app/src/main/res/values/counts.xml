@@ -8,9 +8,17 @@
         <item quantity="one">%1$d book added to your library</item>
         <item quantity="other">%1$d books added to your library</item>
     </plurals>
-    <plurals name="library_imported_many_partial">
-        <item quantity="one">%1$d book added, %2$d couldn\'t be read</item>
-        <item quantity="other">%1$d books added, %2$d couldn\'t be read</item>
+    <plurals name="library_import_unread">
+        <item quantity="one">%1$d file couldn\'t be added</item>
+        <item quantity="other">%1$d files couldn\'t be added</item>
+    </plurals>
+    <plurals name="library_import_known">
+        <item quantity="one">%1$d was already there</item>
+        <item quantity="other">%1$d were already there</item>
+    </plurals>
+    <plurals name="import_failures_title">
+        <item quantity="one">%1$d file wasn\'t added</item>
+        <item quantity="other">%1$d files weren\'t added</item>
     </plurals>
     <plurals name="library_selected_count">
         <item quantity="one">%1$d selected</item>

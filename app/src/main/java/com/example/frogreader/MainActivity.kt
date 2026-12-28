@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import android.view.KeyEvent
 import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
@@ -16,11 +15,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -98,21 +94,16 @@ import com.example.frogreader.data.effectiveTheme
 import com.example.frogreader.data.model.DarkThemeDefault
 import com.example.frogreader.data.model.GitHubUpdate
 import com.example.frogreader.data.model.ReaderChromeStyle
-import com.example.frogreader.data.parser.BookParsers
 import com.example.frogreader.data.update.GitHubUpdates
 import com.example.frogreader.data.update.UpdateCheckStatus
 import com.example.frogreader.data.update.UpdateTransfer
 import com.example.frogreader.ui.dock.DockHost
-import com.example.frogreader.ui.dock.DockPage
 import com.example.frogreader.ui.latinDigits
-import com.example.frogreader.ui.library.BookFileSheet
 import com.example.frogreader.ui.library.BookInfoScreen
 import com.example.frogreader.ui.library.BookMetadataScreen
-import com.example.frogreader.ui.library.ImportPreviewScreen
 import com.example.frogreader.ui.library.LibraryHero
 import com.example.frogreader.ui.library.LibraryScreen
 import com.example.frogreader.ui.library.LibraryViewModel
-import com.example.frogreader.ui.library.ScanFolderScreen
 import com.example.frogreader.ui.library.libraryHeaderCorner
 import com.example.frogreader.ui.lock.LockScreen
 import com.example.frogreader.ui.lock.LockViewModel
@@ -127,6 +118,12 @@ import com.example.frogreader.ui.nav.BookMetadataRoute
 import com.example.frogreader.ui.nav.BookOpening
 import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.ui.nav.KeepBooksReady
+import com.example.frogreader.data.importing.incomingFiles
+import com.example.frogreader.ui.library.LocalCoverFlight
+import com.example.frogreader.ui.nav.ImportPages
+import com.example.frogreader.ui.nav.ImportQuestions
+import com.example.frogreader.ui.nav.rememberAddingBooks
+import com.example.frogreader.ui.nav.rememberImportHost
 import com.example.frogreader.ui.nav.LibraryRoute
 import com.example.frogreader.ui.nav.LocalBookOpening
 import com.example.frogreader.ui.nav.NavTab
@@ -182,53 +179,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/**
- * The root of the device's own storage, for the picker to open at.
- *
- * ACTION_OPEN_DOCUMENT otherwise starts in "Recent", which lists whatever the
- * user last touched in any app — rarely where their books are. Providers that
- * do not honour the hint simply ignore it.
- */
-private fun storageRootUri(): Uri? = runCatching {
-    DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_PROVIDER, "primary:")
-}.getOrNull()
-
-private const val EXTERNAL_STORAGE_PROVIDER = "com.android.externalstorage.documents"
-
-/**
- * Picks one or more book files.
- *
- * The MIME list is deliberately wide. Android has no registered type for FB2 or
- * MOBI, so nearly every provider reports them — and plenty of EPUBs — as
- * application/octet-stream; a filter listing only the "correct" ebook types
- * hides most of the user's library from them and leaves only EPUB selectable.
- * The system picker can only hide non-matching files, never grey them out, so
- * the choice is between showing some files that are not books and hiding books
- * that are. A file that turns out not to be one is caught on content when it is
- * opened, and says so.
- */
-private class OpenSupportedBooksContract : ActivityResultContract<Array<String>, List<Uri>>() {
-    override fun createIntent(context: Context, input: Array<String>): Intent {
-        return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, input)
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            storageRootUri()?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
-        }
-    }
-
-    override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> {
-        if (resultCode != Activity.RESULT_OK || intent == null) return emptyList()
-        // A multi-select result arrives as ClipData; a single tap still arrives
-        // as `data`, even when EXTRA_ALLOW_MULTIPLE was asked for.
-        intent.clipData?.let { clip ->
-            return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-        }
-        return listOfNotNull(intent.data)
-    }
-}
 
 /** Swallows all haptics when vibration is disabled in the app settings. */
 private object NoOpHapticFeedback : HapticFeedback {
@@ -691,10 +641,9 @@ class MainActivity : ComponentActivity() {
         var deletedLogReading by remember { mutableStateOf<com.example.frogreader.data.ReadingLogDeletion?>(null) }
 
         // Defer LibraryViewModel creation on reader-first (LAST_BOOK) cold starts
-        // until Library is actually reached or an external file import arrives.
+        // until Library is actually reached.
         var libraryVmNeeded by rememberSaveable { mutableStateOf(startsInLibrary) }
-        var pendingIntentImportUri by remember { mutableStateOf<Uri?>(null) }
-        val needLibraryVm = libraryVmNeeded || onTopLevel || pendingIntentImportUri != null
+        val needLibraryVm = libraryVmNeeded || onTopLevel
         if (needLibraryVm && !libraryVmNeeded) {
             SideEffect { libraryVmNeeded = true }
         }
@@ -704,12 +653,6 @@ class MainActivity : ComponentActivity() {
             null
         }
         opening.barInView = { pagerState.currentPage == 0 }
-        LaunchedEffect(libraryViewModel, pendingIntentImportUri) {
-            val vm = libraryViewModel ?: return@LaunchedEffect
-            val uri = pendingIntentImportUri ?: return@LaunchedEffect
-            pendingIntentImportUri = null
-            vm.importFromIntent(uri)
-        }
 
         // Logical selection changes only after settling, including accessibility,
         // back behavior and library dock lifecycle. A cancelled drag changes none
@@ -741,25 +684,6 @@ class MainActivity : ComponentActivity() {
             controller.isAppearanceLightNavigationBars = !theme.isDark()
         }
 
-        val isImportingBook = libraryViewModel?.importing?.collectAsStateWithLifecycle()?.value ?: false
-
-        if (active) {
-            HandleIncomingIntents(
-                navController = navController,
-                onImportFromIntent = { uri ->
-                    val vm = libraryViewModel
-                    if (vm != null) {
-                        vm.importFromIntent(uri)
-                    } else {
-                        pendingIntentImportUri = uri
-                    }
-                },
-                hasSyntheticReaderStart = startupReaderBookId != null,
-                updates = updates,
-            )
-        }
-
-        var scanningFolder by remember { mutableStateOf<Uri?>(null) }
         var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
         var libraryHero by remember { mutableStateOf<LibraryHero?>(null) }
         var libraryDockVisible by remember { mutableStateOf(true) }
@@ -796,25 +720,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val filePicker = rememberLauncherForActivityResult(
-            OpenSupportedBooksContract(),
-        ) { uris ->
-            if (uris.isNotEmpty()) {
-                onTabSelected(NavTab.LIBRARY)
-                libraryViewModel?.importBooks(uris)
-            }
+        val imports = rememberImportHost(app, onLibrary = active && onTopLevel && onLibrary, toLibrary = { onTabSelected(NavTab.LIBRARY) })
+        val adding = rememberAddingBooks(imports, app)
+        val conflict by imports.queue.conflict.collectAsStateWithLifecycle()
+        val offered by imports.queue.offered.collectAsStateWithLifecycle()
+        if (active) {
+            HandleIncomingIntents(
+                navController = navController,
+                onFiles = imports::receive,
+                hasSyntheticReaderStart = startupReaderBookId != null,
+                updates = updates,
+            )
         }
 
-        val folderPicker = rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocumentTree(),
-        ) { treeUri -> if (treeUri != null) scanningFolder = treeUri }
-
-
-        val conflict = libraryViewModel?.conflicts?.current?.collectAsStateWithLifecycle()?.value
-        val offered = libraryViewModel?.offers?.current?.collectAsStateWithLifecycle()?.value
         val updateState = updates?.state?.collectAsStateWithLifecycle()?.value
         val canShowUpdate = active && navigationHasLayout && backStackEntry != null && !fabMenuExpanded &&
-            !isImportingBook && conflict == null && offered == null && scanningFolder == null
+            adding.state == null && conflict == null && offered == null && imports.scannedFolder == null
         var settingsMinimizedAssetId by rememberSaveable { mutableStateOf<Long?>(null) }
         val activeTransfer = updateState?.transfer ?: UpdateTransfer.Idle
         LaunchedEffect(destination, activeTransfer) {
@@ -921,7 +842,7 @@ class MainActivity : ComponentActivity() {
             }
 
         KeepBooksReady(app, opening, libraryHero?.bookId, inLibrary = active && onTopLevel && !opening.lifted)
-        CompositionLocalProvider(LocalBookOpening provides opening) { FrogMainScaffold(
+        CompositionLocalProvider(LocalBookOpening provides opening, LocalCoverFlight provides imports.flight) { FrogMainScaffold(
             dockHost = dockHost,
             screen = backStackEntry?.id,
             screenHasDock = destination?.hasDock() == true,
@@ -931,15 +852,11 @@ class MainActivity : ComponentActivity() {
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
             tabProgress = tabProgress,
-            importing = isImportingBook,
+            adding = adding,
             importExpanded = fabMenuExpanded,
             onImportExpandedChange = { fabMenuExpanded = it },
-            onAddBook = {
-                if (!isImportingBook) {
-                    filePicker.launch(BookParsers.SUPPORTED_MIME_TYPES)
-                }
-            },
-            onScanFolder = { folderPicker.launch(storageRootUri()) },
+            onAddBook = imports::pickFiles,
+            onScanFolder = imports::pickFolder,
             onNewShelf = {
                 onTabSelected(NavTab.LIBRARY)
                 libraryViewModel?.createShelf()
@@ -1389,25 +1306,7 @@ class MainActivity : ComponentActivity() {
                 }
             } }
 
-            // Above every screen: a book opened from another app can arrive while the reader is open.
-            DockPage(stringResource(R.string.preview_add), offered, onBack = { libraryViewModel?.answerOffer(false) }) { staged ->
-                ImportPreviewScreen(
-                    staged = staged,
-                    onCancel = { libraryViewModel?.answerOffer(false) },
-                    onAdd = { libraryViewModel?.answerOffer(true) },
-                )
-            }
-            DockPage(stringResource(R.string.fab_scan_folder_short), scanningFolder, onBack = { scanningFolder = null }) { folder ->
-                ScanFolderScreen(
-                    treeUri = folder,
-                    onDismiss = { scanningFolder = null },
-                    onPickAnotherFolder = { folderPicker.launch(storageRootUri()) },
-                    onFinished = { added, failed ->
-                        if (added > 0 || failed > 0) onTabSelected(NavTab.LIBRARY)
-                        libraryViewModel?.reportBatchImport(added, failed)
-                    },
-                )
-            }
+            Box(Modifier.fillMaxSize()) { ImportPages(imports, onTopLevel) }
             setup()
         } }
 
@@ -1415,23 +1314,14 @@ class MainActivity : ComponentActivity() {
         // opened from another app can arrive while the reader is on
         // screen, and a question rendered by a screen that is not
         // composed is a question nobody ever gets asked.
-        libraryViewModel?.let { vm ->
-            conflict?.let { pending ->
-                BookFileSheet(
-                    conflict = pending,
-                    onChoice = { choice, applyToRest ->
-                        vm.answerConflict(choice, applyToRest)
-                    },
-                )
-            }
-        }
+        ImportQuestions(imports)
     }
 
-    /** Widget taps and "open with Frog Reader" from file managers. */
+    /** Widget taps, "open with Frog Reader" from file managers and books shared from other apps. */
     @Composable
     private fun HandleIncomingIntents(
         navController: NavHostController,
-        onImportFromIntent: (Uri) -> Unit,
+        onFiles: (List<Uri>) -> Unit,
         hasSyntheticReaderStart: Boolean,
         updates: GitHubUpdates?,
     ) {
@@ -1484,13 +1374,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    incoming.action == Intent.ACTION_VIEW && incoming.data != null -> {
-                        // The same path as a file picked inside the app: the
-                        // book is shown before it is kept, and adding it puts it
-                        // on the shelf rather than opening it. Failures reach
-                        // the library's snackbar like every other import.
-                        onImportFromIntent(incoming.data!!)
-                    }
+                    // The same path as files picked inside the app: one book is
+                    // shown before it is kept, several go straight to the shelf.
+                    else -> incomingFiles(incoming, packageName).takeIf { it.isNotEmpty() }?.let(onFiles)
                 }
 
                 incoming.removeExtra(EXTRA_OPEN_UPDATES)

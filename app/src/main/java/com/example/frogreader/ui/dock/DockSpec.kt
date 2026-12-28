@@ -38,6 +38,8 @@ internal data class DockItem(
     val selected: Boolean = false,
     val enabled: Boolean = true,
     val busy: Boolean = false,
+    /** Work with a known end, drawn as a ring around the icon. */
+    val ring: DockRing? = null,
     /** A tile with a width keeps it. The others share the rest by [weight]. */
     val width: Dp? = null,
     val weight: Float = 1f,
@@ -50,6 +52,10 @@ internal data class DockItem(
     val idle: Color? = null,
     val onClick: () -> Unit,
 )
+
+/** Read while drawing, so a ring that fills costs no composition. */
+@Stable
+internal class DockRing(val amount: () -> Float, val strength: () -> Float)
 
 /** Something the current screen keeps right above the tiles, such as a period switch. */
 @Immutable

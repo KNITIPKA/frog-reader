@@ -10,6 +10,8 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 // ------------------------------------------------------------ big-endian
 
@@ -109,6 +111,34 @@ internal class FilePdbSource(file: File) : PdbSource {
     }
 
     override fun close() = raf.close()
+}
+
+/** A picked file read where it lies. Reads by position, so nobody else's place in [channel] matters. */
+internal class ChannelPdbSource(private val channel: FileChannel) : PdbSource {
+    override val size: Long get() = channel.size()
+
+    override fun readAt(offset: Long, length: Int): ByteArray = ByteArray(length).also { fill(offset, it, length) }
+
+    override fun <T> withWindow(offset: Long, length: Int, block: (ByteArray, Int, Int) -> T): T =
+        block(readAt(offset, length), 0, length)
+
+    override fun copyAt(offset: Long, length: Int, output: OutputStream) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var done = 0
+        while (done < length) {
+            val count = minOf(buffer.size, length - done)
+            fill(offset + done, buffer, count)
+            output.write(buffer, 0, count)
+            done += count
+        }
+    }
+
+    private fun fill(offset: Long, target: ByteArray, length: Int) {
+        val window = ByteBuffer.wrap(target, 0, length)
+        while (window.hasRemaining()) {
+            if (channel.read(window, offset + window.position()) < 0) throw IOException("Damaged MOBI: truncated record")
+        }
+    }
 }
 
 // ------------------------------------------------------------ container

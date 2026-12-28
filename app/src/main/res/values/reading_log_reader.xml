@@ -5,7 +5,7 @@
     <string name="reading_log_reader_review">Review</string>
     <string name="reading_log_reader_save_exit">Save and exit</string>
     <string name="reading_log_reader_exit">Back to library</string>
-    <string name="reader_again_started">Reading it again. Nothing from last time is lost.</string>
+    <string name="reader_again_started">New reading started</string>
     <string name="reader_again_noticed">Reading this book again?</string>
     <string name="reader_again_count">Yes</string>
     <string name="completion_finished">You finished this book</string>

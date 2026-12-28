@@ -36,7 +36,7 @@ import com.example.frogreader.ui.components.FrogSnackbarHost
 import com.example.frogreader.ui.components.MessageTone
 import com.example.frogreader.ui.components.showMessage
 import com.example.frogreader.ui.library.BookFileSheet
-import com.example.frogreader.ui.library.ImportConflict
+import com.example.frogreader.data.importing.ImportConflict
 import com.example.frogreader.ui.library.ImportPreviewScreen
 import com.example.frogreader.ui.library.ScanFolderScreen
 import com.example.frogreader.ui.settings.StorageSettingsContent
@@ -58,8 +58,16 @@ internal fun DockPagesDemo(theme: AppTheme, coverBytes: ByteArray?, page: Int) =
                 },
                 onCancel = {}, onAdd = {},
             )
-            1 -> ScanFolderScreen(remember { SampleFolder.register() }, {}, {}, { _, _ -> })
-            3 -> ScanFolderScreen(remember { SampleFolder.register("Reading Notes") }, {}, {}, { _, _ -> })
+            4 -> ImportPreviewScreen(
+                staged = remember {
+                    val metadata = BookMetadata("Field Guide to Ponds", null, coverBytes, additionalMetadata = mapOf(
+                        "Producer" to "Typesetter 8.0", "CreationDate" to "D:20260309210436Z")).apply { pdfPages = 248 }
+                    StagedImport(File("ponds.pdf"), metadata, BookFormat.PDF, "Field Guide to Ponds", null, "ponds", 394_000, coverBytes, duplicateOf = null)
+                },
+                onCancel = {}, onAdd = {},
+            )
+            1 -> ScanFolderScreen(remember { SampleFolder.register() }, {}, {}, {})
+            3 -> ScanFolderScreen(remember { SampleFolder.register("Reading Notes") }, {}, {}, {})
             else -> UpdateSettingsPage(
                 state = UpdateState(installedVersion = "1.0", installedVersionCode = 1, initialized = true,
                     offer = GitHubUpdate(2, 2, 28, "v1.1", "- Faster start", 42_500_000, "", "", versionName = "v1.1")),

@@ -119,12 +119,12 @@ internal fun EarlierReadingMessages(
         val begun = restart ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
         snackbar.currentSnackbarData?.dismiss()
-        val taken = snackbar.showMessage(started, MessageTone.DONE, takeBack)
+        val taken = snackbar.showMessage(started, MessageTone.READING, takeBack)
         earlier.forgetRestart()
         if (taken) undo(begun)
     }
     LaunchedEffect(readAnew, visible) {
-        if (readAnew && visible && snackbar.showMessage(question, MessageTone.NOTE, yes)) count()
+        if (readAnew && visible && snackbar.showMessage(question, MessageTone.READING, yes)) count()
     }
     LaunchedEffect(failed) {
         if (failed) {

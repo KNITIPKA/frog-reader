@@ -32,20 +32,12 @@ data class DuplicateOf(
     val match: DuplicateMatch,
 )
 
-/**
- * What a file turned out to be, with no copy of it kept.
- *
- * For listing a folder, where two hundred books may be identified and only a
- * few added: parking all of them in staging would mean copying a whole shelf
- * into private storage to draw a list. The cost is that importing one afterwards
- * reads and parses it a second time, which is the cheaper end of that trade.
- */
+/** What a file in a picked folder turned out to be. Nothing of it is kept: adding the book reads it again, in full. */
 class InspectedFile(
     val format: BookFormat,
     val title: String,
     val author: String?,
     val coverBytes: ByteArray?,
-    val contentHash: String,
     val sizeBytes: Long,
     val duplicateOf: DuplicateOf?,
 )
@@ -75,8 +67,14 @@ class StagedImport internal constructor(
     /** Cover art from the file itself; null when it has none. */
     val coverBytes: ByteArray?,
     /** What the library already holds that this looks like, if anything. */
-    val duplicateOf: DuplicateOf?,
+    duplicateOf: DuplicateOf?,
 ) {
+    var duplicateOf: DuplicateOf? = duplicateOf
+        internal set
+
+    /** [coverBytes] in the size the library keeps, when it was made before the book is added. */
+    @Volatile internal var readyCover: ByteArray? = null
+
     /** The text of [file], once it was read to look for saved passages. Adding the book reuses it. */
     @Volatile internal var passages: PassageFinder? = null
 }

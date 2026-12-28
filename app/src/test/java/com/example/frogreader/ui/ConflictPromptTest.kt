@@ -5,9 +5,9 @@ import com.example.frogreader.data.StagedImport
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.BookMetadata
-import com.example.frogreader.ui.library.ConflictChoice
-import com.example.frogreader.ui.library.ConflictPrompt
-import com.example.frogreader.ui.library.ImportConflict
+import com.example.frogreader.data.importing.ConflictChoice
+import com.example.frogreader.data.importing.ConflictPrompt
+import com.example.frogreader.data.importing.ImportConflict
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
