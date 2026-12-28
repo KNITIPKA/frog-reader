@@ -38,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +54,7 @@ import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.Unfolding
 import com.example.frogreader.ui.motion.turnedWhen
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
 import java.time.Instant
@@ -130,7 +130,7 @@ internal fun VersionTransitionCard(
 
             if (releaseCount > 0) {
                 Text(
-                    text = pluralStringResource(R.plurals.updates_releases_count, releaseCount, releaseCount),
+                    text = pluralText(R.plurals.updates_releases_count, releaseCount, releaseCount),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
                 )

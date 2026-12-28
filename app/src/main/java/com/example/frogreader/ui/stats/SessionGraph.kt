@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,6 +45,7 @@ import com.example.frogreader.ui.motion.turnedWhen
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
@@ -122,7 +122,7 @@ internal fun SessionGraph(sessions: List<Session>?, readingId: String?, hasTopNe
                         color = colors.onSurface,
                     )
                     Text(
-                        pluralStringResource(R.plurals.stats_sessions_count, items.size, items.size) +
+                        pluralText(R.plurals.stats_sessions_count, items.size, items.size) +
                             " · " + readingTime(totalSeconds),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,

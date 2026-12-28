@@ -20,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +35,7 @@ import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.Unfolding
 import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
@@ -181,7 +181,7 @@ internal fun Timeline(
         history == null -> if (legacyTotalSeconds > 0L) readingTime(legacyTotalSeconds) else ""
         periodSessions.isNotEmpty() -> {
             val booksLabel = "$distinctBookCount " + if (distinctBookCount == 1) "book" else "books"
-            val sessionsLabel = pluralStringResource(R.plurals.stats_sessions_count, periodSessions.size, periodSessions.size)
+            val sessionsLabel = pluralText(R.plurals.stats_sessions_count, periodSessions.size, periodSessions.size)
             "${readingTime(totalSeconds)} · $booksLabel · $sessionsLabel"
         }
         legacyTotalSeconds > 0L -> "${readingTime(legacyTotalSeconds)} · ${stringResource(R.string.fr_daily_only)}"

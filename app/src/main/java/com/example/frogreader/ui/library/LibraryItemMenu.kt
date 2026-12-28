@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +48,7 @@ import com.example.frogreader.ui.components.SheetQuestion
 import com.example.frogreader.ui.components.SheetRow
 import com.example.frogreader.ui.components.SheetTone
 import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.folderAccent
 
 /**
@@ -208,7 +208,7 @@ internal fun AddToShelfSheet(
                 val count = entry.books.size
                 SheetRow(R.drawable.ic_fr_folder, shelfName(entry), { close { onPick(entry.shelf.id) } },
                     first = index == 0, last = index == choices.lastIndex,
-                    detail = pluralStringResource(R.plurals.shelf_books_count, count, count), trailing = null)
+                    detail = pluralText(R.plurals.shelf_books_count, count, count), trailing = null)
             }
         }
     }
@@ -250,10 +250,10 @@ data class PendingRemoval(val bookIds: List<String>, val shelfIds: List<String> 
     @Composable
     fun describe(): String = listOfNotNull(
         bookIds.size.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.library_selection_delete_books, it, it)
+            pluralText(R.plurals.library_selection_delete_books, it, it)
         },
         shelfIds.size.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.library_selection_delete_shelves, it, it)
+            pluralText(R.plurals.library_selection_delete_shelves, it, it)
         },
     ).joinToString(" ")
 }

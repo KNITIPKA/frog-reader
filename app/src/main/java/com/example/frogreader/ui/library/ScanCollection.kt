@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.profile.ReadingLogChoice
 import com.example.frogreader.ui.theme.cardSurface
 
@@ -88,7 +88,7 @@ internal fun ScanCollectionBody(
         if (summary != null && summary.oversizedCount > 0) item(key = "oversized") {
             Row(moving().fillMaxWidth().padding(horizontal = 3.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(frogIcon(R.drawable.ic_fr_info), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(pluralStringResource(R.plurals.scan_oversized_skipped, summary.oversizedCount, summary.oversizedCount),
+                Text(pluralText(R.plurals.scan_oversized_skipped, summary.oversizedCount, summary.oversizedCount),
                     fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -151,7 +151,7 @@ private fun FoundVault(state: ScanFolderState, folderName: String, enabled: Bool
             FoundPart(first = false, last = true, enabled = enabled, onClick = onTogglePdfs) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(pluralStringResource(R.plurals.scan_include_pdfs_title, count, count), fontSize = 15.sp, lineHeight = 19.sp,
+                        Text(pluralText(R.plurals.scan_include_pdfs_title, count, count), fontSize = 15.sp, lineHeight = 19.sp,
                             letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.scan_include_pdfs_hint), fontSize = 13.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant)
                     }

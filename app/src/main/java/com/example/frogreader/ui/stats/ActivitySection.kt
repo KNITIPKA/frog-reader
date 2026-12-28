@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +32,7 @@ import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.goalMet
@@ -116,7 +116,7 @@ internal fun ActivitySection(
                         style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
                     )
                     Text(
-                        if (range == Period.YEAR) pluralStringResource(R.plurals.stats_active_days_count, data.activeDays, data.activeDays)
+                        if (range == Period.YEAR) pluralText(R.plurals.stats_active_days_count, data.activeDays, data.activeDays)
                         else stringResource(R.string.stats_days_read_of, data.activeDays, span),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,

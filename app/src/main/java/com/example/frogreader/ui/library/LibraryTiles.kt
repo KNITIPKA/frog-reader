@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +64,7 @@ import com.example.frogreader.ui.nav.rememberBookOrigin
 import com.example.frogreader.ui.nav.preparesBook
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.finishedBookInk
 import com.example.frogreader.ui.theme.folderSurface
 import com.example.frogreader.ui.theme.folderTile
@@ -361,7 +361,7 @@ internal fun ShelfGridTile(
             SelectionMark(selecting, selected, Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         LibraryCaption(shelfName(entry),
-            pluralStringResource(R.plurals.shelf_books_count, entry.books.size, entry.books.size), columns, folder = true)
+            pluralText(R.plurals.shelf_books_count, entry.books.size, entry.books.size), columns, folder = true)
     }
 }
 
@@ -577,7 +577,7 @@ internal fun ShelfListRow(
                 if (ticking) SelectionCheck(selected = selected)
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     val finished = entry.books.count { it.hasFinishedReading }
-                    val count = pluralStringResource(R.plurals.shelf_books_count, entry.books.size, entry.books.size)
+                    val count = pluralText(R.plurals.shelf_books_count, entry.books.size, entry.books.size)
                     Text(if (finished == 0) count else stringResource(R.string.fr_shelf_count, count, finished),
                         fontSize = if (compact) 11.5.sp else 12.5.sp, color = scheme.onSurfaceVariant, maxLines = 1)
                     Icon(frogIcon(R.drawable.ic_fr_chevron_right), null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
@@ -681,10 +681,10 @@ internal fun chapterLine(book: Book): String {
     val left = progress.pagesLeftInChapter
     val pdfPage = (progress.documentLocation as? DocumentLocation.Pdf)?.pageIndex
     return if (left >= 0) {
-        pluralStringResource(R.plurals.library_pages_left_in_chapter, left, left)
+        pluralText(R.plurals.library_pages_left_in_chapter, left, left)
     } else if (pdfPage != null && progress.totalPages > 0) {
         val pages = (progress.totalPages - 1 - pdfPage).coerceAtLeast(0)
-        pluralStringResource(R.plurals.library_pages_left, pages, pages)
+        pluralText(R.plurals.library_pages_left, pages, pages)
     } else {
         stringResource(R.string.library_percent_left, ((1f - book.libraryProgressFraction) * 100).roundToInt())
     }

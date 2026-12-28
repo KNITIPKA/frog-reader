@@ -8,6 +8,7 @@ import com.example.frogreader.ui.components.NoteSheet
 import com.example.frogreader.ui.components.SheetConfirm
 import com.example.frogreader.ui.components.SheetQuestion
 import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.onHighlightSurface
 import com.example.frogreader.ui.theme.highlightSurface
 import android.net.Uri
@@ -44,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -164,7 +164,7 @@ internal fun BackupSettingsPage(
             SettingsControlRow(
                 icon = frogIcon(R.drawable.ic_fr_clock),
                 title = stringResource(R.string.backup_frequency_title),
-                subtitle = pluralStringResource(R.plurals.backup_frequency_subtitle, BackupRepository.DEFAULT_KEEP, BackupRepository.DEFAULT_KEEP),
+                subtitle = pluralText(R.plurals.backup_frequency_subtitle, BackupRepository.DEFAULT_KEEP, BackupRepository.DEFAULT_KEEP),
                 selected = frequency,
                 options = listOf(
                     BackupFrequency.OFF to stringResource(R.string.backup_schedule_off),
@@ -288,9 +288,9 @@ internal fun BackupHero(
                             // An empty line until the library is counted: zeros would be a lie.
                             text = if (counted == null) " " else stringResource(
                                 R.string.backup_library_summary,
-                                pluralStringResource(R.plurals.shelf_books_count, counted.bookCount, counted.bookCount),
-                                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, counted.quoteCount, counted.quoteCount),
-                                pluralStringResource(R.plurals.backup_log_entries_count, counted.readingLogCount, counted.readingLogCount),
+                                pluralText(R.plurals.shelf_books_count, counted.bookCount, counted.bookCount),
+                                pluralText(R.plurals.quotes_bookmarks_quotes_count, counted.quoteCount, counted.quoteCount),
+                                pluralText(R.plurals.backup_log_entries_count, counted.readingLogCount, counted.readingLogCount),
                             ),
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -603,8 +603,8 @@ internal fun RestoreQuestion(
         SheetQuestion(
             stringResource(R.string.backup_restore_title),
             stringResource(R.string.backup_restore_details, made,
-                pluralStringResource(R.plurals.shelf_books_count, manifest.bookCount, manifest.bookCount),
-                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, manifest.quoteCount, manifest.quoteCount)),
+                pluralText(R.plurals.shelf_books_count, manifest.bookCount, manifest.bookCount),
+                pluralText(R.plurals.quotes_bookmarks_quotes_count, manifest.quoteCount, manifest.quoteCount)),
         ) { close(onDismiss) }
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         @Composable fun line(text: String, color: Color = quiet) =
@@ -623,20 +623,20 @@ internal fun RestoreQuestion(
 @Composable
 internal fun BackupResult(state: BackupViewModel.State, onDismiss: () -> Unit) {
     val message = when (state) {
-        is BackupViewModel.State.ExportDone -> pluralStringResource(R.plurals.backup_export_done, state.books, state.books)
+        is BackupViewModel.State.ExportDone -> pluralText(R.plurals.backup_export_done, state.books, state.books)
         is BackupViewModel.State.RestoreDone -> if (state.booksWithoutFile > 0) {
-            pluralStringResource(
+            pluralText(
                 R.plurals.backup_restore_done_missing,
                 state.booksWithoutFile,
-                pluralStringResource(R.plurals.shelf_books_count, state.books, state.books),
-                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, state.quotes, state.quotes),
+                pluralText(R.plurals.shelf_books_count, state.books, state.books),
+                pluralText(R.plurals.quotes_bookmarks_quotes_count, state.quotes, state.quotes),
                 state.booksWithoutFile,
             )
         } else {
             stringResource(
                 R.string.backup_restore_done,
-                pluralStringResource(R.plurals.shelf_books_count, state.books, state.books),
-                pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, state.quotes, state.quotes),
+                pluralText(R.plurals.shelf_books_count, state.books, state.books),
+                pluralText(R.plurals.quotes_bookmarks_quotes_count, state.quotes, state.quotes),
             )
         }
         is BackupViewModel.State.Failed -> stringResource(

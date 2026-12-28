@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +54,7 @@ import com.example.frogreader.ui.components.SheetQuestion
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.dock.DockButton
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.onHighlightSurface
@@ -106,10 +106,10 @@ internal fun ReadingQueueEditorForm(
                 enabled = !locked, id = noteId, softLimit = ReadingQueueEntry.NOTE_LIMIT, singleLine = false,
                 label = stringResource(R.string.reading_queue_note), placeholder = stringResource(R.string.rq_note_hint),
                 errorMessage = if (!editor.noteValid)
-                    pluralStringResource(R.plurals.reading_queue_legacy_note, ReadingQueueEntry.NOTE_LIMIT, ReadingQueueEntry.NOTE_LIMIT) else null)
+                    pluralText(R.plurals.reading_queue_legacy_note, ReadingQueueEntry.NOTE_LIMIT, ReadingQueueEntry.NOTE_LIMIT) else null)
                 val tooLong = editor.originalNote.length > ReadingQueueEntry.NOTE_LIMIT && editor.note.length > ReadingQueueEntry.NOTE_LIMIT
                 Unfolding(Unit.takeIf { tooLong }) {
-                    Text(pluralStringResource(R.plurals.reading_queue_legacy_note, ReadingQueueEntry.NOTE_LIMIT, ReadingQueueEntry.NOTE_LIMIT),
+                    Text(pluralText(R.plurals.reading_queue_legacy_note, ReadingQueueEntry.NOTE_LIMIT, ReadingQueueEntry.NOTE_LIMIT),
                         Modifier.padding(top = 11.dp), style = MaterialTheme.typography.bodySmall,
                         color = if (editor.noteValid) colors.onSurfaceVariant else colors.error)
                 }

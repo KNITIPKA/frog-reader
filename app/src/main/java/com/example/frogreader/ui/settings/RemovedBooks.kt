@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +61,7 @@ import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
 import com.example.frogreader.ui.motion.rememberLast
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.profile.AnnotationBookCover
 import com.example.frogreader.ui.profile.SlowProgressBar
 import com.example.frogreader.ui.profile.rowShape
@@ -212,8 +212,8 @@ private fun keptSummary(book: Book, passages: Boolean): String = buildList {
         else -> stringResource(R.string.removed_not_started)
     })
     if (book.readingSeconds >= 60) add(readingTime(book.readingSeconds))
-    if (passages && book.quotes.isNotEmpty()) add(pluralStringResource(R.plurals.quotes_bookmarks_quotes_count, book.quotes.size, book.quotes.size))
-    if (passages && book.bookmarks.isNotEmpty()) add(pluralStringResource(R.plurals.quotes_bookmarks_bookmarks_count, book.bookmarks.size, book.bookmarks.size))
+    if (passages && book.quotes.isNotEmpty()) add(pluralText(R.plurals.quotes_bookmarks_quotes_count, book.quotes.size, book.quotes.size))
+    if (passages && book.bookmarks.isNotEmpty()) add(pluralText(R.plurals.quotes_bookmarks_bookmarks_count, book.bookmarks.size, book.bookmarks.size))
 }.joinToString(" · ") { it.replace(' ', '\u00A0') } // A count never parts from its word.
 
 @Composable

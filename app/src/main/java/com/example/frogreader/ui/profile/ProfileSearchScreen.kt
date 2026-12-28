@@ -66,7 +66,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +85,7 @@ import com.example.frogreader.data.search.ReadingLogSearchHit
 import com.example.frogreader.data.search.ReadingQueueSearchHit
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.ProfileSearchCategoryPalette
 import com.example.frogreader.ui.theme.ProfileSearchColors
@@ -405,7 +405,7 @@ private fun ProfileSearchToolbarRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Swapping(if (hasQuery) pluralStringResource(R.plurals.profile_search_results_count, visibleCount, visibleCount) else "") {
+        Swapping(if (hasQuery) pluralText(R.plurals.profile_search_results_count, visibleCount, visibleCount) else "") {
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelLarge,
@@ -775,7 +775,7 @@ internal fun categoryHeaderIcon(category: ProfileSearchCategory): ImageVector = 
 }
 
 @Composable
-private fun showMoreLabel(category: ProfileSearchCategory, count: Int): String = pluralStringResource(
+private fun showMoreLabel(category: ProfileSearchCategory, count: Int): String = pluralText(
     when (category) {
         ProfileSearchCategory.QUOTES -> R.plurals.profile_search_more_quotes
         ProfileSearchCategory.BOOKMARKS -> R.plurals.profile_search_more_bookmarks

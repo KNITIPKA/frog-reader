@@ -8,6 +8,7 @@ import com.example.frogreader.ui.components.NameSheet
 import com.example.frogreader.ui.components.NoteSheet
 import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.components.showMessage
 import com.example.frogreader.ui.components.MessageTone
@@ -138,6 +139,7 @@ fun BookInfoScreen(
         if (treeUri != null) model.refreshBundleFromFolder(overrideTreeUri = treeUri)
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val resources = LocalResources.current
     LaunchedEffect(state.bundleRefreshFeedback, resources) {
         val feedback = state.bundleRefreshFeedback ?: return@LaunchedEffect
@@ -149,7 +151,7 @@ fun BookInfoScreen(
         }
         val message = when (feedback) {
             is BookInfoRefreshFeedback.Updated -> {
-                val notes = resources.getQuantityString(
+                val notes = context.pluralText(
                     R.plurals.markdown_bundle_note_count,
                     feedback.noteCount,
                     feedback.noteCount,
@@ -213,7 +215,6 @@ fun BookInfoScreen(
             if (reviewSheet) leaveReview()
         }
     }
-    val context = LocalContext.current
     val activity = LocalActivity.current
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     LaunchedEffect(isLight) {

@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -71,6 +70,7 @@ import com.example.frogreader.ui.components.OnePhrase
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.goalMet
 import com.example.frogreader.ui.theme.goalPartial
@@ -215,7 +215,7 @@ private fun TodayProgress(activity: ReadingActivity, goalMinutes: Int, fill: Ani
     val scheme = MaterialTheme.colorScheme
     val fraction = animateFloatAsState(activity.fraction, fill, label = "todayReadingProgress")
     val ink = animateColorAsState(if (activity.minutesLeft == 0L) scheme.goalMet else scheme.primary, FrogMotion.fade(), label = "todayReadingInk")
-    val description = pluralStringResource(R.plurals.profile_today_reading, activity.minutes.toInt(), activity.minutes, goalMinutes)
+    val description = pluralText(R.plurals.profile_today_reading, activity.minutes.toInt(), activity.minutes, goalMinutes)
     Column(Modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription = description
         progressBarRangeInfo = ProgressBarRangeInfo(activity.fraction, 0f..1f)
@@ -253,7 +253,7 @@ private fun WeekReadingDays(days: List<ReadingDay>, compact: Boolean, today: Loc
     Row(Modifier.fillMaxWidth()) {
         days.forEach { day ->
             val formattedDate = remember(day.date, dateFormatter) { day.date.format(dateFormatter) }
-            val description = pluralStringResource(R.plurals.profile_day_reading, (day.seconds / 60).toInt(),
+            val description = pluralText(R.plurals.profile_day_reading, (day.seconds / 60).toInt(),
                 formattedDate, day.seconds / 60, (day.fraction * 100).toInt())
             Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {

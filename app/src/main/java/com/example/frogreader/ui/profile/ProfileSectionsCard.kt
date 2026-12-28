@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.farEdge
 import com.example.frogreader.ui.theme.highlightSurface
@@ -71,9 +71,9 @@ internal fun ProfileSectionsCard(
             first = true,
             icon = frogIcon(R.drawable.ic_fr_quote),
             title = stringResource(R.string.profile_quotes_bookmarks),
-            subtitle = pluralStringResource(R.plurals.profile_bookmarks_count, bookmarks, bookmarks),
+            subtitle = pluralText(R.plurals.profile_bookmarks_count, bookmarks, bookmarks),
             count = quotes,
-            countLabel = pluralStringResource(R.plurals.profile_quotes_unit, quotes),
+            countLabel = pluralText(R.plurals.profile_quotes_unit, quotes),
             tileSize = tileSize,
             minHeight = rowHeight,
             onClick = onOpenQuotesAndBookmarks,
@@ -83,7 +83,7 @@ internal fun ProfileSectionsCard(
             title = stringResource(R.string.profile_reading_queue),
             subtitle = stringResource(R.string.profile_queue_ready_subtitle, readyToRead),
             count = toRead,
-            countLabel = pluralStringResource(R.plurals.profile_books_unit, toRead),
+            countLabel = pluralText(R.plurals.profile_books_unit, toRead),
             tileSize = tileSize,
             minHeight = rowHeight,
             onClick = onOpenReadingQueue,
@@ -94,7 +94,7 @@ internal fun ProfileSectionsCard(
             title = stringResource(R.string.profile_reading_log),
             subtitle = stringResource(R.string.profile_log_hint),
             count = finished,
-            countLabel = pluralStringResource(R.plurals.profile_entries_unit, finished),
+            countLabel = pluralText(R.plurals.profile_entries_unit, finished),
             tileSize = tileSize,
             minHeight = rowHeight,
             onClick = onOpenReadingLog,

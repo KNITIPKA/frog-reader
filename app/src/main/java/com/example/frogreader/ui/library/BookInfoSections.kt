@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +33,7 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.MarkdownBundleOrigin
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.farEdge
@@ -365,20 +365,20 @@ private fun BookTechnicalAccordionCard(
                             if (notesCount != null) {
                                 add(
                                     stringResource(R.string.markdown_bundle_info_notes_label) to
-                                        pluralStringResource(R.plurals.markdown_bundle_note_count, notesCount, notesCount),
+                                        pluralText(R.plurals.markdown_bundle_note_count, notesCount, notesCount),
                                 )
                             }
                             if (inv != null && inv.otherFileCount > 0) {
                                 add(
                                     stringResource(R.string.markdown_bundle_info_attachments_label) to
-                                        pluralStringResource(R.plurals.markdown_bundle_file_count, inv.otherFileCount, inv.otherFileCount),
+                                        pluralText(R.plurals.markdown_bundle_file_count, inv.otherFileCount, inv.otherFileCount),
                                 )
                             }
                             val folderCount = remember(inv, book.title) { inv?.let { countBundleFolders(it, book.title) } ?: 0 }
                             if (folderCount > 0) {
                                 add(
                                     stringResource(R.string.markdown_bundle_info_folders_label) to
-                                        pluralStringResource(R.plurals.markdown_bundle_folder_count, folderCount, folderCount),
+                                        pluralText(R.plurals.markdown_bundle_folder_count, folderCount, folderCount),
                                 )
                             }
                             book.markdownBundleSyncedAtMillis?.let { syncedAt ->

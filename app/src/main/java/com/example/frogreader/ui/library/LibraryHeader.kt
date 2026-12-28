@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +46,7 @@ import com.example.frogreader.data.LibraryViewMode
 import com.example.frogreader.ui.components.FrogSegmentedControl
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.librarySurface
 import com.example.frogreader.ui.theme.onHighlightSurface
@@ -194,7 +194,7 @@ private fun SectionControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (picked != null) {
-            Text(pluralStringResource(R.plurals.library_selected_count, picked, picked),
+            Text(pluralText(R.plurals.library_selected_count, picked, picked),
                 fontSize = 12.sp, color = scheme.primary)
         } else {
             val compact = LocalDensity.current.fontScale > 1.16f || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 370
@@ -229,7 +229,7 @@ private fun SectionControls(
                 )
                 if (searching) {
                     Text(
-                        text = pluralStringResource(R.plurals.profile_search_results_count, count, count),
+                        text = pluralText(R.plurals.profile_search_results_count, count, count),
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium,

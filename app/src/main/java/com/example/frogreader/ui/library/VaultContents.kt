@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -21,6 +20,7 @@ import com.example.frogreader.data.parser.MarkdownBundleInventory
 import com.example.frogreader.ui.components.sheetRowShape
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardSurface
 
 internal fun countBundleFolders(inventory: MarkdownBundleInventory, title: String): Int {
@@ -73,7 +73,7 @@ internal fun VaultContents(book: Book, inventory: MarkdownBundleInventory, onOpe
     Column {
         Text(stringResource(markdownOriginInfoContentsTitleRes(book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP)),
             Modifier.padding(horizontal = 3.dp).padding(top = 8.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-        Text(counts.map { (label, count) -> pluralStringResource(label, count, count) }.joinToString(" · "),
+        Text(counts.map { (label, count) -> pluralText(label, count, count) }.joinToString(" · "),
             Modifier.padding(horizontal = 3.dp).padding(top = 3.dp, bottom = 10.dp), fontSize = 13.5.sp, lineHeight = 18.sp,
             color = colors.onSurfaceVariant)
         Revealing(showAll) { all ->

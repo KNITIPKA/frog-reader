@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +41,7 @@ import com.example.frogreader.ui.components.FrogSegmentedControl
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.cardInsetSurface
 import com.example.frogreader.ui.theme.cardSurface
 import com.example.frogreader.ui.theme.highlightSurface
@@ -121,7 +121,7 @@ internal fun DatesPart(draft: ReadingLogEntry, enabled: Boolean, endLabel: Strin
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         EditorLabel(stringResource(R.string.reading_log_dates), Modifier.weight(1f))
         Swapping(readingLogDays(draft).takeIf { opened != null || draft.finishedOn != null }, alignment = Alignment.CenterEnd) { days ->
-            EditorLabel(if (days == null) "" else pluralStringResource(R.plurals.reading_log_days, days, days))
+            EditorLabel(if (days == null) "" else pluralText(R.plurals.reading_log_days, days, days))
         }
     }
     val start: @Composable (Modifier) -> Unit = {

@@ -6,6 +6,7 @@ import androidx.compose.material3.Surface
 import com.example.frogreader.ui.components.FrogField
 import com.example.frogreader.ui.components.FrogMenu
 import com.example.frogreader.ui.components.FrogMenuItem
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.texturedBackground
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.Unfolding
@@ -57,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,7 +169,7 @@ fun ScanFolderScreen(
                         val summary = state.rootSummary
                         Text(
                             text = when {
-                                state.scanning -> pluralStringResource(
+                                state.scanning -> pluralText(
                                     R.plurals.scan_looking,
                                     state.rows.size,
                                     state.rows.size,
@@ -186,7 +186,7 @@ fun ScanFolderScreen(
                                     "$originLabel · $counts"
                                 }
 
-                                else -> pluralStringResource(
+                                else -> pluralText(
                                     R.plurals.scan_found,
                                     state.rows.size,
                                     state.rows.size,
@@ -300,7 +300,7 @@ fun ScanFolderScreen(
                         }
 
                         ScanHeading(
-                            text = if (selectedBooks > 0) pluralStringResource(R.plurals.scan_selected_count, selectedBooks, selectedBooks)
+                            text = if (selectedBooks > 0) pluralText(R.plurals.scan_selected_count, selectedBooks, selectedBooks)
                                 else stringResource(R.string.scan_section_found),
                             rows = visible,
                             enabled = importing == null,
@@ -447,13 +447,13 @@ private fun scanPrimaryButtonLabel(state: ScanFolderState): String {
         val isVault = state.rootIsObsidianVault
         val updating = state.collectionExistingBookId != null
         return when {
-            selectedBooks > 0 && isVault -> pluralStringResource(
+            selectedBooks > 0 && isVault -> pluralText(
                 R.plurals.scan_add_vault_and_books,
                 selectedBooks,
                 selectedBooks,
             )
 
-            selectedBooks > 0 -> pluralStringResource(
+            selectedBooks > 0 -> pluralText(
                 R.plurals.scan_add_bundle_and_books,
                 selectedBooks,
                 selectedBooks,
@@ -466,7 +466,7 @@ private fun scanPrimaryButtonLabel(state: ScanFolderState): String {
         }
     }
     return if (selectedBooks > 0) {
-        pluralStringResource(R.plurals.scan_add_n, selectedBooks, selectedBooks)
+        pluralText(R.plurals.scan_add_n, selectedBooks, selectedBooks)
     } else {
         stringResource(R.string.scan_add_none)
     }

@@ -3,6 +3,7 @@ package com.example.frogreader.ui.settings
 import com.example.frogreader.ui.components.ButtonTone
 import com.example.frogreader.ui.components.FrogButton
 import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.onHighlightSurface
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.components.MessageTone
@@ -43,7 +44,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -346,7 +346,7 @@ private fun StorageHeroCard(
 
 @Composable
 private fun heroSummaryText(breakdown: StorageBreakdown): String {
-    val booksLabel = pluralStringResource(
+    val booksLabel = pluralText(
         R.plurals.storage_books_count,
         breakdown.booksCount,
         breakdown.booksCount,
@@ -589,7 +589,7 @@ private fun categorySubtitle(
     StorageCategory.BOOKS -> if (breakdown.booksCount > 0) {
         stringResource(
             R.string.storage_books_subtitle,
-            pluralStringResource(R.plurals.storage_books_count, breakdown.booksCount, breakdown.booksCount),
+            pluralText(R.plurals.storage_books_count, breakdown.booksCount, breakdown.booksCount),
         )
     } else {
         stringResource(R.string.storage_books_subtitle_empty)
@@ -598,7 +598,7 @@ private fun categorySubtitle(
     StorageCategory.COVERS -> if (breakdown.coversCount > 0) {
         stringResource(
             R.string.storage_covers_subtitle,
-            pluralStringResource(R.plurals.storage_covers_count, breakdown.coversCount, breakdown.coversCount),
+            pluralText(R.plurals.storage_covers_count, breakdown.coversCount, breakdown.coversCount),
         )
     } else {
         stringResource(R.string.storage_covers_subtitle_empty)
@@ -607,7 +607,7 @@ private fun categorySubtitle(
     StorageCategory.FONTS -> if (breakdown.fontsCount > 0) {
         stringResource(
             R.string.storage_fonts_subtitle,
-            pluralStringResource(R.plurals.storage_fonts_count, breakdown.fontsCount, breakdown.fontsCount),
+            pluralText(R.plurals.storage_fonts_count, breakdown.fontsCount, breakdown.fontsCount),
         )
     } else {
         stringResource(R.string.storage_fonts_subtitle_empty)
@@ -872,12 +872,12 @@ private data class OptimizeCard(val running: StorageOperation.Optimizing?, val o
 private fun optimizationDescription(opportunity: StorageOptimizationOpportunity): String {
     val hasFb2 = opportunity.plainFb2Count > 0
     val hasCovers = opportunity.oversizedCoverCount > 0
-    val fb2Label = pluralStringResource(
+    val fb2Label = pluralText(
         R.plurals.storage_plain_fb2_count,
         opportunity.plainFb2Count,
         opportunity.plainFb2Count,
     )
-    val coversLabel = pluralStringResource(
+    val coversLabel = pluralText(
         R.plurals.storage_oversized_covers_count,
         opportunity.oversizedCoverCount,
         opportunity.oversizedCoverCount,

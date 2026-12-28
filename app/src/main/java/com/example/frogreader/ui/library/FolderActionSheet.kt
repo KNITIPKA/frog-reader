@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +53,7 @@ import com.example.frogreader.ui.components.SheetTone
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.floatingSurface
 import com.example.frogreader.ui.theme.folderAccent
 import com.example.frogreader.ui.theme.folderTile
@@ -106,7 +106,7 @@ internal fun FolderActionSheet(
             if (shown == FolderPage.MAIN || shown == FolderPage.DELETE) SheetHeading(
                 title = name,
                 subtitle = if (books.isEmpty()) stringResource(R.string.folder_menu_empty)
-                    else pluralStringResource(R.plurals.shelf_books_count, books.size, books.size),
+                    else pluralText(R.plurals.shelf_books_count, books.size, books.size),
                 status = folderStatus(books),
                 onClose = dismiss,
             ) { FolderThumb(entry, coverOf) }
@@ -170,7 +170,7 @@ private fun MainPage(
             detail = when {
                 reading != null -> stringResource(R.string.folder_menu_reading, reading.title, reading.libraryReadPercent)
                 books.all { it.isRead } -> stringResource(R.string.folder_menu_all_finished)
-                else -> pluralStringResource(R.plurals.folder_menu_browse, books.size, books.size)
+                else -> pluralText(R.plurals.folder_menu_browse, books.size, books.size)
             },
             onClick = { leave(actions.open) },
         )
@@ -206,7 +206,7 @@ private fun MainPage(
                     stringResource(if (done) R.string.folder_menu_queued else R.string.folder_menu_queue),
                     onClick = { if (done) onUnqueue() else onQueue(missing.map(Book::id)) },
                     last = true, active = done, enabled = !done || added.isNotEmpty(), trailing = null,
-                    value = pluralStringResource(R.plurals.shelf_books_count, count, count))
+                    value = pluralText(R.plurals.shelf_books_count, count, count))
             }
         }
     }
@@ -218,7 +218,7 @@ private fun MainPage(
             SheetRow(R.drawable.ic_fr_folder_minus, stringResource(R.string.folder_menu_remove), { leave(actions.removeFolder) },
                 first = true, detail = stringResource(R.string.folder_menu_remove_hint), tone = SheetTone.MUTED, trailing = null)
             SheetRow(R.drawable.ic_fr_trash_2, stringResource(R.string.folder_menu_delete), { goTo(FolderPage.DELETE) },
-                last = true, detail = pluralStringResource(R.plurals.folder_menu_delete_hint, books.size, books.size),
+                last = true, detail = pluralText(R.plurals.folder_menu_delete_hint, books.size, books.size),
                 tone = SheetTone.DANGER, trailing = null)
         }
     }
@@ -229,7 +229,7 @@ private fun DeletePage(name: String, count: Int, onCancel: () -> Unit, onDelete:
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.sheetControl).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(pluralStringResource(R.plurals.folder_menu_delete_title, count, name, count),
+        Text(pluralText(R.plurals.folder_menu_delete_title, count, name, count),
             fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-.1).sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.folder_menu_delete_note), fontSize = 13.5.sp, lineHeight = 19.sp, letterSpacing = 0.sp,
             color = colors.onSurfaceVariant)

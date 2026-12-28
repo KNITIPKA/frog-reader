@@ -49,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +62,7 @@ import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.rememberResort
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.onHighlightSurface
 
@@ -381,7 +381,7 @@ private fun bookKey(book: Book): String = "b:${book.id}"
 private fun shelfSubtitle(entry: LibraryEntry.ShelfEntry): String {
     val total = entry.books.size
     val finished = entry.books.count { it.libraryReadPercent == 100 }
-    val count = pluralStringResource(R.plurals.shelf_books_count, total, total)
+    val count = pluralText(R.plurals.shelf_books_count, total, total)
     return if (finished == 0) count else stringResource(R.string.fr_shelf_count, count, finished)
 }
 

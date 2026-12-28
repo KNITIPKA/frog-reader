@@ -103,6 +103,7 @@ import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.nav.LocalBookOpening
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.rememberResort
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.roundToInt
 
@@ -552,7 +553,7 @@ internal fun LibraryScreen(
                     try {
                         undo = snackbarHostState.showMessage(
                             if (message.receipt.books.isNotEmpty()) resources.getString(R.string.fr_removed)
-                            else resources.getQuantityString(R.plurals.folders_removed, message.receipt.shelves.size),
+                            else context.pluralText(R.plurals.folders_removed, message.receipt.shelves.size),
                             MessageTone.REMOVED, resources.getString(R.string.quotes_bookmarks_undo),
                         )
                     } finally {
@@ -584,9 +585,9 @@ internal fun LibraryScreen(
                     if (message.failed > 0) haptics.reject() else haptics.confirm()
                     snackbarHostState.showMessage(
                         if (message.failed > 0) {
-                            resources.getQuantityString(R.plurals.library_imported_many_partial, message.added, message.added, message.failed)
+                            context.pluralText(R.plurals.library_imported_many_partial, message.added, message.added, message.failed)
                         } else {
-                            resources.getQuantityString(R.plurals.library_imported_many, message.added, message.added)
+                            context.pluralText(R.plurals.library_imported_many, message.added, message.added)
                         },
                         if (message.failed > 0) MessageTone.PROBLEM else MessageTone.DONE,
                     )
@@ -613,7 +614,7 @@ internal fun LibraryScreen(
 
                 is LibraryMessage.BundleRefreshed -> {
                     haptics.confirm()
-                    val notesLabel = resources.getQuantityString(
+                    val notesLabel = context.pluralText(
                         R.plurals.markdown_bundle_note_count,
                         message.noteCount,
                         message.noteCount,

@@ -28,7 +28,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +44,7 @@ import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.TickOnSwipe
 import com.example.frogreader.ui.motion.rememberResort
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.reader.quoteDocumentLocation
 import com.example.frogreader.ui.theme.dockSurface
 import com.example.frogreader.ui.theme.highlightSurface
@@ -235,7 +235,7 @@ private fun PassageToolbar(shown: Int, total: Int, quotes: Boolean, searching: B
     val colors = MaterialTheme.colorScheme
     Box(Modifier.animateContentSize(FrogMotion.resize)) {
     if (total == 0) return@Box Spacer(Modifier.height(8.dp))
-    val all = pluralStringResource(if (quotes) R.plurals.quotes_bookmarks_quotes_count else R.plurals.quotes_bookmarks_bookmarks_count, total, total)
+    val all = pluralText(if (quotes) R.plurals.quotes_bookmarks_quotes_count else R.plurals.quotes_bookmarks_bookmarks_count, total, total)
     Row(Modifier.padding(start = 22.dp, end = 16.dp, top = 5.dp, bottom = 5.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Swapping(if (searching) stringResource(R.string.quotes_bookmarks_found, shown, all) else all, Modifier.weight(1f)) {
             Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)

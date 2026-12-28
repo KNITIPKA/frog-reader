@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +34,7 @@ import com.example.frogreader.data.model.ReadingLogSource
 import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.ui.components.frogIcon
 import com.example.frogreader.ui.motion.pressScale
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.profile.*
 import com.example.frogreader.ui.theme.LocalFrogColors
 import com.example.frogreader.ui.theme.cardInsetSurface
@@ -74,7 +74,7 @@ internal fun ReadingLogDetails(
         val days = ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1
         when {
             days == 1L -> stringResource(R.string.reading_log_one_day)
-            days > 1L -> pluralStringResource(R.plurals.reading_log_days, days.toInt(), days)
+            days > 1L -> pluralText(R.plurals.reading_log_days, days.toInt(), days)
             else -> null
         }
     } else null

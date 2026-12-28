@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
@@ -14,6 +13,7 @@ import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.parser.MarkdownBundleFileEntry
 import com.example.frogreader.data.parser.MarkdownBundleFileKind
 import com.example.frogreader.data.parser.MarkdownBundleInventory
+import com.example.frogreader.ui.pluralText
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -185,9 +185,9 @@ internal fun rememberMarkdownBundleSummary(book: Book): MarkdownBundleSummary? {
 @Composable
 internal fun markdownBundleSummaryLabel(noteCount: Int?, otherFileCount: Int): String {
     if (noteCount == null) return stringResource(R.string.markdown_bundle_label)
-    val notesLabel = pluralStringResource(R.plurals.markdown_bundle_note_count, noteCount, noteCount)
+    val notesLabel = pluralText(R.plurals.markdown_bundle_note_count, noteCount, noteCount)
     if (otherFileCount <= 0) return notesLabel
-    val filesLabel = pluralStringResource(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount)
+    val filesLabel = pluralText(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount)
     return stringResource(R.string.markdown_bundle_counts_combined, notesLabel, filesLabel)
 }
 
@@ -195,10 +195,10 @@ internal fun markdownBundleSummaryLabel(noteCount: Int?, otherFileCount: Int): S
 internal fun markdownBundleSubfolderSubtitle(noteCount: Int, otherFileCount: Int): String = when {
     noteCount > 0 && otherFileCount > 0 -> stringResource(
         R.string.markdown_bundle_counts_combined,
-        pluralStringResource(R.plurals.markdown_bundle_note_count, noteCount, noteCount),
-        pluralStringResource(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount),
+        pluralText(R.plurals.markdown_bundle_note_count, noteCount, noteCount),
+        pluralText(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount),
     )
-    noteCount > 0 -> pluralStringResource(R.plurals.markdown_bundle_note_count, noteCount, noteCount)
-    otherFileCount > 0 -> pluralStringResource(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount)
-    else -> pluralStringResource(R.plurals.markdown_bundle_item_count, 0, 0)
+    noteCount > 0 -> pluralText(R.plurals.markdown_bundle_note_count, noteCount, noteCount)
+    otherFileCount > 0 -> pluralText(R.plurals.markdown_bundle_file_count, otherFileCount, otherFileCount)
+    else -> pluralText(R.plurals.markdown_bundle_item_count, 0, 0)
 }
