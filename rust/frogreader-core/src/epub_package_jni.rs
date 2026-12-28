@@ -201,6 +201,53 @@ pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_w
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_noteIndexNative(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    epub_path: JString,
+    documents: JString,
+    wanted: JString,
+    limits: JLongArray,
+) -> jbyteArray {
+    call_jni(&mut env, ptr::null_mut(), |env| {
+        if epub_path.is_null() || documents.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let Some(parsed_limits) = read_epub_limits(env, &limits)? else {
+            return Ok(ptr::null_mut());
+        };
+        let epub_str: String = env
+            .get_string(&epub_path)
+            .map_err(|error| error.to_string())?
+            .into();
+        let documents: String = env
+            .get_string(&documents)
+            .map_err(|error| error.to_string())?
+            .into();
+        let wanted: Option<String> = if wanted.is_null() {
+            None
+        } else {
+            Some(
+                env.get_string(&wanted)
+                    .map_err(|error| error.to_string())?
+                    .into(),
+            )
+        };
+        let Some(wire) = epub_package::epub_frb::note_index::note_index_wire(
+            Path::new(&epub_str),
+            &documents,
+            wanted.as_deref(),
+            &parsed_limits,
+        ) else {
+            return Ok(ptr::null_mut());
+        };
+        env.byte_array_from_slice(&wire)
+            .map(JByteArray::into_raw)
+            .map_err(|error| error.to_string())
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_readEpubEntryBytesNative(
     mut env: JNIEnv,
     _receiver: JObject,

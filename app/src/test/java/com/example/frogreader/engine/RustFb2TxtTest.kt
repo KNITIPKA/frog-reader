@@ -1574,6 +1574,9 @@ class RustFb2TxtTest {
                 if (TextBookParser.inferFormat(source.name, mimeType = null) == BookFormat.TXT) {
                     it.writeInt(ChunkedContentCache.TXT_PARSER_VERSION)
                 }
+                if (TextBookParser.inferFormat(source.name, mimeType = null) == null) {
+                    it.writeInt(ChunkedContentCache.NOTES_VERSION)
+                }
             }
         }.toByteArray()
     }

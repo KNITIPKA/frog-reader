@@ -85,6 +85,8 @@ class HtmlMapper(
     private val publisherBoxIdPrefix: String = "document",
     /** Only Markdown's sanitized markup can carry generated diagram markers. */
     private val markdownMermaid: Boolean = false,
+    /** What is known about a link (key, text) from its target; null leaves it to the markup. */
+    private val noteUse: (String, String) -> NoteUse? = { _, _ -> null },
 ) {
 
     init {
@@ -1129,10 +1131,8 @@ class HtmlMapper(
                 val key = href.takeIf(String::isNotEmpty)?.let(resolveLink)
                 if (key != null) {
                     linkTargets += key
-                    val note = isNoteReference(scope, key)
-                    if (note) noteTargets += key
                     val b = builder ?: AnnotatedString.Builder(text).also { builder = it }
-                    b.addStringAnnotation(if (note) FOOTNOTE_TAG else LINK_TAG, key, 0, text.length)
+                    b.addStringAnnotation(linkTag(scope, key), key, 0, text.length)
                 } else if (safeExternalHref(href)) {
                     val b = builder ?: AnnotatedString.Builder(text).also { builder = it }
                     b.addStringAnnotation(EXTERNAL_LINK_TAG, href, 0, text.length)
@@ -3055,12 +3055,7 @@ class HtmlMapper(
                         val key = href.takeIf { it.isNotEmpty() }?.let(resolveLink)
                         if (key != null) {
                             linkTargets += key
-                            val note = isNoteReference(node, key)
-                            if (note) noteTargets += key
-                            out.pushAnnotation(
-                                if (note) FOOTNOTE_TAG else LINK_TAG,
-                                key,
-                            )
+                            out.pushAnnotation(linkTag(node, key), key)
                             appendLinkContent()
                             out.pop()
                         } else if (safeExternalHref(href)) {
@@ -3482,9 +3477,34 @@ class HtmlMapper(
         else -> null
     }
 
-    /** EPUB 3 semantics plus conservative EPUB 2/Kindle legacy patterns. */
-    private fun isNoteReference(link: Element, key: String): Boolean {
-        if ('#' !in key) return false
+    /** Records a link to a note and returns the tag its text gets. */
+    private fun linkTag(link: Element, key: String): String {
+        if ('#' !in key) return LINK_TAG
+        val use = noteUse(key, link.text())
+            ?: if (looksLikeNoteReference(link, key)) NoteUse.REFERENCE else NoteUse.PLAIN
+        if (use != NoteUse.PLAIN) noteTargets += key
+        return if (use == NoteUse.REFERENCE) FOOTNOTE_TAG else LINK_TAG
+    }
+
+    /**
+     * Adds the notes that [EpubNoteIndex] found in this document to those its markup declares.
+     * A declared note is one element. When the index knows of more text, the note goes on in the
+     * paragraphs after that element.
+     */
+    internal fun addNotes(elements: List<ContentElement>, notes: Map<String, NoteSpan>) {
+        for ((id, span) in notes) {
+            val declared = noteDocuments[id]
+            if (declared != null && countedChars(declared) + GENERATED_NOTE_CHARS >= span.chars) continue
+            val start = anchors[id] ?: continue
+            sliceNote(elements, publisherBoxes, start, span)?.let { noteDocuments[id] = it }
+        }
+    }
+
+    /**
+     * Judges a link by its own markup, for targets that nothing is known about: EPUB 3 semantics
+     * plus conservative EPUB 2/Kindle legacy patterns.
+     */
+    private fun looksLikeNoteReference(link: Element, key: String): Boolean {
         val pre = preindexOf(link)
         if (pre != null && attrValid(RustChapterMarkup.MUTATED_OTHER)) {
             if (pre.hasAttrFlag(RustChapterMarkup.ATTR_EPUB_NOTEREF)) return true
@@ -3500,7 +3520,7 @@ class HtmlMapper(
             }
         }
         val isTypeNote = if (pre != null && attrValid(RustChapterMarkup.MUTATED_TYPE)) {
-            pre.hasAttrFlag(RustChapterMarkup.ATTR_TYPE_IS_NOTE) || pre.promotedNote
+            pre.hasAttrFlag(RustChapterMarkup.ATTR_TYPE_IS_NOTE)
         } else {
             link.attr("type").equals("note", ignoreCase = true)
         }

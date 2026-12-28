@@ -312,9 +312,6 @@ internal object RustChapterMarkup {
         internal val hrefAttr: String?,
         internal val xlinkHrefAttr: String?,
     ) : Element(tag, null, attributes) {
-        internal var promotedNote: Boolean = false
-            private set
-
         internal fun hasTag(flag: Int): Boolean = (tagFlags and flag) != 0
 
         internal fun hasAttr(flag: Int): Boolean = hasAttrFlag(flag)
@@ -343,11 +340,6 @@ internal object RustChapterMarkup {
 
         internal val titleClassLevel: Int
             get() = (attrFlags ushr TITLE_CLASS_SHIFT) and 0x7
-
-        internal fun setPromotedNoteType() {
-            promotedNote = true
-            super.attr("type", "note")
-        }
 
         override fun attr(attributeKey: String, attributeValue: String): Element {
             owner?.markAttrMutated(attributeKey)

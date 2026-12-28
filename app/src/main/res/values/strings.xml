@@ -224,6 +224,8 @@
     <string name="reader_quotes_empty">Press and hold text while reading, then tap a color. You can add your own note to any quote.</string>
     <string name="reader_bookmark_orphaned">Not found in this file</string>
     <string name="reader_note_title">Note</string>
+    <string name="reader_note_previous">Back to the previous note</string>
+    <string name="reader_note_in_book">Show in the book</string>
     <string name="reader_hide_footnotes">Hide footnote marks</string>
     <string name="reader_set_by_book">Set by the book</string>
     <string name="reader_fonts_in_book">Fonts inside this book</string>

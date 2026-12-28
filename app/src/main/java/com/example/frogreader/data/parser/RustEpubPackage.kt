@@ -122,6 +122,50 @@ internal object RustEpubPackage {
     ): ByteArray?
 
     @Keep
+    external fun noteIndexNative(
+        epubPath: String,
+        documents: String,
+        wanted: String?,
+        limits: LongArray,
+    ): ByteArray?
+
+    /** A document of the reading order that can hold links or notes. */
+    data class TextDocument(val path: String, val dtbook: Boolean)
+
+    /**
+     * Finds the notes of the book, or only those that the documents [wanted] refer to.
+     * A book that cannot be scanned has no index, and its links are judged by their own markup.
+     */
+    fun noteIndex(
+        epubFile: File,
+        documents: List<TextDocument>,
+        wanted: Set<String>?,
+        limits: ReaderResourceLimits,
+    ): EpubNoteIndex {
+        if (!RustBridge.shared.isLibraryReady || documents.isEmpty()) return EpubNoteIndex.EMPTY
+        val wire = noteIndexNative(
+            epubPath = epubFile.absolutePath,
+            documents = documents.joinToString("\u0000") { if (it.dtbook) "*${it.path}" else it.path },
+            wanted = wanted?.joinToString("\u0000"),
+            limits = limits.toNativeEpubArray(),
+        ) ?: return EpubNoteIndex.EMPTY
+        val input = PackageFields(wire, NOTES_SIGNATURE)
+        val uses = HashMap<String, HashMap<String, NoteUse>>()
+        input.rows(fields = 4) {
+            val document = string()
+            val use = EpubNoteIndex.useKey(key = string(), text = string())
+            uses.getOrPut(document, ::HashMap)[use] =
+                NoteUse.entries.getOrNull(unsignedInt()) ?: throw IOException("Unknown EPUB note use")
+        }
+        val spans = HashMap<String, HashMap<String, NoteSpan>>()
+        input.rows(fields = 4) {
+            spans.getOrPut(string(), ::HashMap)[string()] = NoteSpan(skip = unsignedInt(), chars = unsignedInt())
+        }
+        input.finish()
+        return EpubNoteIndex(uses, spans)
+    }
+
+    @Keep
     external fun readEpubEntryBytesNative(
         epubPath: String,
         entryPath: String,
@@ -379,6 +423,7 @@ internal object RustEpubPackage {
     private const val NCX_SIGNATURE = 0x3158434E // NCX1
     private const val NAV_SIGNATURE = 0x3156414E // NAV1
     private const val ENC_SIGNATURE = 0x31434E45 // ENC1
+    private const val NOTES_SIGNATURE = 0x31494E45 // ENI1
     private const val EPBC_SIGNATURE = 0x43425045 // EPBC
     private const val EPBC_STATUS_OK = 0
     private const val EPBC_STATUS_FALLBACK = 1

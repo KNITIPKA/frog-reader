@@ -46,6 +46,7 @@ use crate::frb_model::{
     MARKDOWN_TASK_TAG, MARKDOWN_UNRESOLVED_LINK_TAG, TEXT_DECORATION_LINE_THROUGH,
     TEXT_DECORATION_UNDERLINE,
 };
+use crate::note_links::{counted_chars, counts, NoteSpan, NoteUse};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -87,9 +88,10 @@ pub(crate) trait ResourceCallbacks {
         std::fs::read(path).ok()
     }
 
-    /// Optional hook for parser-specific promoted notes (e.g. FB2-to-EPUB conversions).
-    fn is_promoted_note(&mut self, _node_id: usize, _key: &str) -> bool {
-        false
+    /// What is known about a link from the place it leads to, see [`crate::note_links`].
+    /// `None` leaves the decision to the markup of the link itself.
+    fn note_use(&mut self, _key: &str, _text: &str) -> Option<NoteUse> {
+        None
     }
 
     /// Writes inline vector `<svg>` markup to a file, returning its path.
@@ -105,7 +107,6 @@ pub(crate) struct MapOptions {
     pub max_generated_run_chars: usize,
     pub max_generated_total_chars: usize,
     pub remaining_generated_total_chars: usize,
-    pub fb2_epub_conversion: bool,
     pub markdown_mermaid: bool,
     pub markdown_bundle_blocks: bool,
 }
@@ -118,7 +119,6 @@ impl Default for MapOptions {
             max_generated_run_chars: DEFAULT_MAX_GENERATED_RUN_CHARS,
             max_generated_total_chars: DEFAULT_MAX_GENERATED_TOTAL_CHARS,
             remaining_generated_total_chars: DEFAULT_MAX_GENERATED_TOTAL_CHARS,
-            fb2_epub_conversion: false,
             markdown_mermaid: false,
             markdown_bundle_blocks: false,
         }
@@ -2004,16 +2004,9 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 };
                 if let Some(key) = key {
                     self.link_targets.insert(key.clone());
-                    let note = self.is_note_reference(s, &key);
-                    if note {
-                        self.note_targets.insert(key.clone());
-                    }
-                    text.ranges.push(FrbTextRange::string(
-                        0,
-                        text_utf16_len,
-                        if note { FOOTNOTE_TAG } else { LINK_TAG },
-                        key,
-                    ));
+                    let tag = self.link_tag(s, &key);
+                    text.ranges
+                        .push(FrbTextRange::string(0, text_utf16_len, tag, key));
                 } else if safe_external_href(href) {
                     text.ranges.push(FrbTextRange::string(
                         0,
@@ -4498,11 +4491,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     };
                     if let Some(key) = key {
                         self.link_targets.insert(key.clone());
-                        let note = self.is_note_reference(node_id, &key);
-                        if note {
-                            self.note_targets.insert(key.clone());
-                        }
-                        out.push_annotation(if note { FOOTNOTE_TAG } else { LINK_TAG }, key);
+                        let tag = self.link_tag(node_id, &key);
+                        out.push_annotation(tag, key);
                         let r = self.append_link_content(
                             node_id,
                             out,
@@ -5306,7 +5296,26 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
 
     // -------------------------------------------------------------- Notes & Quotes
 
-    fn is_note_reference(&mut self, link: usize, key: &str) -> bool {
+    /// Records a link to a note and returns the tag its text gets.
+    fn link_tag(&mut self, link: usize, key: &str) -> &'static str {
+        let text = self.doc.jsoup_text(link);
+        let note = match self.callbacks.note_use(key, &text) {
+            Some(note) => note,
+            None if self.looks_like_note_reference(link, key, &text) => NoteUse::Reference,
+            None => NoteUse::Plain,
+        };
+        if note != NoteUse::Plain {
+            self.note_targets.insert(key.to_owned());
+        }
+        if note == NoteUse::Reference {
+            FOOTNOTE_TAG
+        } else {
+            LINK_TAG
+        }
+    }
+
+    /// Judges a link by its own markup, for targets that nothing is known about.
+    fn looks_like_note_reference(&self, link: usize, key: &str, text: &str) -> bool {
         if !key.contains('#') {
             return false;
         }
@@ -5314,12 +5323,6 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             return true;
         }
         if self.has_attr(link, ATTR_TYPE_IS_NOTE) {
-            return true;
-        }
-        if self.options.fb2_epub_conversion && self.is_fb2_epub_promoted_note(link, key) {
-            return true;
-        }
-        if self.callbacks.is_promoted_note(link, key) {
             return true;
         }
         if self.has_attr(link, ATTR_HAS_NOTE_HINT) {
@@ -5336,27 +5339,11 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         if !has_sup {
             return false;
         }
-        let text = self.doc.jsoup_text(link);
-        let marker = kotlin_trim(&text).trim_matches(|c| matches!(c, '[' | ']' | '(' | ')'));
+        let marker = kotlin_trim(text).trim_matches(|c| matches!(c, '[' | ']' | '(' | ')'));
         !marker.is_empty()
             && marker
                 .chars()
                 .all(|c| is_java_digit(c) || matches!(c, '*' | '†' | '‡'))
-    }
-
-    fn is_fb2_epub_promoted_note(&self, link: usize, key: &str) -> bool {
-        let Some((path_part, frag)) = key.split_once('#') else {
-            return false;
-        };
-        if frag.is_empty() {
-            return false;
-        }
-        let basename = path_part.rsplit('/').next().unwrap_or(path_part);
-        if !matches_fb2_epub_note_file(basename) {
-            return false;
-        }
-        let text = self.doc.jsoup_text(link);
-        matches_fb2_epub_note_marker(kotlin_trim(&text))
     }
 
     fn quote_marks_for(&self, element: usize) -> (&'static str, &'static str) {
@@ -6070,6 +6057,104 @@ fn sub_sequence_annotated(
         text: sliced_text,
         ranges,
     }
+}
+
+/// Cuts one note out of `elements`: `span` counts its text from the start of element `start`.
+///
+/// Paragraphs and table rows that the note shares with its neighbours are cut as well.
+pub(crate) fn slice_note(
+    elements: &[FrbContentElement],
+    publisher_boxes: &[FrbPublisherBoxSpan],
+    start: usize,
+    span: NoteSpan,
+) -> Option<FrbNoteDocument> {
+    let mut skip = span.skip;
+    let mut left = span.chars;
+    let mut taken = Vec::new();
+    let mut first = None;
+    let mut end = start;
+    for (index, element) in elements.iter().enumerate().skip(start) {
+        let chars = element_chars(element);
+        if chars > 0 && skip >= chars {
+            skip -= chars;
+            continue;
+        }
+        first.get_or_insert(index);
+        end = index + 1;
+        // Generated text, such as the number of a list item, may add a few characters.
+        if chars > skip + left + 8 || skip > 0 {
+            taken.push(cut_element(element, skip, left));
+        } else {
+            taken.push(element.clone());
+        }
+        left = left.saturating_sub(chars - skip.min(chars));
+        skip = 0;
+        if left == 0 {
+            break;
+        }
+    }
+    let first = first?;
+    (!taken.is_empty()).then(|| FrbNoteDocument {
+        elements: taken,
+        publisher_boxes: slice_publisher_box_spans(publisher_boxes, first as i32, end as i32, 0),
+    })
+}
+
+pub(crate) fn note_chars(note: &FrbNoteDocument) -> u32 {
+    note.elements.iter().map(element_chars).sum()
+}
+
+fn element_chars(element: &FrbContentElement) -> u32 {
+    match element {
+        FrbContentElement::Paragraph { text, .. } => counted_chars(&text.text),
+        FrbContentElement::Heading { styled_text, .. } => counted_chars(&styled_text.text),
+        FrbContentElement::Table(table) => table.rows.iter().map(row_chars).sum(),
+        _ => 0,
+    }
+}
+
+fn row_chars(row: &FrbTableRow) -> u32 {
+    row.cells.iter().map(|c| counted_chars(&c.text.text)).sum()
+}
+
+fn cut_element(element: &FrbContentElement, skip: u32, chars: u32) -> FrbContentElement {
+    match element {
+        FrbContentElement::Paragraph { text, style, block } => FrbContentElement::Paragraph {
+            text: cut_text(text, skip, chars),
+            style: *style,
+            block: block.clone(),
+        },
+        FrbContentElement::Table(table) => {
+            let mut table = table.clone();
+            let mut at = 0;
+            table.rows.retain(|row| {
+                let from = at;
+                at += row_chars(row);
+                at > skip && from < skip + chars
+            });
+            FrbContentElement::Table(table)
+        }
+        other => other.clone(),
+    }
+}
+
+fn cut_text(text: &FrbAnnotatedString, skip: u32, chars: u32) -> FrbAnnotatedString {
+    let mut seen = 0;
+    let mut at = 0;
+    let mut start = None;
+    let mut end = 0;
+    for ch in text.text.chars() {
+        let next = at + ch.len_utf16() as i32;
+        if counts(ch) {
+            if seen >= skip && seen < skip + chars {
+                start.get_or_insert(at);
+                end = next;
+            }
+            seen += 1;
+        }
+        at = next;
+    }
+    sub_sequence_annotated(text, start.unwrap_or(0), end)
 }
 
 fn has_string_annotation_in(text: &FrbAnnotatedString, tag: &str, start: i32, end: i32) -> bool {
@@ -7046,37 +7131,6 @@ fn is_java_digit(ch: char) -> bool {
     DECIMAL_ZEROS
         .iter()
         .any(|&zero| cp >= zero && cp <= zero + 9)
-}
-
-fn matches_fb2_epub_note_marker(s: &str) -> bool {
-    let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else {
-        return false;
-    };
-    if inner.is_empty() {
-        return false;
-    }
-    inner.bytes().all(|b| b.is_ascii_digit()) || inner.chars().all(|c| matches!(c, '*' | '†' | '‡'))
-}
-
-fn matches_fb2_epub_note_file(s: &str) -> bool {
-    if s.len() < 11 {
-        return false;
-    }
-    let Some(prefix) = s.get(..4) else {
-        return false;
-    };
-    if !prefix.eq_ignore_ascii_case("ch2-") {
-        return false;
-    }
-    let rest = &s[4..];
-    let Some(dot) = rest.rfind('.') else {
-        return false;
-    };
-    let digits = &rest[..dot];
-    let ext = &rest[dot..];
-    !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && ext.eq_ignore_ascii_case(".xhtml")
 }
 
 // --------------------------------------------------------------------------- ListMarkers
@@ -8377,26 +8431,109 @@ mod tests {
         }));
     }
 
+    struct IndexedNotes;
+
+    impl ResourceCallbacks for IndexedNotes {
+        fn resolve_image(&mut self, _src: &str) -> Option<String> {
+            None
+        }
+
+        fn resolve_link(&mut self, href: &str) -> Option<String> {
+            Some(href.to_owned())
+        }
+
+        fn note_use(&mut self, key: &str, _text: &str) -> Option<NoteUse> {
+            match key {
+                "notes.xhtml#n1" => Some(NoteUse::Reference),
+                "notes.xhtml#n2" => Some(NoteUse::Linked),
+                "text.xhtml#back" => Some(NoteUse::Plain),
+                _ => None,
+            }
+        }
+    }
+
     #[test]
-    fn fb2_epub_promoted_notes_and_expansion_budget_enforced() {
+    fn known_target_decides_what_a_link_is_and_markup_decides_the_rest() {
         let doc = chapter_markup::parse(
-            "<p>Text <a href=\"ch2-1.xhtml#n1\">[1]</a> and <a href=\"ch1.xhtml#sec2\">[2]</a></p>",
+            r#"<p>A<a href="notes.xhtml#n1">[1]</a> <a href="notes.xhtml#n2">words</a>
+               <sup><a href="text.xhtml#back">3</a></sup> <sup><a href="lost.xhtml#n4">4</a></sup></p>"#,
             false,
         )
         .unwrap();
         let body = doc.preindex.body_node.unwrap();
+        let mapped =
+            map_document(&doc, body, None, &mut IndexedNotes, &MapOptions::default()).unwrap();
+        let FrbContentElement::Paragraph { text, .. } = &mapped.elements[0] else {
+            panic!("paragraph");
+        };
+        let keys = |tag: &str| -> Vec<&str> {
+            text.ranges
+                .iter()
+                .filter(|range| range.tag == tag)
+                .map(|range| match &range.annotation {
+                    FrbTextAnnotation::String(key) => key.as_str(),
+                    _ => panic!("key"),
+                })
+                .collect()
+        };
+        assert_eq!(keys(FOOTNOTE_TAG), ["notes.xhtml#n1", "lost.xhtml#n4"]);
+        assert_eq!(keys(LINK_TAG), ["notes.xhtml#n2", "text.xhtml#back"]);
+        assert_eq!(
+            mapped.note_targets.iter().collect::<Vec<_>>(),
+            ["lost.xhtml#n4", "notes.xhtml#n1", "notes.xhtml#n2"]
+        );
+    }
+
+    #[test]
+    fn note_slice_follows_counted_text_through_paragraphs_breaks_and_rows() {
+        let paragraph = |text: &str| FrbContentElement::Paragraph {
+            text: FrbAnnotatedString::plain(text),
+            style: FrbParagraphStyle::Normal,
+            block: None,
+        };
+        let words = |note: &FrbNoteDocument| -> Vec<String> {
+            note.elements
+                .iter()
+                .map(|element| match element {
+                    FrbContentElement::Paragraph { text, .. } => text.text.clone(),
+                    FrbContentElement::Table(table) => table.rows[0].cells[0].text.text.clone(),
+                    _ => String::new(),
+                })
+                .collect()
+        };
+        let elements = [
+            paragraph("1. First note."),
+            FrbContentElement::Divider,
+            paragraph("More of it."),
+            paragraph("The story goes on here."),
+        ];
+        let span = |skip, chars| NoteSpan { skip, chars };
+        let note = slice_note(&elements, &[], 0, span(0, 21)).unwrap();
+        assert_eq!(words(&note), ["1. First note.", "", "More of it."]);
+
+        let shared = [paragraph(
+            "1 One note here.\n2 Another note here.\n3 The last note.",
+        )];
+        let note = slice_note(&shared, &[], 0, span(13, 17)).unwrap();
+        assert_eq!(words(&note), ["2 Another note here."]);
+
+        let row = |text: &str| FrbTableRow {
+            cells: vec![FrbTableCell::new(FrbAnnotatedString::plain(text))],
+            is_header: false,
+        };
+        let table = [FrbContentElement::Table(Box::new(FrbTableElement::new(
+            vec![row("1 A long enough note"), row("2 Another long note")],
+        )))];
+        let note = slice_note(&table, &[], 0, span(16, 16)).unwrap();
+        assert_eq!(words(&note), ["2 Another long note"]);
+        assert!(slice_note(&elements, &[], 9, span(0, 4)).is_none());
+    }
+
+    #[test]
+    fn expansion_budget_enforced() {
         let mut cb = TestCallbacks {
             allow_images: false,
         };
-        let opts = MapOptions {
-            fb2_epub_conversion: true,
-            ..MapOptions::default()
-        };
-        let mapped = map_document(&doc, body, None, &mut cb, &opts).unwrap();
-        assert!(mapped.note_targets.contains("ch2-1.xhtml#n1"));
-        assert!(!mapped.note_targets.contains("ch1.xhtml#sec2"));
-        assert!(mapped.link_targets.contains("ch1.xhtml#sec2"));
-
         // Expansion budget tracks and caps generated characters
         let css = CompiledStylesheets::compile(
             &[SheetInput::new("p::before { content: \"12345\"; }", "")],

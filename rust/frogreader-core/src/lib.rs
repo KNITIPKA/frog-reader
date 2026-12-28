@@ -47,6 +47,7 @@ mod latex_math;
 mod markdown;
 mod mobi;
 mod mobi_jni;
+mod note_links;
 mod page_index;
 mod page_index_jni;
 mod text_book;

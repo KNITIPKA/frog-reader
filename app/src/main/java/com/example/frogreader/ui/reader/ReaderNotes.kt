@@ -1,6 +1,5 @@
 package com.example.frogreader.ui.reader
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,12 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,167 +64,26 @@ import com.example.frogreader.ui.theme.LocalPageTexture
 import com.example.frogreader.ui.theme.textureOver
 import com.example.frogreader.ui.theme.texturedBackground
 
+/** Where a note is scrolled to. Not a state on purpose: nothing is drawn from it, so scrolling redraws nothing else. */
+internal class NotePosition(var itemIndex: Int = 0, var scrollOffset: Int = 0)
+
 internal data class VisibleNote(
     val key: String,
     val document: NoteDocument,
-    val itemIndex: Int = 0,
-    val scrollOffset: Int = 0,
+    val position: NotePosition = NotePosition(),
     /** Main/linked surface that remains underneath this transient sheet. */
     val underlay: ReaderReturnLocation,
     val contextualReturn: Boolean = false,
 )
 
-/** Lazy index 0 is the sheet title; the N rich elements occupy indices 1..N. */
 internal fun noteInitialLazyIndex(savedIndex: Int, elementCount: Int): Int =
-    savedIndex.coerceIn(0, elementCount.coerceAtLeast(0))
+    savedIndex.coerceIn(0, (elementCount - 1).coerceAtLeast(0))
 
 /** Only a nested note owns Back; an ordinary note should retain sheet-dismiss semantics. */
 internal fun shouldReturnToPreviousNote(
     contextualReturn: Boolean,
     navigationBackAvailable: Boolean,
 ): Boolean = contextualReturn && navigationBackAvailable
-
-/** Bottom sheet with the complete rich block stream of a tapped footnote. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun NoteSheet(
-    noteKey: String,
-    note: NoteDocument,
-    initialItem: Int,
-    initialScrollOffset: Int,
-    settings: ReaderSettings,
-    appSettings: AppSettings,
-    fontSize: Float,
-    colors: ReaderColors,
-    bookFonts: Map<String, androidx.compose.ui.text.font.FontFamily>,
-    language: String?,
-    footnotes: FootnoteHandler?,
-    systemBackReturnsToPreviousNote: Boolean,
-    showReturnButton: Boolean,
-    returnOffer: ReaderReturnOffer,
-    onReturn: () -> Unit,
-    onPositionChanged: (itemIndex: Int, scrollOffset: Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.background,
-        contentColor = colors.text,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !systemBackReturnsToPreviousNote,
-            shouldDismissOnClickOutside = true,
-        ),
-    ) {
-        // This handler is inside the dialog and replaces its dismiss handler
-        // only for a note opened from another note. Back then mirrors the
-        // contextual return chip and leaves the underlying note visible.
-        BackHandler(enabled = systemBackReturnsToPreviousNote, onBack = onReturn)
-        // Keep the already-visible modal surface while giving every note its
-        // own list state. Re-keying the whole sheet would make nested notes
-        // disappear and slide in again instead of replacing their content.
-        key(noteKey) {
-            val notePlan = remember(note) {
-                planPublisherChapter(note.elements, note.publisherBoxes)
-            }
-            // Lazy index 0 is the synthetic title; note elements occupy 1..N.
-            // The saved position is already a LazyColumn index, so N is valid.
-            val initialIndex = noteInitialLazyIndex(initialItem, note.elements.size)
-            val listState = rememberLazyListState(
-                initialFirstVisibleItemIndex = initialIndex,
-                initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
-            )
-            LaunchedEffect(noteKey, listState) {
-                snapshotFlow {
-                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-                }.collect { (item, offset) -> onPositionChanged(item, offset) }
-            }
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // Notes may be longer than whole chapters. Keep the sheet
-                    // bounded and let the block surface scroll independently of
-                    // the book underneath.
-                    .heightIn(max = sheetMaxContentHeight()),
-            ) {
-                val returnRightPadding = WindowInsets.navigationBars.asPaddingValues()
-                    .calculateRightPadding(LayoutDirection.Ltr) + 16.dp
-                val contentWidth = maxWidth -
-                    ReaderMetrics.horizontalPadding(settings) * 2
-                var noteToggledIds by remember(noteKey) { mutableStateOf(emptySet<String>()) }
-                val onToggleNoteCollapsible: (String, Int) -> Unit = { boxId, _ ->
-                    noteToggledIds = if (boxId in noteToggledIds) noteToggledIds - boxId else noteToggledIds + boxId
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                ) {
-                    item(key = "note-title") {
-                        Text(
-                            text = stringResource(R.string.reader_note_title),
-                            style = MaterialTheme.typography.titleLarge.copy(color = colors.text),
-                            modifier = Modifier.padding(
-                                start = 24.dp,
-                                end = 24.dp,
-                                bottom = 12.dp,
-                            ),
-                        )
-                    }
-                    items(note.elements.size, key = { it }) { index ->
-                        if (index in notePlan.suppressedElements && settings.bookStyles) {
-                            return@items
-                        }
-                        val itemBoxes = notePlan.boxesByElement[index]
-                        if (itemBoxes.isHiddenByMarkdownCollapsible(noteToggledIds, settings.showMarkdownProperties)) {
-                            return@items
-                        }
-                        val plannedFloat = notePlan.floatByTarget[index]
-                        RenderPart(
-                            element = note.elements[index],
-                            textOverride = null,
-                            isParagraphStart = true,
-                            imageHeightPx = null,
-                            settings = settings,
-                            appSettings = appSettings,
-                            fontSize = fontSize,
-                            colors = colors,
-                            contentWidth = contentWidth,
-                            bookFonts = bookFonts,
-                            language = language,
-                            footnotes = footnotes,
-                            itemIndex = index,
-                            publisherBoxes = itemBoxes,
-                            publisherFloat = plannedFloat?.let { float ->
-                                ReaderPublisherFloat(
-                                    side = float.side,
-                                    style = float.style,
-                                    contents = float.contents.map { content ->
-                                        ReaderPublisherFloatContent(
-                                            sourceItemIndex = content.sourceElementIndex,
-                                            element = content.element,
-                                            publisherBoxes = content.publisherBoxes,
-                                        )
-                                    },
-                                )
-                            },
-                            toggledCollapsibleIds = noteToggledIds,
-                            onToggleCollapsible = onToggleNoteCollapsible,
-                        )
-                    }
-                }
-                ReaderReturnButton(
-                    visible = showReturnButton,
-                    colors = colors,
-                    onClick = onReturn,
-                    offer = returnOffer,
-                    modifier = Modifier
-                        .align(AbsoluteAlignment.BottomRight)
-                        .absolutePadding(right = returnRightPadding, bottom = 12.dp),
-                )
-            }
-        }
-    }
-}
 
 /**
  * Full-size transient reader for a linked document outside EPUB reading
@@ -434,18 +287,30 @@ class FootnoteHandler(
     fun handles(key: String): Boolean =
         key in notes || key in linkTargets || key in linkedDocumentTargets
 
+    /**
+     * Opens the note behind [key] or follows the link. A book from the cache shows its pages before
+     * the texts of its notes are read, and its links already know their places: until the texts are
+     * there, nobody can tell a note from an ordinary link, so the tap has to wait for them.
+     */
     fun open(key: String) {
         val note = notes[key]
-        if (note != null) {
-            onNote(key, note)
-            return
+        when {
+            note != null -> onNote(key, note)
+            onMissingNote != null -> onMissingNote(key)
+            else -> goTo(key)
         }
+    }
+
+    /** True when [key] stands somewhere in the book, and not only in a card. */
+    internal fun hasPlace(key: String): Boolean = key in linkTargets || key in linkedDocumentTargets
+
+    /** Follows [key] to its place in the book, even if there is a note behind it. */
+    internal fun goTo(key: String) {
         linkTargets[key]?.let {
             onNavigate(it)
             return
         }
-        val linked = linkedDocumentTargets[key]
-        if (linked != null) onNavigateLinked(linked) else onMissingNote?.invoke(key)
+        linkedDocumentTargets[key]?.let(onNavigateLinked)
     }
 }
 

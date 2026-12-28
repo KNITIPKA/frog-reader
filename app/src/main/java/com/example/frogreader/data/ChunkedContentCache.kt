@@ -730,6 +730,7 @@ internal class ChunkedContentCache(
                 it.write(digest)
                 if (format == BookFormat.MD) it.writeInt(MARKDOWN_RENDERER_VERSION)
                 if (format == BookFormat.TXT) it.writeInt(TXT_PARSER_VERSION)
+                if (format == null) it.writeInt(NOTES_VERSION)
             }
         }.toByteArray()
     }
@@ -786,6 +787,8 @@ internal class ChunkedContentCache(
         // Markdown rendering changes can invalidate parsed Markdown alone.
         internal const val MARKDOWN_RENDERER_VERSION = 2
         internal const val TXT_PARSER_VERSION = 1
+        // Which links are footnotes, in every format that is not plain text.
+        internal const val NOTES_VERSION = 1
         private const val INDEX_FIELDS = 5
         private const val PARALLEL_CHAPTER_THRESHOLD = 16
         private val chapterEncodeWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)

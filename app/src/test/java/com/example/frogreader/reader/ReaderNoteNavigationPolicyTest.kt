@@ -10,16 +10,11 @@ import org.junit.Test
 class ReaderNoteNavigationPolicyTest {
 
     @Test
-    fun `saved note position includes the synthetic title and final rich element`() {
+    fun `saved note position stays inside the note`() {
         assertEquals(0, noteInitialLazyIndex(savedIndex = 0, elementCount = 1))
-        assertEquals(1, noteInitialLazyIndex(savedIndex = 1, elementCount = 1))
-        assertEquals(4, noteInitialLazyIndex(savedIndex = 4, elementCount = 4))
-    }
-
-    @Test
-    fun `invalid saved note positions clamp to the complete lazy range`() {
+        assertEquals(3, noteInitialLazyIndex(savedIndex = 3, elementCount = 4))
         assertEquals(0, noteInitialLazyIndex(savedIndex = -7, elementCount = 3))
-        assertEquals(3, noteInitialLazyIndex(savedIndex = 20, elementCount = 3))
+        assertEquals(2, noteInitialLazyIndex(savedIndex = 20, elementCount = 3))
         assertEquals(0, noteInitialLazyIndex(savedIndex = 4, elementCount = 0))
     }
 

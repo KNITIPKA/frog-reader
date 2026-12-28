@@ -19,6 +19,7 @@ import com.example.frogreader.data.model.TableRow
 import com.example.frogreader.data.model.encode
 import com.example.frogreader.data.parser.CssResolver
 import com.example.frogreader.data.parser.HtmlMapper
+import com.example.frogreader.data.parser.NoteUse
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.ResourceLimitException
 import com.example.frogreader.data.parser.RustChapterMarkup
@@ -171,7 +172,7 @@ class RustChapterMarkupTest {
     }
 
     @Test
-    fun `MRK2 preindex handles prefixed XML capabilities and FB2 note promotion without invalidating flags`() {
+    fun `MRK2 preindex handles prefixed XML capabilities and notes known from their targets`() {
         val xhtml = """
             <xhtml:html xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:svg="http://www.w3.org/2000/svg" xmlns:m="http://www.w3.org/1998/Math/MathML">
               <xhtml:head>
@@ -200,17 +201,14 @@ class RustChapterMarkupTest {
             assertTrue(math.hasTag(RustChapterMarkup.TAG_MATH))
             assertTrue(math.hasAttrFlag(RustChapterMarkup.ATTR_IS_DISPLAY_MATH))
 
-            val link = doc.getElementById("fb2note") as RustChapterMarkup.PreindexedElement
-            link.setPromotedNoteType()
-            assertFalse(doc.treeMutated)
-            assertEquals(0, doc.mutatedAttrs)
-            assertTrue(link.promotedNote)
-
             val mapper = HtmlMapper(
                 resolveImage = { null },
                 resolveLink = { href -> href },
+                noteUse = { key, text -> NoteUse.REFERENCE.takeIf { key == "ch2-01.xhtml#n1" && text == "[1]" } },
             )
             mapper.map(doc.bodyElement!!)
+            assertFalse(doc.treeMutated)
+            assertEquals(0, doc.mutatedAttrs)
             assertTrue("ch2-01.xhtml#n1" in mapper.noteTargets)
         }
     }

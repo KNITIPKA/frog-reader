@@ -579,8 +579,15 @@ object EpubParser {
             }
             val publisherDocuments = mutableMapOf<String, PublisherDocumentInfo>()
             val metadataLanguage = opf.dcFields("language").firstOrNull()?.text
-            val fb2EpubConversion = opf.metadata.any {
-                it.tag.equals("meta", ignoreCase = true) && it.name.equals("FB2EPUB.version", ignoreCase = true)
+            // Read only when a document has internal links, so that a page without them opens at once.
+            val noteIndex by lazy {
+                noteIndexOf(
+                    file = file,
+                    spine = spine,
+                    directory = opfDir,
+                    wanted = selectedSpine.takeIf { it !== spine },
+                    limits = limits,
+                )
             }
 
             val chapterBuilders = mutableListOf<ChapterBuilder>()
@@ -903,7 +910,6 @@ object EpubParser {
                     entry,
                     limits,
                     required = linear,
-                    retainTree = !fb2EpubConversion,
                 ) ?: return true
                 val mapper: HtmlMapper
                 val elements: List<ContentElement>
@@ -923,9 +929,6 @@ object EpubParser {
                     } else {
                         doc.selectFirst(if (dtbook) "book" else "body")
                     } ?: return true
-                    if (fb2EpubConversion) {
-                        promoteFb2EpubNoteLinks(body, chapterPath, chapterDir)
-                    }
 
                     val resolver = cssResolverFor(
                         doc = doc,
@@ -967,8 +970,12 @@ object EpubParser {
                         // than once in the spine; include its occurrence so a
                         // later merge cannot create duplicate box IDs.
                         publisherBoxIdPrefix = "$chapterPath@${spineItem.ordinal}",
+                        noteUse = { key, text -> noteIndex.noteUse(chapterPath, key, text) },
                     )
                     elements = mapper.map(body)
+                    if (target == null && (opening == null || mapper.noteTargets.isNotEmpty())) {
+                        mapper.addNotes(elements, noteIndex.notesIn(chapterPath))
+                    }
                 } finally {
                     (doc as? RustChapterMarkup.RetainedDocument)?.close()
                 }
@@ -1109,7 +1116,6 @@ object EpubParser {
                         entry,
                         limits,
                         required = true,
-                        retainTree = !fb2EpubConversion,
                     ) ?: return ParallelSpineResult.Skipped(slot.zip.bytesReadSoFar - startBytesRead)
                     try {
                         val publisherInfo = publisherDocumentInfo(
@@ -1137,9 +1143,6 @@ object EpubParser {
                                 noteDocuments = emptyMap(),
                                 bytesRead = slot.zip.bytesReadSoFar - startBytesRead,
                             )
-                        }
-                        if (fb2EpubConversion) {
-                            promoteFb2EpubNoteLinks(body, chapterPath, chapterDir)
                         }
                         val resolver = cssResolverFor(
                             doc = doc,
@@ -1174,8 +1177,10 @@ object EpubParser {
                             },
                             expansionBudget = htmlExpansionBudget,
                             publisherBoxIdPrefix = "$chapterPath@${spineItem.ordinal}",
+                            noteUse = { key, text -> noteIndex.noteUse(chapterPath, key, text) },
                         )
                         val elements = mapper.map(body)
+                        mapper.addNotes(elements, noteIndex.notesIn(chapterPath))
                         ParallelSpineResult.Mapped(
                             spineItem = spineItem,
                             chapterPath = chapterPath,
@@ -1657,75 +1662,29 @@ object EpubParser {
         return "$target#$fragment"
     }
 
-    /**
-     * FB2EPUB 0.x represents each FB2 note as `ch2-N.xhtml` but emits plain
-     * EPUB 2 links with no note semantics. Promote only the converter's exact
-     * marker convention; broader numeric-fragment heuristics would turn page
-     * references and endnote backlinks in ordinary EPUBs into popup notes.
-     */
-    private fun promoteFb2EpubNoteLinks(
-        body: Element,
-        chapterPath: String,
-        chapterDir: String,
-    ) {
-        val bodyPre = body as? RustChapterMarkup.PreindexedElement
-        val owner = bodyPre?.owner
-        if (bodyPre != null && owner != null && !owner.treeMutated &&
-            (owner.mutatedAttrs and RustChapterMarkup.MUTATED_HREF) == 0
-        ) {
-            if (!bodyPre.hasSubtree(RustChapterMarkup.SUBTREE_HAS_A_HREF)) return
-            val stack = ArrayList<RustChapterMarkup.PreindexedElement>()
-            stack.add(bodyPre)
-            while (stack.isNotEmpty()) {
-                val current = stack.removeAt(stack.lastIndex)
-                if (current.hasTag(RustChapterMarkup.TAG_A) &&
-                    current.hasAttrFlag(RustChapterMarkup.ATTR_HAS_HREF)
-                ) {
-                    if (FB2_EPUB_NOTE_MARKER.matches(current.text().trim())) {
-                        val key = resolveLinkKey(current.hrefAttr.orEmpty(), chapterPath, chapterDir)
-                        if (key != null && key.substringAfter('#', "").isNotEmpty()) {
-                            val basename = key.substringBefore('#').substringAfterLast('/')
-                            if (FB2_EPUB_NOTE_FILE.matches(basename)) {
-                                current.setPromotedNoteType()
-                            }
-                        }
-                    }
-                }
-                val startSize = stack.size
-                var child = current.firstElementChild()
-                while (child != null) {
-                    val childPre = child as? RustChapterMarkup.PreindexedElement
-                    if (childPre != null && childPre.owner === owner &&
-                        childPre.hasSubtree(RustChapterMarkup.SUBTREE_HAS_A_HREF)
-                    ) {
-                        stack.add(childPre)
-                    }
-                    child = child.nextElementSibling()
-                }
-                var left = startSize
-                var right = stack.lastIndex
-                while (left < right) {
-                    val tmp = stack[left]
-                    stack[left] = stack[right]
-                    stack[right] = tmp
-                    left++
-                    right--
-                }
-            }
-            return
+    /** The notes of the whole book, or those that the occurrences [wanted] refer to. */
+    private fun noteIndexOf(
+        file: File,
+        spine: List<SpineItem>,
+        directory: String,
+        wanted: List<SpineItem>?,
+        limits: ReaderResourceLimits,
+    ): EpubNoteIndex {
+        val linear = spine.filter { it.linear }.mapTo(HashSet()) { it.item.href }
+        val documents = spine.mapNotNull { occurrence ->
+            val item = occurrence.item
+            val dtbook = item.mediaType.equals(DTBOOK_MEDIA_TYPE, ignoreCase = true)
+            if (!dtbook && !item.mediaType.contains("html", ignoreCase = true)) return@mapNotNull null
+            if (!occurrence.linear && item.href in linear) return@mapNotNull null
+            RustEpubPackage.TextDocument(resolvePath(directory, item.href), dtbook)
         }
-        for (link in body.select("a[href]")) {
-            if (!FB2_EPUB_NOTE_MARKER.matches(link.text().trim())) continue
-            val key = resolveLinkKey(link.attr("href"), chapterPath, chapterDir) ?: continue
-            val fragment = key.substringAfter('#', "")
-            if (fragment.isEmpty()) continue
-            val basename = key.substringBefore('#').substringAfterLast('/')
-            if (!FB2_EPUB_NOTE_FILE.matches(basename)) continue
-            link.attr("type", "note")
-        }
+        return RustEpubPackage.noteIndex(
+            epubFile = file,
+            documents = documents.distinct(),
+            wanted = wanted?.mapTo(HashSet()) { resolvePath(directory, it.item.href) },
+            limits = limits,
+        )
     }
-
-    // ---------------------------------------------------------------- structure
 
     /** Parses a spine XHTML document (shared XML-first/HTML-fallback logic). */
     private fun parseChapterDocument(
@@ -1733,7 +1692,6 @@ object EpubParser {
         entry: RustEpubArchive.Entry,
         limits: ReaderResourceLimits,
         required: Boolean,
-        retainTree: Boolean,
     ): Document? {
         val label = if (required) "EPUB spine document ${entry.name}" else "EPUB linked document ${entry.name}"
         return zip.parseChapterDocument(
@@ -1741,7 +1699,7 @@ object EpubParser {
             maxBytes = limits.maxChapterBytes,
             label = label,
             optional = !required,
-            retainTree = retainTree,
+            retainTree = true,
         )
     }
 
@@ -2805,8 +2763,6 @@ object EpubParser {
         """@import\s+(?:url\(\s*['\"]?([^'\")\s]+)['\"]?\s*\)|['\"]([^'\"]+)['\"])\s*([^;]*);""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
-    private val FB2_EPUB_NOTE_MARKER = Regex("""\[(?:\d+|[*†‡]+)]""")
-    private val FB2_EPUB_NOTE_FILE = Regex("""ch2-\d+\.xhtml""", RegexOption.IGNORE_CASE)
     private val URI_SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
     private val VERTICAL_WRITING_DECLARATION = Regex(
         """(?i)(?:-[a-z]+-)?writing-mode\s*:\s*(?:vertical(?:-lr|-rl)?|tb-lr|tb-rl)\b""",

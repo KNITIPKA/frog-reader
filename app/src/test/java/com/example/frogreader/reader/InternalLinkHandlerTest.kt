@@ -99,6 +99,27 @@ class InternalLinkHandlerTest {
     }
 
     @Test
+    fun `a tap waits for the texts of the notes instead of jumping to where they stand`() {
+        val opened = mutableListOf<String>()
+        fun handler(notes: Map<String, NoteDocument>, waits: Boolean) = FootnoteHandler(
+            notes = notes,
+            onNote = { key, _ -> opened += "card $key" },
+            linkTargets = mapOf("note" to 90, "chapter" to 13),
+            onNavigate = { opened += "place $it" },
+            onMissingNote = if (waits) ({ key -> opened += "wait $key" }) else null,
+        )
+
+        val early = handler(emptyMap(), waits = true)
+        early.open("note")
+        early.open("chapter")
+        val ready = handler(mapOf("note" to note("Note body")), waits = false)
+        ready.open("note")
+        ready.open("chapter")
+
+        assertEquals(listOf("wait note", "wait chapter", "card note", "place 13"), opened)
+    }
+
+    @Test
     fun `linked-only publication has no sequential reader coordinate space`() {
         val linkedOnly = BookContent(
             chapters = emptyList(),

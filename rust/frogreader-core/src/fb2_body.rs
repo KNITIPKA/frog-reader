@@ -13,6 +13,7 @@ use crate::frb_model::{
     COMPOSE_COLOR_UNSPECIFIED,
 };
 use crate::language::resolve_language;
+use crate::note_links::{counted_chars, judge_fb2, scan_fb2, NoteUse};
 use crate::{css_color, css_computed, css_computed_model, css_shorthand};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -2783,6 +2784,118 @@ impl ParserState {
         }
     }
 
+    /// Adds a note under every id inside it that has none yet.
+    fn record_anchored_notes(&mut self, elements: &[Element], anchors: HashMap<String, usize>) {
+        let mut starts: Vec<usize> = anchors.values().copied().collect();
+        starts.sort_unstable();
+        for (key, start) in anchors {
+            let next = starts.partition_point(|&at| at <= start);
+            let end = starts.get(next).copied().unwrap_or(elements.len());
+            if start < end && !self.note_index.contains_key(&key) {
+                let elements = elements[start..end].to_vec();
+                self.record_note(key, ParsedNote { elements });
+            }
+        }
+    }
+
+    /// Finds the notes among links that do not call themselves notes, and the text of notes that
+    /// stand in the book itself instead of a notes body.
+    fn settle_note_links(&mut self, xml: &str, whole: bool) {
+        let known = &self.note_index;
+        let mut unsettled = false;
+        for elements in self
+            .chapters
+            .iter()
+            .map(|chapter| &chapter.elements)
+            .chain(self.notes.iter().map(|(_, note)| &note.elements))
+        {
+            for_each_text(elements, &mut |text| {
+                unsettled |= text.ranges.iter().any(|range| match &range.item {
+                    TextAnnotation::String { tag, value } => {
+                        tag == LINK_TAG
+                            || whole && tag == FOOTNOTE_TAG && !known.contains_key(value)
+                    }
+                    _ => false,
+                });
+            });
+        }
+        if !unsettled {
+            return;
+        }
+        let end = xml.rfind("</body>").map_or(xml.len(), |at| at + 7);
+        let start = xml.find("<body").unwrap_or(0).min(end);
+        let Some(doc) = crate::chapter_markup::parse(&xml[start..end], false) else {
+            return;
+        };
+        let scan = scan_fb2(&doc);
+        drop(doc);
+        let uses = judge_fb2(&scan);
+        let mut wanted: Vec<String> = Vec::new();
+        for elements in self
+            .chapters
+            .iter_mut()
+            .map(|chapter| &mut chapter.elements)
+            .chain(self.notes.iter_mut().map(|(_, note)| &mut note.elements))
+        {
+            for_each_text_mut(elements, &mut |text| {
+                let RichText { text, ranges, .. } = text;
+                for range in ranges {
+                    let (from, to) = (range.start, range.end);
+                    let TextAnnotation::String { tag, value } = &mut range.item else {
+                        continue;
+                    };
+                    if tag != LINK_TAG && tag != FOOTNOTE_TAG {
+                        continue;
+                    }
+                    if uses.leads_to_note(value) {
+                        wanted.push(value.clone());
+                    }
+                    let words = utf16_slice(text, from, to)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if uses.note_use(value, &words) == Some(NoteUse::Reference) {
+                        FOOTNOTE_TAG.clone_into(tag);
+                    }
+                }
+            });
+        }
+        if !whole {
+            return;
+        }
+        wanted.sort_unstable();
+        wanted.dedup();
+        for key in wanted {
+            if self.note_index.contains_key(&key) {
+                continue;
+            }
+            let Some(&(chapter, element)) = self.anchor_locations.get(&key) else {
+                continue;
+            };
+            let Some(span) = key.strip_prefix('#').and_then(|id| scan.note_span(id)) else {
+                continue;
+            };
+            let mut left = span.chars;
+            let elements: Vec<Element> = self.chapters[chapter as usize].elements
+                [element as usize..]
+                .iter()
+                .take_while(|element| {
+                    let wanted = left > 0;
+                    let mut chars = 0;
+                    for_each_text(std::slice::from_ref(*element), &mut |text| {
+                        chars += counted_chars(&text.text);
+                    });
+                    left = left.saturating_sub(chars);
+                    wanted
+                })
+                .cloned()
+                .collect();
+            if !elements.is_empty() {
+                self.record_note(key, ParsedNote { elements });
+            }
+        }
+    }
+
     fn record_binary(&mut self, id: String, asset: BinaryAsset) {
         if let Some(&idx) = self.binary_index.get(&id) {
             self.binaries[idx].1 = asset;
@@ -2793,12 +2906,19 @@ impl ParserState {
         }
     }
 
-    fn finish_unresolved(self) -> Result<UnresolvedFb2Book, Fb2ParseError> {
-        if let Some(err) = self.xml_error {
+    /// `xml` is the text of the book: links are judged by the places they lead to. `whole` is false
+    /// when only some of its sections were parsed, and then no notes are collected.
+    fn finish_unresolved(
+        mut self,
+        xml: &str,
+        whole: bool,
+    ) -> Result<UnresolvedFb2Book, Fb2ParseError> {
+        if let Some(err) = &self.xml_error {
             if self.chapters.is_empty() && self.notes.is_empty() {
-                return Err(Fb2ParseError::Io(err));
+                return Err(Fb2ParseError::Io(err.clone()));
             }
         }
+        self.settle_note_links(xml, whole);
         let link_targets = self
             .anchor_order
             .into_iter()
@@ -2813,6 +2933,53 @@ impl ParserState {
             has_main_sections: self.has_main_sections,
         })
     }
+}
+
+fn for_each_text(elements: &[Element], visit: &mut impl FnMut(&RichText)) {
+    for element in elements {
+        match element {
+            Element::Paragraph { text, .. } => visit(text),
+            Element::Heading { styled_text, .. } => visit(styled_text),
+            Element::Table { rows, .. } => {
+                for cell in rows.iter().flat_map(|row| &row.cells) {
+                    visit(&cell.text);
+                }
+            }
+            Element::Image { .. } | Element::Spacer { .. } => {}
+        }
+    }
+}
+
+fn for_each_text_mut(elements: &mut [Element], visit: &mut impl FnMut(&mut RichText)) {
+    for element in elements {
+        match element {
+            Element::Paragraph { text, .. } => visit(text),
+            Element::Heading { styled_text, .. } => visit(styled_text),
+            Element::Table { rows, .. } => {
+                for cell in rows.iter_mut().flat_map(|row| &mut row.cells) {
+                    visit(&mut cell.text);
+                }
+            }
+            Element::Image { .. } | Element::Spacer { .. } => {}
+        }
+    }
+}
+
+fn utf16_slice(text: &str, start: i32, end: i32) -> &str {
+    let mut at = 0;
+    let mut from = None;
+    let mut to = text.len();
+    for (byte, ch) in text.char_indices() {
+        if at >= start && from.is_none() {
+            from = Some(byte);
+        }
+        if at >= end {
+            to = byte;
+            break;
+        }
+        at += ch.len_utf16() as i32;
+    }
+    &text[from.unwrap_or(to).min(to)..to]
 }
 
 fn new_xml_reader(xml: &str) -> Reader<&[u8]> {
@@ -2831,7 +2998,7 @@ pub(crate) fn parse_fb2_unresolved_str(
     let mut reader = new_xml_reader(sanitized_xml);
     let mut state = ParserState::new(limits);
     parse_document(&mut reader, &mut state)?;
-    state.finish_unresolved()
+    state.finish_unresolved(sanitized_xml, true)
 }
 
 pub(crate) fn parse_fb2_unresolved_bytes(
@@ -3011,7 +3178,7 @@ pub(crate) fn parse_fb2_targeted_sections(
         }
     }
 
-    let unresolved = state.finish_unresolved()?;
+    let unresolved = state.finish_unresolved(&sanitized, false)?;
     let mut written_paths = HashMap::new();
     unresolved.resolve_all(images_dir, &mut written_paths)
 }
@@ -3479,6 +3646,9 @@ fn parse_notes_body(
     state: &mut ParserState,
     inherited_lang: Option<&str>,
 ) -> Result<(), Fb2ParseError> {
+    // Some books list their notes as plain paragraphs without a section around each.
+    let mut loose: Vec<Element> = Vec::new();
+    let mut anchors: HashMap<String, usize> = HashMap::new();
     loop {
         match reader.read_event() {
             Ok(Event::Start(tag)) => match tag.local_name().into_inner() {
@@ -3486,22 +3656,37 @@ fn parse_notes_body(
                     let _ = parse_note_section(reader, &tag, state, inherited_lang, 0)?;
                 }
                 "title" => skip_element(reader, state),
-                _ => {}
+                _ => {
+                    register_anchor(&tag, &mut anchors, loose.len());
+                    handle_block(
+                        reader,
+                        &tag,
+                        false,
+                        &mut loose,
+                        state,
+                        ParaStyle::Normal,
+                        None,
+                        inherited_lang,
+                        0,
+                    )?;
+                }
             },
             Ok(Event::Empty(_)) => {}
             Ok(Event::End(tag)) => {
                 if tag.local_name().into_inner() == "body" {
-                    return Ok(());
+                    break;
                 }
             }
-            Ok(Event::Eof) => return Ok(()),
+            Ok(Event::Eof) => break,
             Err(e) => {
                 state.xml_error = Some(format!("Malformed FB2 XML in notes body: {e}"));
-                return Ok(());
+                break;
             }
             _ => {}
         }
     }
+    state.record_anchored_notes(&loose, anchors);
+    Ok(())
 }
 
 fn parse_note_section(
@@ -3524,6 +3709,7 @@ fn parse_note_section(
     let own_lang = language_of(start_tag);
     let section_lang = own_lang.as_deref().or(inherited_lang);
     let mut elements: Vec<Element> = Vec::new();
+    let mut anchors: HashMap<String, usize> = HashMap::new();
 
     loop {
         match reader.read_event() {
@@ -3571,6 +3757,7 @@ fn parse_note_section(
                         }
                     }
                     _ => {
+                        register_anchor(&tag, &mut anchors, elements.len());
                         handle_block(
                             reader,
                             &tag,
@@ -3616,6 +3803,7 @@ fn parse_note_section(
         }
     }
 
+    state.record_anchored_notes(&elements, anchors);
     if let Some(id) = id {
         if !elements.is_empty() {
             state.record_note(format!("#{id}"), ParsedNote { elements });
@@ -5575,6 +5763,84 @@ mod tests {
         assert_eq!(marked.italic, Some(true));
         assert_eq!(marked.bold, Some(true));
         assert_eq!(marked.decoration, Some(1));
+    }
+
+    fn links(chapter: &ParsedChapter) -> Vec<(&str, &str)> {
+        let mut found = Vec::new();
+        for element in &chapter.elements {
+            let Element::Paragraph { text, .. } = element else {
+                continue;
+            };
+            for range in &text.ranges {
+                if let TextAnnotation::String { tag, value } = &range.item {
+                    found.push((tag.as_str(), value.as_str()));
+                }
+            }
+        }
+        found
+    }
+
+    fn note_text(book: &UnresolvedFb2Book, key: &str) -> Option<Vec<String>> {
+        let (_, note) = book.notes.iter().find(|(known, _)| known == key)?;
+        let mut words = Vec::new();
+        for_each_text(&note.elements, &mut |text| words.push(text.text.clone()));
+        Some(words)
+    }
+
+    const LINKED_NOTES: &str = r##"<FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+        <body>
+          <section id="ch1"><title><p>One</p></title>
+            <p>Word<a l:href="#n1">[1]</a>, then<a l:href="#p2">[2]</a>, then<a l:href="#loose">*</a>.</p>
+            <p>And<a l:href="#in3">{3}</a>, see <a l:href="#ch2">the second chapter</a> and<a l:href="#in4" type="note">[4]</a>.</p>
+          </section>
+          <section id="ch2"><title><p>Two</p></title><p>More text.</p></section>
+          <section><title><p>Notes</p></title>
+            <section id="in3"><title><p>3</p></title><p>Third note.</p><p>Its end.</p></section>
+            <section id="in4"><title><p>4</p></title><p>Fourth note, back to <a l:href="#ch1">one</a>.</p></section>
+          </section>
+        </body>
+        <body name="notes"><title><p>Notes</p></title>
+          <section id="n1"><title><p>1</p></title><p>First note.</p></section>
+          <section><p id="p2">[2] Second note.</p><p>Goes on.</p><p id="p22">[22] Other.</p></section>
+          <p id="loose">* A loose note.</p>
+        </body>
+        </FictionBook>"##;
+
+    #[test]
+    fn links_to_notes_become_notes_wherever_the_notes_stand() {
+        let book =
+            parse_fb2_unresolved_bytes(LINKED_NOTES.as_bytes(), Fb2Limits::default()).unwrap();
+        assert_eq!(
+            links(&book.chapters[0]),
+            [
+                (FOOTNOTE_TAG, "#n1"),
+                (FOOTNOTE_TAG, "#p2"),
+                (FOOTNOTE_TAG, "#loose"),
+                (FOOTNOTE_TAG, "#in3"),
+                (LINK_TAG, "#ch2"),
+                (FOOTNOTE_TAG, "#in4"),
+            ]
+        );
+        let text = |key| note_text(&book, key);
+        assert_eq!(text("#n1").unwrap(), ["1", "First note."]);
+        assert_eq!(text("#p2").unwrap(), ["[2] Second note.", "Goes on."]);
+        assert_eq!(text("#loose").unwrap(), ["* A loose note."]);
+        assert_eq!(text("#in3").unwrap(), ["3", "Third note.", "Its end."]);
+        assert_eq!(text("#in4").unwrap(), ["4", "Fourth note, back to one."]);
+        assert_eq!(text("#ch1"), None);
+        assert_eq!(text("#ch2"), None);
+    }
+
+    #[test]
+    fn the_first_page_marks_notes_like_the_whole_book() {
+        let dir = std::env::temp_dir().join("frog-fb2-note-page");
+        let page =
+            parse_fb2_targeted_sections(LINKED_NOTES.as_bytes(), &[0], &dir, Fb2Limits::default())
+                .unwrap();
+        let book =
+            parse_fb2_unresolved_bytes(LINKED_NOTES.as_bytes(), Fb2Limits::default()).unwrap();
+        assert_eq!(links(&page.chapters[0]), links(&book.chapters[0]));
+        assert!(page.notes.is_empty());
     }
 
     #[test]

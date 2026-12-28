@@ -946,8 +946,8 @@ private fun ReaderContent(
     fun currentReturnLocation(): ReaderReturnLocation = noteToShow?.let { visible ->
         ReaderReturnLocation.Note(
             noteKey = visible.key,
-            itemIndex = visible.itemIndex,
-            scrollOffset = visible.scrollOffset,
+            itemIndex = visible.position.itemIndex,
+            scrollOffset = visible.position.scrollOffset,
             underlay = visible.underlay,
             contextualReturn = visible.contextualReturn,
         )
@@ -1001,8 +1001,7 @@ private fun ReaderContent(
                 noteToShow = VisibleNote(
                     key = location.noteKey,
                     document = note,
-                    itemIndex = location.itemIndex,
-                    scrollOffset = location.scrollOffset,
+                    position = NotePosition(location.itemIndex, location.scrollOffset),
                     underlay = location.underlay,
                     contextualReturn = location.contextualReturn,
                 )
@@ -1147,14 +1146,11 @@ private fun ReaderContent(
             ),
         )
     }
+    // A link that was tapped before the texts of the notes were read.
+    var waitingLink by remember(ready.book.id) { mutableStateOf<String?>(null) }
     val latestOnMissingNote = rememberUpdatedState<(String) -> Unit> { key ->
-        val previous = noteToShow
-        if (previous != null) viewModel.rememberNavigationOrigin(currentReturnLocation())
-        restoreReturnLocation(ReaderReturnLocation.Note(
-            noteKey = key, itemIndex = 0, scrollOffset = 0,
-            underlay = previous?.underlay ?: currentBookSurfaceLocation(),
-            contextualReturn = previous != null,
-        ))
+        waitingLink = key
+        viewModel.requestAuxiliaryContent()
     }
     val latestOnMarkdownTag = rememberUpdatedState<(String) -> Unit> { rawTag ->
         val trimmed = rawTag.trim()
@@ -1243,6 +1239,13 @@ private fun ReaderContent(
             onMarkdownAbbr = { expansion -> latestOnMarkdownAbbr.value(expansion) },
             onMarkdownUnresolvedLink = { target -> latestOnMarkdownUnresolvedLink.value(target) },
         )
+    }
+    LaunchedEffect(footnotes, waitingLink) {
+        if (!ready.auxiliaryContentReady) return@LaunchedEffect
+        waitingLink?.let {
+            waitingLink = null
+            footnotes.open(it)
+        }
     }
 
     missingBundleNote?.let { (source, target) ->
@@ -1867,37 +1870,20 @@ private fun ReaderContent(
         }
     }
 
-    noteToShow?.let { note ->
-        val returnToPreviousNote = shouldReturnToPreviousNote(
-            contextualReturn = note.contextualReturn,
+    FootnoteSheet(
+        note = noteToShow,
+        settings = settings,
+        appSettings = appSettings,
+        fontSize = liveFontSize,
+        colors = colors,
+        bookFonts = ready.fontsFor(settings),
+        language = ready.language,
+        footnotes = footnotes,
+        returnsToPreviousNote = shouldReturnToPreviousNote(
+            contextualReturn = noteToShow?.contextualReturn == true,
             navigationBackAvailable = navigationBackAvailable,
-        )
-        NoteSheet(
-            noteKey = note.key,
-            note = note.document,
-            initialItem = note.itemIndex,
-            initialScrollOffset = note.scrollOffset,
-            settings = settings,
-            appSettings = appSettings,
-            fontSize = liveFontSize,
-            colors = colors,
-            bookFonts = ready.fontsFor(settings),
-            language = ready.language,
-            footnotes = footnotes,
-            systemBackReturnsToPreviousNote = returnToPreviousNote,
-            showReturnButton = note.contextualReturn && navigationBackAvailable,
-            returnOffer = returnOffer,
-            onReturn = ::navigateBackInBook,
-            onPositionChanged = { item, offset ->
-                noteToShow = noteToShow?.let { current ->
-                    if (current.key == note.key) {
-                        current.copy(itemIndex = item, scrollOffset = offset)
-                    } else {
-                        current
-                    }
-                }
-            },
-            onDismiss = { noteToShow = null },
-        )
-    }
+        ),
+        onReturn = ::navigateBackInBook,
+        onDismiss = { noteToShow = null },
+    )
 }

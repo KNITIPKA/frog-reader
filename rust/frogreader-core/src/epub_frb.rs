@@ -9,7 +9,8 @@
 
 use crate::chapter_charset;
 use crate::chapter_markup::mapper::{
-    map_document, slice_publisher_box_spans, MapError, MapOptions, ResourceCallbacks,
+    map_document, note_chars, slice_note, slice_publisher_box_spans, MapError, MapOptions,
+    MappedBody, ResourceCallbacks,
 };
 use crate::chapter_markup::{self, Document, Kind};
 use crate::css_engine::{
@@ -29,6 +30,7 @@ use crate::frb_model::{
     FrbPublisherBoxSpan, FrbPublisherStyle, FrbTextAnnotation, INLINE_IMAGE_TAG,
 };
 use crate::language::{resolve_language, LanguageSampler};
+use crate::note_links::{NoteSpan, NoteUse};
 use crate::woff;
 use quick_xml::events::Event as XmlEvent;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -40,6 +42,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use zip::ZipArchive;
+
+#[path = "epub_note_index.rs"]
+pub(crate) mod note_index;
+
+use note_index::{EpubNoteIndex, SpineDocument};
 
 /// Maximum number of spine items simultaneously in-flight or awaiting in-order commit.
 const SLIDING_WINDOW_SIZE: usize = 8;
@@ -3728,7 +3735,7 @@ impl StreamingBookAccumulator {
                     &mut style_cache,
                     limits,
                     0,
-                    prep.fb2_epub_conversion,
+                    &prep.note_index,
                 );
                 let mapped = match outcome {
                     SpineTaskOutcome::Mapped(m) => m,
@@ -4055,6 +4062,7 @@ struct EpubCallbacks<'a> {
     dir: &'a ArchiveDirectory,
     image_extractor: &'a SharedImageExtractor,
     inline_svg_writer: &'a SharedInlineSvgWriter,
+    note_index: &'a EpubNoteIndex,
     error: Option<ArchiveError>,
 }
 
@@ -4081,6 +4089,10 @@ impl ResourceCallbacks for EpubCallbacks<'_> {
         resolve_link_key(href, self.chapter_path, self.chapter_dir)
     }
 
+    fn note_use(&mut self, key: &str, text: &str) -> Option<NoteUse> {
+        self.note_index.note_use(self.chapter_path, key, text)
+    }
+
     fn resolve_inline_svg(&mut self, markup: &str) -> Option<String> {
         self.inline_svg_writer.write(markup)
     }
@@ -4098,7 +4110,7 @@ fn map_single_spine_item(
     style_cache: &mut SharedStyleCache,
     limits: &EpubLimits,
     base_bytes_read: u64,
-    fb2_epub_conversion: bool,
+    note_index: &EpubNoteIndex,
 ) -> SpineTaskOutcome {
     let mut local_bytes = base_bytes_read;
     let Some(zip_entry) = dir.lookup(chapter_path) else {
@@ -4245,6 +4257,7 @@ fn map_single_spine_item(
         dir,
         image_extractor,
         inline_svg_writer,
+        note_index,
         error: None,
     };
     let max_gen_total =
@@ -4255,7 +4268,6 @@ fn map_single_spine_item(
         max_generated_run_chars: limits.max_html_generated_run_chars,
         max_generated_total_chars: max_gen_total,
         remaining_generated_total_chars: max_gen_total,
-        fb2_epub_conversion,
         markdown_mermaid: false,
         markdown_bundle_blocks: false,
     };
@@ -4271,25 +4283,55 @@ fn map_single_spine_item(
         return archive_err_to_task_outcome(err);
     }
     match mapped {
-        Ok(body) => SpineTaskOutcome::Mapped(MappedSpineOutput {
-            spine_ordinal: spine_item.ordinal,
-            linear: spine_item.linear,
-            chapter_path: chapter_path.to_owned(),
-            has_body: true,
-            is_standalone_svg: false,
-            font_faces,
-            elements: body.elements,
-            publisher_boxes: body.publisher_boxes,
-            anchors: body.anchors,
-            link_targets: body.link_targets,
-            note_targets: body.note_targets,
-            note_documents: body.note_documents,
-            generated_chars_used: body.generated_chars_used,
-            was_aggregate_limited: body.was_aggregate_limited,
-            bytes_read: local_bytes.saturating_sub(base_bytes_read),
-        }),
+        Ok(mut body) => {
+            add_indexed_notes(&mut body, note_index.notes_in(chapter_path));
+            SpineTaskOutcome::Mapped(MappedSpineOutput {
+                spine_ordinal: spine_item.ordinal,
+                linear: spine_item.linear,
+                chapter_path: chapter_path.to_owned(),
+                has_body: true,
+                is_standalone_svg: false,
+                font_faces,
+                elements: body.elements,
+                publisher_boxes: body.publisher_boxes,
+                anchors: body.anchors,
+                link_targets: body.link_targets,
+                note_targets: body.note_targets,
+                note_documents: body.note_documents,
+                generated_chars_used: body.generated_chars_used,
+                was_aggregate_limited: body.was_aggregate_limited,
+                bytes_read: local_bytes.saturating_sub(base_bytes_read),
+            })
+        }
         Err(MapError::ComplexMarkup(reason)) => SpineTaskOutcome::Fallback(reason),
         Err(MapError::Internal(_)) => SpineTaskOutcome::Fallback("html mapper internal error"),
+    }
+}
+
+/// Adds the notes that the index found in this document to those its markup declares.
+///
+/// A declared note is one element. When the index knows of more text, the note goes on in the
+/// paragraphs after that element.
+fn add_indexed_notes(body: &mut MappedBody, notes: Option<&HashMap<String, NoteSpan>>) {
+    for (id, &span) in notes.into_iter().flatten() {
+        if body
+            .note_documents
+            .get(id)
+            .is_some_and(|declared| note_chars(declared) + 8 >= span.chars)
+        {
+            continue;
+        }
+        let Some(&start) = body.anchors.get(id) else {
+            continue;
+        };
+        if let Some(note) = slice_note(
+            &body.elements,
+            &body.publisher_boxes,
+            usize::try_from(start).unwrap_or(0),
+            span,
+        ) {
+            body.note_documents.insert(id.clone(), note);
+        }
     }
 }
 
@@ -4301,8 +4343,8 @@ struct PreparedEpub {
     font_keys: FontKeys,
     metadata_language: Option<String>,
     rendition: PackageRendition,
-    fb2_epub_conversion: bool,
     active_spine: Vec<(SpineItem, String)>,
+    note_index: EpubNoteIndex,
     package_bytes_read: u64,
     css_state: Mutex<SharedCssState>,
     image_extractor: SharedImageExtractor,
@@ -4363,10 +4405,6 @@ fn prepare_epub(
 
     let metadata_language =
         normalize_language_tag(opf.dc_fields("language").next().map(|m| m.text.as_str()));
-    let fb2_epub_conversion = opf.metadata.iter().any(|m| {
-        m.tag.eq_ignore_ascii_case("meta") && m.name.eq_ignore_ascii_case("FB2EPUB.version")
-    });
-
     // Deduplicate linear/non-linear spine items matching `EpubParser.kt` lines 593-597 & 792-794.
     let linear_paths: HashSet<String> = spine
         .iter()
@@ -4394,6 +4432,13 @@ fn prepare_epub(
         active_spine.push((s, chapter_path));
     }
 
+    let documents: Vec<SpineDocument> = active_spine
+        .iter()
+        .filter(|(s, _)| !s.item.media_type.eq_ignore_ascii_case("image/svg+xml"))
+        .map(|(s, path)| SpineDocument::new(path, &s.item.media_type))
+        .collect();
+    let note_index = note_index::build(epub_path, &mut archive, &dir, &documents, None, limits);
+
     Ok(PreparedEpub {
         archive,
         dir,
@@ -4402,8 +4447,8 @@ fn prepare_epub(
         font_keys,
         metadata_language,
         rendition,
-        fb2_epub_conversion,
         active_spine,
+        note_index,
         package_bytes_read: bytes_read,
         css_state: Mutex::new(SharedCssState::new(*limits)),
         image_extractor: SharedImageExtractor::new(
@@ -4498,7 +4543,7 @@ where
                 &mut style_cache,
                 limits,
                 prep.package_bytes_read,
-                prep.fb2_epub_conversion,
+                &prep.note_index,
             );
             consume(outcome, &prep.toc.by_path)?;
         }
@@ -4524,7 +4569,7 @@ where
         let svg_ref = &prep.inline_svg_writer;
         let toc_by_path_ref = &prep.toc.by_path;
         let package_bytes_read = prep.package_bytes_read;
-        let fb2_epub_conversion = prep.fb2_epub_conversion;
+        let note_index = &prep.note_index;
         let shared_ref = &shared;
         let main_archive_ref = &mut prep.archive;
 
@@ -4565,7 +4610,7 @@ where
                         &mut style_cache,
                         limits,
                         package_bytes_read,
-                        fb2_epub_conversion,
+                        note_index,
                     );
 
                     let is_terminal = matches!(

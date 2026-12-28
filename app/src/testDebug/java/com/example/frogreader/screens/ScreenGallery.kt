@@ -768,6 +768,8 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "corners" to { corners(theme) },
         "selection" to { selectionMenus(theme) },
         "book-quotes" to { bookQuotes(theme) },
+        "footnotes" to { footnotes(theme) },
+        "footnotes-book" to { footnotesInBook(app) },
         "genres" to { genreTags(theme) },
         "canvas" to { canvasBoard(theme) },
         "insights" to { allInsights(theme) },

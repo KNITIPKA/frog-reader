@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -164,6 +165,20 @@ internal class AppDriver(private val output: File) : AutoCloseable {
         settle(maxOf(holdMillis, FrameMillis))
         repeat(steps) { step -> moveFinger(x, fromY + (toY - fromY) * (step + 1) / steps) }
         if (lift) lift(x, toY)
+    }
+
+    /** A finger on [text], for links inside a paragraph: they have no node of their own to press. */
+    fun tapLink(text: String) {
+        val (node, layout) = nodes().firstNotNullOf { node ->
+            val results = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            results.firstOrNull { text in it.layoutInput.text.text }?.let { node to it }
+        }
+        val at = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(text) + text.length / 2).center + node.positionInRoot
+        val x = at.x / roots().last().width
+        val y = at.y / roots().last().height
+        drag(x, y, y, holdMillis = 48, steps = 0, lift = false)
+        lift(x, y, 0)
     }
 
     /** A sideways flick, let go while still moving. */

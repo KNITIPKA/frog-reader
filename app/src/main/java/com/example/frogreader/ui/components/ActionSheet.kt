@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -78,6 +80,7 @@ import kotlinx.coroutines.launch
  * [mayClose] can hold the panel open, for example to ask about unsaved text.
  * Setting [open] to false slides the panel away and then calls [onDismiss].
  * With [typing] a field takes the keyboard at once: the panel and the keyboard come up as one.
+ * A [lazy] content scrolls by itself: it brings its own side padding and the space for the system bar below.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +90,7 @@ internal fun FrogSheet(
     open: Boolean = true,
     mayClose: () -> Boolean = { true },
     typing: Boolean = false,
+    lazy: Boolean = false,
     content: @Composable ColumnScope.(close: (() -> Unit) -> Unit) -> Unit,
 ) {
     val canClose by rememberUpdatedState(mayClose)
@@ -141,8 +145,11 @@ internal fun FrogSheet(
         BackHandler(onBack != null || typing) { if (onBack != null) onBack() else if (canClose()) sink(dismiss) }
         Column(
             Modifier.fillMaxWidth().heightIn(max = sheetMaxContentHeight()).texturedBackground(colors.floatingSurface)
-                .windowInsetsPadding(BottomSheetDefaults.windowInsets).verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+                .then(
+                    if (lazy) Modifier.windowInsetsPadding(BottomSheetDefaults.modalWindowInsets.exclude(WindowInsets.navigationBars)).padding(top = 10.dp)
+                    else Modifier.windowInsetsPadding(BottomSheetDefaults.modalWindowInsets).verticalScroll(rememberScrollState())
+                        .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+                ),
         ) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp)
