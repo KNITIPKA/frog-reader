@@ -125,6 +125,8 @@ internal fun DockBar(items: List<DockItem>, modifier: Modifier = Modifier, enabl
 @Composable
 private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enabled: Boolean, crowded: Boolean, stacked: Boolean) {
     val item = tile.item
+    // Read together with the words it is for: layout alone would squeeze the old ones into the new width for a frame.
+    val rest = tile.rest
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val haptics = LocalFrogHaptics.current
@@ -171,7 +173,7 @@ private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enab
     ) { parts, constraints ->
         val inset = 8.dp.roundToPx()
         val gap = 7.dp.roundToPx()
-        val settled = ((tile.rest.end.px(barWidth.toFloat(), density) - tile.rest.start.px(barWidth.toFloat(), density)).roundToInt()
+        val settled = ((rest.end.px(barWidth.toFloat(), density) - rest.start.px(barWidth.toFloat(), density)).roundToInt()
             - 2 * inset).coerceAtLeast(0)
         fun part(id: DockPart): Measurable? = parts.firstOrNull { it.layoutId == id }
         val icon = checkNotNull(part(DockPart.ICON)).measure(Constraints())
@@ -179,7 +181,7 @@ private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enab
         val room = if (stacked) settled else (settled - icon.width - gap).coerceAtLeast(0)
         val label = part(DockPart.LABEL)?.measure(Constraints(maxWidth = room))
         val oldLabel = part(DockPart.OLD_LABEL)?.measure(Constraints(maxWidth = barWidth))
-        val rest = when {
+        val beside = when {
             label == null -> Offset.Zero
             stacked -> Offset(0f, -label.height / 2f)
             else -> Offset(-(gap + label.width) / 2f, 0f)
@@ -195,7 +197,7 @@ private fun DockTileView(tile: DockTile, colors: DockColors, barWidth: Int, enab
             val oldFits = room(oldLabel)
             // The icon travels; both texts ride next to it, so the tile reads as one thing changing its words.
             val amount = tile.unfolding() ?: tile.blend.value.coerceIn(0f, 1f)
-            val at = if (amount == 1f) rest * fits else lerp(tile.fromIcon, rest * fits, amount)
+            val at = if (amount == 1f) beside * fits else lerp(tile.fromIcon, beside * fits, amount)
             tile.placedIcon = at
             val x = constraints.maxWidth / 2f + at.x
             val y = constraints.maxHeight / 2f + at.y

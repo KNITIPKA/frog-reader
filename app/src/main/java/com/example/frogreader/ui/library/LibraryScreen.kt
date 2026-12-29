@@ -261,11 +261,8 @@ internal fun LibraryScreen(
             }
         }
         when (activeSort) {
-            1 -> results.sortedBy { (it as? LibraryEntry.BookEntry)?.book?.title?.lowercase()
-                ?: (it as LibraryEntry.ShelfEntry).shelf.name.lowercase() }
-            2 -> results.sortedByDescending {
-                (it as? LibraryEntry.BookEntry)?.book?.takeUnless { book -> book.isMarkdownBundle }?.libraryProgressFraction
-            }
+            1 -> results.sortedBy { it.sortTitle }
+            2 -> results.sortedByDescending { it.sortProgress }
             else -> if (category == 0 && !searching && heroDismissed) {
                 promoteDismissedHeroFirst(results, rawHeroBook.id)
             } else {
@@ -553,6 +550,7 @@ internal fun LibraryScreen(
     val flight = LocalCoverFlight.current
     val arrival = viewModel.imports?.arrival?.collectAsStateWithLifecycle()?.value
     val shownEntries by rememberUpdatedState(visibleEntries)
+    if (flight != null) ExpectNewBooks(flight, gridState, visibleEntries, activeSort, whole = category == 0 && !searching, rawHeroBook, heroDismissed)
     LaunchedEffect(arrival) {
         val now = arrival ?: return@LaunchedEffect
         val keys = now.ids

@@ -152,11 +152,14 @@ internal class AddingBooks(
 @Composable
 internal fun rememberAddingBooks(host: ImportHost, app: FrogReaderApp): AddingBooks {
     val state by host.queue.state.collectAsStateWithLifecycle()
+    val offered by host.queue.offered.collectAsStateWithLifecycle()
     val folder by app.scanFolder.folder.collectAsStateWithLifecycle()
     // Most files are read in a blink: a sign of work that is gone at once would only flicker.
-    val worthShowing by produceState(false, state != null) {
+    // A book waiting for an answer is no work either: counting it would greet the accepted one with that sign.
+    val working = state != null && offered == null
+    val worthShowing by produceState(false, working) {
         value = false
-        if (state != null) {
+        if (working) {
             delay(QuietMillis)
             value = true
         }

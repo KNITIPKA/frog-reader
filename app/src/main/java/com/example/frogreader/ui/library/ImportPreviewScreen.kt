@@ -100,12 +100,6 @@ fun ImportPreviewScreen(
     val accent by produceState<Color?>(initialValue = null, staged.contentHash) {
         value = staged.coverBytes?.let { CoverAccent.of(it) }
     }
-    val glowing = animateFloatAsState(
-        targetValue = if (accent != null) 1f else 0f,
-        animationSpec = FrogMotion.fill(.004f),
-        label = "coverGlow",
-    )
-
     // Accepted, the cover leaves this page for its place in the library, and the page goes down without it.
     val flight = LocalCoverFlight.current
     val picture = rememberGraphicsLayer()
@@ -113,6 +107,12 @@ fun ImportPreviewScreen(
     val scope = rememberCoroutineScope()
     var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var leaving by remember(staged) { mutableStateOf(false) }
+    // The light belongs to the cover: without it there would be a coloured cloud over the library.
+    val glowing = animateFloatAsState(
+        targetValue = if (accent != null && !leaving) 1f else 0f,
+        animationSpec = if (leaving) FrogMotion.fade(.004f) else FrogMotion.fill(.004f),
+        label = "coverGlow",
+    )
 
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -318,7 +318,7 @@ fun ImportPreviewScreen(
                     val at = place?.takeIf { it.isAttached }
                     if (flight != null && at != null) runCatching {
                         withTimeoutOrNull(PictureMillis) { picture.toImageBitmap() }?.let { cover ->
-                            flight.depart(cover, Rect(at.localToRoot(Offset.Zero), at.size.toSize()), with(density) { 16.dp.toPx() })
+                            flight.depart(cover, staged.title, Rect(at.localToRoot(Offset.Zero), at.size.toSize()), with(density) { 16.dp.toPx() })
                         }
                     }
                     onAdd()

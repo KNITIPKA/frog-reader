@@ -231,9 +231,16 @@ internal class ImportQueue(
             nameOf(item)?.let { named(item, it) }
             val book = stage(item).also { staged = it }
             val duplicate = book.duplicateOf
-            val mode = when {
-                duplicate == null -> ImportMode.New.takeIf { offers.ask(book) }
-                else -> ask(book, remaining = 0)
+            // While the user looks at the book, the slowest part of adding it gets done. A cover that cannot
+            // be shrunk ahead is dealt with when the book is added.
+            val mode = coroutineScope {
+                val cover = launch { runCatching { repository.prepareCover(book) } }
+                val answer = when {
+                    duplicate == null -> ImportMode.New.takeIf { offers.ask(book) }
+                    else -> ask(book, remaining = 0)
+                }
+                if (answer == null) cover.cancel()
+                answer
             } ?: return
             val report = commit(book, mode, destination = null).first
             staged = null

@@ -225,6 +225,25 @@ class ImportQueueTest {
     }
 
     @Test
+    fun `the cover is made ready while the book is being looked at`() = queueTest { queue ->
+        val cover = java.util.Base64.getEncoder().encodeToString(ByteArray(300) { it.toByte() })
+        val book = file("Solaris").apply {
+            writeText(readText().replace("</book-title>", "</book-title><coverpage><image xmlns:l=\"http://www.w3.org/1999/xlink\" l:href=\"#c\"/></coverpage>")
+                .replace("</FictionBook>", "<binary id=\"c\" content-type=\"image/jpeg\">$cover</binary></FictionBook>"))
+        }
+        queue.offer(Uri.fromFile(book))
+        val offered = queue.offered.first { it != null }!!
+        assertNotNull(offered.coverBytes)
+
+        while (offered.readyCover == null) yield()
+
+        assertEquals("nothing is added before the answer", emptyList<String>(), titles())
+        queue.answerOffer(true)
+        assertEquals(ImportReport.Added("Solaris"), queue.reports.first())
+        assertNotNull(repository.books.value.single().coverFileName)
+    }
+
+    @Test
     fun `a single file does not wait behind a folder`() = queueTest { queue ->
         val open = CompletableDeferred<Unit>()
         gate = "Slow.fb2" to open

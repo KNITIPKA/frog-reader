@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.example.frogreader.ui.motion.FrogMotion
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -123,9 +125,10 @@ internal fun Modifier.arriving(arrival: State<Float>): Modifier = if (arrival ==
 /**
  * Carries the cover of an accepted book from its preview to its place in the library.
  *
- * The preview hands over a picture and where it stood. The library brings the place of the new book into view and
- * calls [land]; the cover then follows that place frame by frame, wherever its neighbours push it. A book without
- * a place on the screen lets its cover dissolve.
+ * The preview hands over a picture and where it stood, and the cover sets off at once towards [expected], where the
+ * library is going to put the book: writing it takes a moment, and a cover hanging still for that long reads as a
+ * loading screen. The library then brings the real place into view and calls [land]; the way bends to it and follows
+ * it frame by frame, wherever its neighbours push it. A book without a place on the screen lets its cover dissolve.
  */
 @Stable
 internal class CoverFlight {
@@ -134,10 +137,14 @@ internal class CoverFlight {
         /** Empty while its cover is in the air. */
         var away by mutableStateOf(false)
 
-        fun bounds(): Rect? {
+        fun bounds(): Rect? = moved(IntOffset.Zero)
+
+        /** The same place [by] further, if that is on the screen. */
+        fun moved(by: IntOffset): Rect? {
             val at = at?.takeIf { it.isAttached } ?: return null
             val screen = at.findRootCoordinates().size
             val rect = Rect(at.localToRoot(Offset.Zero), at.localToRoot(Offset(at.size.width.toFloat(), at.size.height.toFloat())))
+                .translate(by.x.toFloat(), by.y.toFloat())
             return rect.takeIf { it.width > 0f && it.center.y > 0f && it.center.y < screen.height && it.center.x > 0f && it.center.x < screen.width }
         }
     }
@@ -146,20 +153,37 @@ internal class CoverFlight {
     private var picture by mutableStateOf<ImageBitmap?>(null)
     private var target by mutableStateOf<Place?>(null)
     private var from = Rect.Zero
+    /** Where the cover is headed before its real place is known. Null: it waits for that place. */
+    private var aimed: Slot? = null
     private var aim = Rect.Zero
     private var fromCorner = 0f
     private val way = Animatable(0f)
+    /** How far the way has bent from [aimed] to the real place. */
+    private val bent = Animatable(1f)
     private val strength = Animatable(1f)
+
+    /** Set by the library: where a book with this title will stand once it is added. */
+    var expected: (title: String) -> Slot? = { null }
+
+    /** The place of a cover in the library, on the screen. */
+    class Slot(val at: Rect, val corner: Dp)
+
+    /** The place of [bookId], [by] further: all covers of the library have the same size. */
+    fun slotBeside(bookId: String, by: IntOffset): Slot? = places.firstNotNullOfOrNull { place ->
+        if (place.bookId == bookId) place.moved(by)?.let { Slot(it, place.corner) } else null
+    }
 
     /** A cover is in the air, so the book needs no other arrival. */
     val flying: Boolean get() = picture != null
 
-    suspend fun depart(cover: ImageBitmap, at: Rect, corner: Float) {
+    suspend fun depart(cover: ImageBitmap, title: String, at: Rect, corner: Float) {
         way.snapTo(0f)
+        bent.snapTo(1f)
         strength.snapTo(1f)
         from = at
         fromCorner = corner
         target = null
+        aimed = expected(title)
         picture = cover
     }
 
@@ -175,9 +199,14 @@ internal class CoverFlight {
         if (place == null) return dissolve()
         aim = place.bounds() ?: from
         place.away = true
+        if (aimed != null) bent.snapTo(0f)
         target = place
         try {
-            way.animateTo(1f, FrogMotion.move(.0005f))
+            coroutineScope {
+                launch { bent.animateTo(1f, FrogMotion.quick(.001f)) }
+                // Already on its way, it goes on at the speed it has.
+                way.animateTo(1f, FrogMotion.move(.0005f))
+            }
         } finally {
             place.away = false
             target = null
@@ -210,6 +239,7 @@ internal class CoverFlight {
         val cover = picture ?: return
         // The book was not added after all, or nobody is there to show it.
         LaunchedEffect(cover) {
+            if (aimed != null && target == null) launch { way.animateTo(1f, FrogMotion.move(.0005f)) }
             delay(WaitMillis)
             if (target == null) dissolve()
         }
@@ -226,10 +256,16 @@ internal class CoverFlight {
 
     private fun rect(): Rect {
         target?.bounds()?.let { aim = it }
-        return lerpRect(from, if (target == null) from else aim, way.value)
+        val guess = aimed?.at
+        val to = when {
+            target == null -> guess ?: from
+            guess == null -> aim
+            else -> lerpRect(guess, aim, bent.value)
+        }
+        return lerpRect(from, to, way.value)
     }
 
-    private fun Density.corner() = lerp(fromCorner, target?.corner?.toPx() ?: fromCorner, way.value)
+    private fun Density.corner() = lerp(fromCorner, (target?.corner ?: aimed?.corner)?.toPx() ?: fromCorner, way.value)
 
     private companion object {
         /** The library needs a few frames to lay the new book out. */
