@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.ReadingMode
@@ -94,6 +95,7 @@ internal fun ReaderChromeStyleSettingsRow(
             selected = settings.readerChromeStyle,
             colors = colors,
             onSelected = onSelected,
+            handle = settings.showCollapsedReaderHandle,
         )
     }
 }
@@ -122,7 +124,10 @@ internal fun ReaderChromeStylePicker(
     /** Width to height of the pictures: square among other settings, a whole screen where there is room. */
     shape: Float = 1f,
     demo: ReaderPageDemo? = null,
+    /** Whether the closed menu keeps its handle, see AppSettings.showCollapsedReaderHandle. */
+    handle: Boolean = false,
 ) {
+    val handleShown = animateFloatAsState(if (handle) 1f else 0f, FrogMotion.move(.002f), label = "readerChromeHandle")
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val useRows = maxWidth < 260.dp || LocalDensity.current.fontScale >= 1.5f
         if (useRows) {
@@ -132,7 +137,7 @@ internal fun ReaderChromeStylePicker(
             ) {
                 ReaderChromeStyle.entries.forEach { style ->
                     ReaderChromeStyleOption(
-                        style, selected == style, colors, shape = 1f, horizontal = true, demo = demo,
+                        style, selected == style, colors, shape = 1f, horizontal = true, demo = demo, handle = handleShown,
                         onSelected = onSelected, modifier = Modifier.fillMaxWidth(), enabled = enabled,
                     )
                 }
@@ -144,7 +149,7 @@ internal fun ReaderChromeStylePicker(
             ) {
                 ReaderChromeStyle.entries.forEach { style ->
                     ReaderChromeStyleOption(
-                        style, selected == style, colors, shape = shape, horizontal = false, demo = demo,
+                        style, selected == style, colors, shape = shape, horizontal = false, demo = demo, handle = handleShown,
                         onSelected = onSelected, modifier = Modifier.weight(1f), enabled = enabled,
                     )
                 }
@@ -161,6 +166,7 @@ private fun ReaderChromeStyleOption(
     shape: Float,
     horizontal: Boolean,
     demo: ReaderPageDemo?,
+    handle: State<Float>,
     onSelected: (ReaderChromeStyle) -> Unit,
     modifier: Modifier,
     enabled: Boolean,
@@ -205,12 +211,12 @@ private fun ReaderChromeStyleOption(
     }
     if (horizontal) {
         Row(optionModifier, verticalAlignment = Alignment.CenterVertically) {
-            MiniReaderChrome(style, colors, selection, shape, demo.takeIf { selected }, Modifier.width(104.dp))
+            MiniReaderChrome(style, colors, selection, shape, demo.takeIf { selected }, handle, Modifier.width(104.dp))
             caption(Modifier.weight(1f).padding(start = 12.dp))
         }
     } else {
         Column(optionModifier, horizontalAlignment = Alignment.CenterHorizontally) {
-            MiniReaderChrome(style, colors, selection, shape, demo.takeIf { selected }, Modifier.fillMaxWidth())
+            MiniReaderChrome(style, colors, selection, shape, demo.takeIf { selected }, handle, Modifier.fillMaxWidth())
             caption(Modifier.fillMaxWidth().padding(top = 8.dp))
         }
     }
@@ -228,6 +234,7 @@ private fun MiniReaderChrome(
     selection: State<Float>,
     shape: Float,
     demo: ReaderPageDemo?,
+    handle: State<Float>,
     modifier: Modifier,
 ) {
     val floating = style == ReaderChromeStyle.FLOATING
@@ -262,9 +269,9 @@ private fun MiniReaderChrome(
         val bars = remember(floating, shape) { MiniBars(floating, PhoneWidth / shape) }
         // The page and the bars are layers of their own: while the page moves, the bars with their shadows stay as drawn.
         Spacer(Modifier.fillMaxSize().graphicsLayer().phoneCanvas(rtl) {
-            drawMiniPage(bars, colors, demo?.scrolled?.value ?: 0f, demo?.turned?.value ?: 0f)
+            drawMiniPage(bars, colors, handle.value, demo?.scrolled?.value ?: 0f, demo?.turned?.value ?: 0f)
         })
-        Box(Modifier.fillMaxSize().graphicsLayer().phoneCanvas(rtl) { drawMiniBars(bars, colors) }) {
+        Box(Modifier.fillMaxSize().graphicsLayer().phoneCanvas(rtl) { drawMiniBars(bars, colors, handle.value) }) {
             // Icon draws at its final pixel size. Painting a small vector inside
             // a scaled Canvas rasterizes it too early and blurs it on high-DPI screens.
             @Composable
@@ -303,13 +310,18 @@ private class MiniBars(val floating: Boolean, val height: Float) {
     val header = top + topHeight / 2f
     val heading = bottom + 27f
     val line = bottom + 73f
+
+    /** The page between the bars: how many lines fit when the lower bar has grown by [grown], and the top of the first. */
+    fun lines(grown: Float) = ((free(grown) - 2 * MiniTextMargin + MiniTextLine - MiniTextStroke) / MiniTextLine).toInt().coerceAtLeast(1)
+    fun firstLine(grown: Float) = top + topHeight + (free(grown) - ((lines(grown) - 1) * MiniTextLine + MiniTextStroke)) / 2f
+    private fun free(grown: Float) = bottom - grown - (top + topHeight)
 }
 
-private fun DrawScope.drawMiniPage(bars: MiniBars, colors: ReaderColors, scrolled: Float, turned: Float) {
+private fun DrawScope.drawMiniPage(bars: MiniBars, colors: ReaderColors, handle: Float, scrolled: Float, turned: Float) {
     val scroll = scrolled - floor(scrolled)
     val turn = turned - floor(turned)
     // The next page lies a little aside until the one above it has gone.
-    drawMiniText(bars, colors, scroll, x = if (turn > 0f) (1f - turn) * 60f else 0f)
+    drawMiniText(bars, colors, handle, scroll, x = if (turn > 0f) (1f - turn) * 60f else 0f)
     if (turn > 0f) {
         val edge = PhoneWidth * (1f - turn)
         val shade = colors.shadow.copy(alpha = .22f * (1f - turn))
@@ -319,16 +331,23 @@ private fun DrawScope.drawMiniPage(bars: MiniBars, colors: ReaderColors, scrolle
         )
         drawRect(colors.background, Offset(edge - PhoneWidth, 0f), Size(PhoneWidth, bars.height))
         drawRect(colors.outline, Offset(edge - 1.2f, 0f), Size(1.2f, bars.height))
-        drawMiniText(bars, colors, scroll, x = edge - PhoneWidth)
+        drawMiniText(bars, colors, handle, scroll, x = edge - PhoneWidth)
     }
 }
 
-private fun DrawScope.drawMiniBars(bars: MiniBars, colors: ReaderColors) {
+private fun DrawScope.drawMiniBars(bars: MiniBars, colors: ReaderColors, handle: Float) {
     val name = colors.onChrome.copy(alpha = .8f)
     val caption = colors.onChromeVariant.copy(alpha = .6f)
 
     drawMiniPanel(colors, bars, bars.top, bars.topHeight, topBar = true)
-    drawMiniPanel(colors, bars, bars.bottom, bars.bottomHeight, topBar = false)
+    // The handle has a strip of its own above the rows, and the bar grows by it, as in the reader.
+    val grown = MiniHandleStrip * handle
+    drawMiniPanel(colors, bars, bars.bottom - grown, bars.bottomHeight + grown, topBar = false)
+    val grip = handle.coerceIn(0f, 1f)
+    drawMiniPill(
+        colors.onChromeVariant.copy(alpha = .8f * grip),
+        (PhoneWidth - MiniHandleWidth) / 2f, bars.bottom - grown + MiniHandleTop, MiniHandleWidth, MiniHandleStroke,
+    )
 
     // Floating bars have the name in the middle, Classic ones at the start.
     val titleX = { width: Float -> if (bars.floating) (PhoneWidth - width) / 2f else bars.start + 54f }
@@ -353,13 +372,15 @@ private fun DrawScope.drawMiniBars(bars: MiniBars, colors: ReaderColors) {
     )
 }
 
-/** Whole lines only, in the middle of what the bars leave free. While they scroll, lines fade in and out at the bars. */
-private fun DrawScope.drawMiniText(bars: MiniBars, colors: ReaderColors, scroll: Float, x: Float) {
-    val free = bars.bottom - (bars.top + bars.topHeight)
-    val lines = ((free - 2 * MiniTextMargin + MiniTextLine - MiniTextStroke) / MiniTextLine).toInt().coerceAtLeast(1)
-    val first = bars.top + bars.topHeight + (free - ((lines - 1) * MiniTextLine + MiniTextStroke)) / 2f
+/**
+ * Whole lines only, in the middle of what the bars leave free. While they scroll, lines fade in and out at the bars,
+ * and the one the [handle] has no room for fades as it comes.
+ */
+private fun DrawScope.drawMiniText(bars: MiniBars, colors: ReaderColors, handle: Float, scroll: Float, x: Float) {
+    val lines = lerp(bars.lines(0f).toFloat(), bars.lines(MiniHandleStrip).toFloat(), handle.coerceIn(0f, 1f))
+    val first = lerp(bars.firstLine(0f), bars.firstLine(MiniHandleStrip), handle)
     val passed = scroll * MiniScrollLines
-    for (line in floor(passed).toInt()..ceil(passed).toInt() + lines - 1) {
+    for (line in floor(passed).toInt()..ceil(passed + lines).toInt() - 1) {
         val place = line - passed
         val shown = 1f + minOf(place, lines - 1 - place, 0f)
         if (shown <= 0f) continue
@@ -407,6 +428,11 @@ private fun DrawScope.drawMiniPill(color: Color, x: Float, y: Float, width: Floa
 private const val PhoneWidth = 300f
 private const val MiniBarInset = 14f
 private const val MiniBarCorner = 24f
+/** Larger than life like the bars: 20 dp of strip with a grip of 36 by 4 in the reader. */
+private const val MiniHandleStrip = 18f
+private const val MiniHandleTop = 9f
+private const val MiniHandleWidth = 48f
+private const val MiniHandleStroke = 6f
 private const val MiniTextLine = 21f
 private const val MiniTextStroke = 9f
 private const val MiniTextMargin = 16f

@@ -40,6 +40,19 @@ internal fun AppDriver.settingsPages(theme: AppTheme) {
     }
     page("Theme", "theme", 3_000f)
     page("Reading", "reading", 1_400f)
+    // The handle grows out of the lower bar in both pictures, and goes back into it.
+    for (state in listOf("on", "off")) {
+        home()
+        restart()
+        click("Profile")
+        click("Settings")
+        scroll(300f)
+        click("Reading")
+        click("Show handle in collapsed menu", settleMillis = 0)
+        film("32_settings_reading_handle_$state", 8, 32)
+        settle()
+        shot("32_settings_reading_handle_$state")
+    }
     page("Reading", "reading_whole", 3_000f)
     page("App lock", "lock")
     page("Backup", "backup", 3_000f)
