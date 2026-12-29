@@ -97,7 +97,7 @@ internal fun BookGridTile(
     // around it slide aside — the same arrival a new folder gets.
     val arrival = rememberEntryArrival(book.id, pop)
     if (book.isMarkdownBundle) {
-        VaultGridTile(book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
+        VaultGridTile(book.id, book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
             columns, selecting, selected, onClick, onLongClick, modifier.arriving(arrival), coverPlace(book.id, tileRadius))
         return
     }
@@ -432,7 +432,7 @@ internal fun BookListRow(
     val rowShape = libraryRowShape(first, last)
     val arrival = rememberEntryArrival(book.id, pop, FrogMotion.move(.001f))
     if (book.isMarkdownBundle) {
-        VaultListRow(book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
+        VaultListRow(book.id, book.title, rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP,
             compact, rowShape, baseColor, selecting, selected, onClick, onLongClick, modifier.arriving(arrival), coverPlace(book.id, 7.dp))
         return
     }

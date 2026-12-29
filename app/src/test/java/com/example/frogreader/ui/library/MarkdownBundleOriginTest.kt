@@ -88,7 +88,24 @@ class MarkdownBundleOriginTest {
     }
 
     @Test
+    fun eachLibraryEntryKeepsItsOwnPattern() {
+        val ids = listOf("vault", "notebook", "journal", "archive", "letters", "travel")
+        val patterns = ids.associateWith(::vaultPattern)
+        assertEquals(patterns, ids.reversed().associateWith(::vaultPattern))
+        assertEquals(ids.size, patterns.values.distinct().size)
+    }
+
+    @Test
+    fun coversIdentifyMarkdownAndZipArchives() {
+        assertEquals(".md", vaultCoverExtension(MarkdownBundleOrigin.VAULT))
+        assertEquals(".md", vaultCoverExtension(MarkdownBundleOrigin.BUNDLE))
+        assertEquals(".md.zip", vaultCoverExtension(MarkdownBundleOrigin.MDZIP))
+    }
+
+    @Test
     fun originResourceMappingsStayDistinct() {
+        assertEquals(MarkdownBundleOrigin.entries.size, MarkdownBundleOrigin.entries.map(::vaultCoverIcon).distinct().size)
+
         assertEquals(R.string.markdown_vault_badge, markdownOriginBadgeRes(MarkdownBundleOrigin.VAULT))
         assertEquals(R.string.markdown_bundle_badge, markdownOriginBadgeRes(MarkdownBundleOrigin.BUNDLE))
         assertEquals(R.string.markdown_mdzip_badge, markdownOriginBadgeRes(MarkdownBundleOrigin.MDZIP))

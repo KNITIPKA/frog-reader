@@ -164,8 +164,8 @@ internal fun ScanRowCard(
     ) {
         Box(Modifier.size(38.dp, 56.dp).clip(RoundedCornerShape(7.dp)).background(scheme.surfaceContainerHighest), Alignment.Center) {
             if (vault) VaultCover(
-                MarkdownBundleSummary(row.noteCount, row.attachmentCount).takeIf { row.kind == ScanRowKind.OBSIDIAN_VAULT },
                 if (row.kind == ScanRowKind.OBSIDIAN_VAULT) MarkdownBundleOrigin.VAULT else MarkdownBundleOrigin.MDZIP,
+                row.existingBookId ?: row.id,
             ) else Swap(row.cover) { cover ->
                 if (cover != null) AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Icon(frogIcon(R.drawable.ic_fr_book_open), null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)

@@ -49,8 +49,9 @@ private val SampleBoard = """{"nodes":[
 {"id":"4","fromNode":"c","fromSide":"bottom","toNode":"f","toSide":"top"}]}"""
 
 /** A synced vault that is being read and a plain archive, both with real files. */
-internal fun AppDriver.addVaults(app: FrogReaderApp) = runBlocking {
+internal fun AppDriver.addVaults(app: FrogReaderApp, gallery: Boolean = false) = runBlocking {
     val now = System.currentTimeMillis()
+    var added = now - 9_000_000
     fun add(id: String, title: String, origin: MarkdownBundleOrigin, files: List<String>, opened: Boolean) = runBlocking {
         val stored = File(app.filesDir, "books/$id.mdzip").apply { parentFile!!.mkdirs() }
         ZipOutputStream(stored.outputStream()).use { zip ->
@@ -63,7 +64,7 @@ internal fun AppDriver.addVaults(app: FrogReaderApp) = runBlocking {
         val synced = origin == MarkdownBundleOrigin.VAULT
         app.bookRepository.addBookForRestore(Book(
             id = id, title = title, author = null, fileName = stored.name, format = BookFormat.MD, coverFileName = null,
-            addedAtMillis = now - 9_000_000, lastOpenedAtMillis = (now - 60_000).takeIf { opened },
+            addedAtMillis = added++, lastOpenedAtMillis = (now - 60_000).takeIf { opened },
             status = if (opened) ReadingStatus.READING else ReadingStatus.NONE,
             progress = ReadingProgress(chapterIndex = if (opened) 6 else 0, fraction = if (opened) .4f else 0f),
             additionalMetadata = buildMap {
@@ -71,22 +72,44 @@ internal fun AppDriver.addVaults(app: FrogReaderApp) = runBlocking {
                 put(MARKDOWN_BUNDLE_ORIGIN_KEY, origin.wireValue)
                 put(MARKDOWN_BUNDLE_NOTE_COUNT_KEY, files.count { it.endsWith(".md") }.toString())
                 if (synced) {
-                    put(MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY, "content://sample/tree/vault")
-                    put(MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY, "vault")
+                    put(MARKDOWN_BUNDLE_SOURCE_TREE_URI_KEY, "content://sample/tree/$id")
+                    put(MARKDOWN_BUNDLE_SOURCE_DOC_ID_KEY, id)
                     put(MARKDOWN_BUNDLE_SYNCED_AT_KEY, (now - 7_200_000).toString())
                 }
             },
         ))
     }
+    if (gallery) {
+        add("travel", "Travel Notes", MarkdownBundleOrigin.BUNDLE, listOf("Paris.md", "Oslo.md"), false)
+        add("letters", "Letters", MarkdownBundleOrigin.MDZIP, listOf("April.md", "June.md", "Postcard.png"), false)
+    }
     add("archive", "Study Archive", MarkdownBundleOrigin.MDZIP, ArchiveFiles, opened = false)
+    if (gallery) {
+        add("journal", "Journal", MarkdownBundleOrigin.VAULT, listOf("Monday.md", "Tuesday.md", "Friday.md"), false)
+        add("notebook", "Notebook", MarkdownBundleOrigin.VAULT, listOf("Sonnets.md", "Poems.md", "Notes.pdf"), false)
+    }
     add("vault", "Reading Notes", MarkdownBundleOrigin.VAULT, VaultFiles, opened = true)
 }
 
 internal fun AppDriver.vaults() {
     val app = RuntimeEnvironment.getApplication() as FrogReaderApp
-    addVaults(app)
+    addVaults(app, gallery = true)
     settle()
     shot("42_a_library")
+    for (columns in 4..5) {
+        settings { it.copy(libraryColumns = columns) }
+        shot("42_a_grid$columns")
+    }
+    try {
+        RuntimeEnvironment.setQualifiers("w320dp-h720dp-420dpi")
+        RuntimeEnvironment.setFontScale(1.5f)
+        restart()
+        shot("42_a_narrow")
+    } finally {
+        RuntimeEnvironment.setFontScale(1f)
+        RuntimeEnvironment.setQualifiers("w411dp-h923dp-port-420dpi")
+        settings { it.copy(libraryColumns = 3) }
+    }
     click("Reading Notes")
     shot("42_b_vault")
     click("Daily")
@@ -122,6 +145,9 @@ internal fun AppDriver.vaults() {
     back()
     settings { it.copy(viewMode = LibraryViewMode.LIST) }
     shot("42_j_list")
+    settings { it.copy(compactList = true) }
+    shot("42_j_compact")
+    settings { it.copy(compactList = false) }
 }
 
 /** The board of a vault, its panels, and the app following the system while another theme is stored. */

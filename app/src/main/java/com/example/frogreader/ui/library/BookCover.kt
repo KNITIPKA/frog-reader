@@ -62,7 +62,7 @@ internal fun BookCover(
     mini: Boolean = false,
 ) {
     if (book.isMarkdownBundle) {
-        VaultCover(rememberMarkdownBundleSummary(book), book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP)
+        VaultCover(book.markdownBundleOrigin ?: MarkdownBundleOrigin.MDZIP, book.id)
     } else if (coverFile != null) {
         val platform = LocalPlatformContext.current
         // Cover nodes are thrown away and rebuilt constantly — on every scroll

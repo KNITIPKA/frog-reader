@@ -96,6 +96,7 @@ private fun MarkdownBundleLibrarySpecimen(theme: AppTheme) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 VaultGridTile(
+                    id = "Frog-Markdown-Test",
                     title = "Frog-Markdown-Test",
                     summary = previewBundleSummary,
                     columns = 3,
@@ -107,6 +108,7 @@ private fun MarkdownBundleLibrarySpecimen(theme: AppTheme) {
                     origin = MarkdownBundleOrigin.MDZIP,
                 )
                 VaultGridTile(
+                    id = "Notebook",
                     title = "Notebook",
                     summary = previewLargeVaultSummary,
                     columns = 3,
@@ -118,6 +120,7 @@ private fun MarkdownBundleLibrarySpecimen(theme: AppTheme) {
                     origin = MarkdownBundleOrigin.VAULT,
                 )
                 VaultGridTile(
+                    id = "Quick Notes",
                     title = "Quick Notes",
                     summary = previewNotesOnlySummary,
                     columns = 3,
@@ -131,6 +134,7 @@ private fun MarkdownBundleLibrarySpecimen(theme: AppTheme) {
             }
 
             VaultListRow(
+                id = "Frog-Markdown-Test",
                 title = "Frog-Markdown-Test",
                 summary = previewBundleSummary,
                 compact = false,
@@ -144,6 +148,7 @@ private fun MarkdownBundleLibrarySpecimen(theme: AppTheme) {
             )
 
             VaultListRow(
+                id = "Notebook",
                 title = "Notebook",
                 summary = previewLargeVaultSummary,
                 compact = false,

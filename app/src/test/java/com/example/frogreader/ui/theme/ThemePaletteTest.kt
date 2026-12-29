@@ -13,7 +13,7 @@ import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ProfileSearchCategory
 import com.example.frogreader.data.model.QuoteColor
-import com.example.frogreader.ui.library.vaultCoverColor
+import com.example.frogreader.ui.library.VaultCoverColors
 import com.example.frogreader.ui.reader.contentsRowBackground
 import com.example.frogreader.ui.reader.pdf.PdfToolbarColors
 import com.example.frogreader.ui.reader.readerColors
@@ -1032,22 +1032,13 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun `vault covers show their label and notes in every theme`() {
-        val palettes = AppTheme.entries.map { theme ->
-            val scheme = colorSchemeFor(theme)
-            theme.name to (scheme to frogColorsFor(theme, scheme, dynamicColor = false))
-        } + listOf(
-            "DynamicLight" to (systemBlueScheme to dynamicFrogColors(systemBlueScheme, dark = false)),
-            "DynamicDark" to (systemDarkBlueScheme to dynamicFrogColors(systemDarkBlueScheme, dark = true)),
-        )
-
-        palettes.forEach { (name, pair) ->
-            val scheme = pair.first
-            val cover = vaultCoverColor(scheme)
-            assertContrast("$name vault label", scheme.primary, cover)
-            assertContrast("$name vault note", scheme.onSurface, scheme.cardSurface)
-            assertTrue("$name notes must stand out on a vault cover",
-                kotlin.math.abs(scheme.cardSurface.luminance() - cover.luminance()) >= 0.005f)
+    fun `markdown cover labels and icons stand out across the gradient`() {
+        val schemes = AppTheme.entries.map { it.name to colorSchemeFor(it) } +
+            listOf("DynamicLight" to systemBlueScheme, "DynamicDark" to systemDarkBlueScheme)
+        for ((name, scheme) in schemes) for (tint in FolderColor.entries) {
+            val colors = VaultCoverColors(scheme, tint)
+            assertContrast("$name $tint top", colors.ink, colors.top)
+            assertContrast("$name $tint bottom", colors.ink, colors.bottom)
         }
     }
 

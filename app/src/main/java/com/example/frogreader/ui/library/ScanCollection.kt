@@ -119,7 +119,7 @@ private fun FoundVault(state: ScanFolderState, folderName: String, onToggle: () 
         FoundPart(first = true, last = !pdfs, enabled = summary != null, onClick = onToggle) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(56.dp, 84.dp).clip(RoundedCornerShape(9.dp))) {
-                    VaultCover(summary?.let { MarkdownBundleSummary(it.noteCount, files) }, origin)
+                    VaultCover(origin, state.collectionExistingBookId ?: folderName)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(folderName, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = (-.3).sp, fontWeight = FontWeight.Bold,

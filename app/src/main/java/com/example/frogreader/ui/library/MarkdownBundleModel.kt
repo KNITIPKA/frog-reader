@@ -1,6 +1,5 @@
 package com.example.frogreader.ui.library
 
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -24,7 +23,6 @@ internal val BundleSummaryCache = ConcurrentHashMap<String, MarkdownBundleSummar
 internal data class MarkdownBundleSummary(
     val noteCount: Int,
     val otherFileCount: Int,
-    val previewTitles: List<String> = emptyList(),
 )
 
 internal data class MarkdownBundleFolderItem(
@@ -159,7 +157,6 @@ internal fun markdownBundleSearchItems(
 internal fun MarkdownBundleInventory.toSummary(): MarkdownBundleSummary = MarkdownBundleSummary(
     noteCount = noteCount,
     otherFileCount = otherFileCount,
-    previewTitles = notes.take(2).map { it.substringAfterLast('/').substringBeforeLast('.') },
 )
 
 @Composable
