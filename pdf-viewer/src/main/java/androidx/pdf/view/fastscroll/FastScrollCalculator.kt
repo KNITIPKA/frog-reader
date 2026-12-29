@@ -44,7 +44,4 @@ public class FastScrollCalculator(context: Context) {
     internal fun computeThumbPosition(fraction: Double, track: IntRange): Int {
         return track.first + (fraction * (track.last - track.first)).roundToInt()
     }
-
-    internal fun scrollFraction(thumbY: Int, track: IntRange): Double =
-        (thumbY - track.first).toDouble() / (track.last - track.first)
 }

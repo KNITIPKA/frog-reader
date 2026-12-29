@@ -150,12 +150,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     }
 
     public var fastScrollVerticalThumbDrawable: Drawable =
-        requireNotNull(context.getDrawable(R.drawable.fast_scroll_thumb_drawable))
+        requireNotNull(context.getDrawable(R.drawable.fast_scroll_thumb_drawable)).also { it.callback = this }
         set(value) {
+            field.callback = null
             field = value
+            value.callback = this
             fastScroller?.fastScrollDrawer?.thumbDrawable = value
             invalidate()
         }
+
+    /** Lets the thumb animate by itself, for example when it is grabbed. */
+    override fun verifyDrawable(who: Drawable): Boolean = super.verifyDrawable(who) || who === fastScrollVerticalThumbDrawable
 
     public var fastScrollPageIndicatorBackgroundDrawable: Drawable =
         requireNotNull(context.getDrawable(R.drawable.page_indicator_background))
@@ -979,12 +984,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
 
     private val fastScrollGestureHandler =
         object : FastScrollGestureDetector.FastScrollGestureHandler {
-            override fun onFastScrollStart() {
+            override fun onFastScrollStart(eventTime: Long) {
                 scroller.forceFinished(true)
                 isFling = false
                 doubleTapAnimator?.cancel()
                 deferredScrollTarget = null
                 fastScroller?.isDragging = true
+                fastScroller?.startScrubbing(scrollY, computeVerticalScrollRange(), pdfDocument?.pageCount ?: 1, eventTime)
                 maybeShowFastScroller()
                 dispatchGestureStateChanged(newState = GESTURE_STATE_INTERACTING)
                 // We should hide the action mode during fast scroll.
@@ -1004,8 +1010,10 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 invalidate()
             }
 
-            override fun onFastScrollDetected(eventY: Float) {
-                val fraction = fastScroller?.moveThumb(eventY - paddingTop) ?: return
+            override fun onFastScrollDetected(eventY: Float, eventTime: Long) {
+                val fraction = fastScroller?.moveThumb(eventY - paddingTop, eventTime) ?: return
+                // The thumb stays under the finger even where the page does not move.
+                invalidate()
                 if (fastScrollFraction == fraction) return
                 fastScrollFraction = fraction
                 applyFastScrollPosition()
@@ -1497,6 +1505,20 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             )
         }
         canvas.restore()
+        keepBackGestureOffThumb()
+    }
+
+    private val thumbTouchArea = Rect()
+    private var thumbExclusion: Rect? = null
+
+    /** Taking the thumb at the very edge must not turn into the system's back gesture. */
+    private fun keepBackGestureOffThumb() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val area = thumbTouchArea.takeIf { fastScroller?.getTouchArea(width, it) == true }
+        area?.offset(0, paddingTop)
+        if (area == thumbExclusion) return
+        thumbExclusion = area?.let(::Rect)
+        systemGestureExclusionRects = listOfNotNull(thumbExclusion)
     }
 
     private val onPdfContentInvalidatedListener =

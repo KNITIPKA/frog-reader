@@ -50,54 +50,54 @@ private val pdfPreviewOutline = PdfOutline(
 )
 
 @Preview(name = "PDF contents · Light", widthDp = 393, heightDp = 750)
-@Composable private fun PdfContentsLight() = PdfPanelPreview(AppTheme.WHITE, 0)
+@Composable private fun PdfContentsLight() = PdfPanelPreview(AppTheme.WHITE, PdfPanelTab.CHAPTERS)
 
 @Preview(name = "PDF contents · Beige · narrow large text", widthDp = 320, heightDp = 850, fontScale = 1.5f)
-@Composable private fun PdfContentsBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, 0)
+@Composable private fun PdfContentsBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.CHAPTERS)
 
 @Preview(name = "PDF contents · empty · Beige", widthDp = 320, heightDp = 450, fontScale = 1.3f)
-@Composable private fun PdfContentsEmpty() = PdfPanelPreview(AppTheme.SEPIA, 0, PdfOutlineState.Ready(PdfOutline()))
+@Composable private fun PdfContentsEmpty() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.CHAPTERS, PdfOutlineState.Ready(PdfOutline()))
 
 @Preview(name = "PDF contents · error · Light", widthDp = 320, heightDp = 450, fontScale = 1.5f)
-@Composable private fun PdfContentsError() = PdfPanelPreview(AppTheme.WHITE, 0, PdfOutlineState.Error)
+@Composable private fun PdfContentsError() = PdfPanelPreview(AppTheme.WHITE, PdfPanelTab.CHAPTERS, PdfOutlineState.Error)
 
 @Preview(name = "PDF contents · loading · Midnight", widthDp = 393, heightDp = 300)
-@Composable private fun PdfContentsLoading() = PdfPanelPreview(AppTheme.OLED, 0, PdfOutlineState.Loading)
+@Composable private fun PdfContentsLoading() = PdfPanelPreview(AppTheme.OLED, PdfPanelTab.CHAPTERS, PdfOutlineState.Loading)
 
 @Preview(name = "PDF pages · Light", widthDp = 393, heightDp = 520)
-@Composable private fun PdfPagesLight() = PdfPanelPreview(AppTheme.WHITE, 1)
+@Composable private fun PdfPagesLight() = PdfPanelPreview(AppTheme.WHITE, PdfPanelTab.PAGES)
 
 @Preview(name = "PDF pages · Beige · large text", widthDp = 320, heightDp = 650, fontScale = 1.5f)
-@Composable private fun PdfPagesBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, 1)
+@Composable private fun PdfPagesBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.PAGES)
 
 @Preview(name = "PDF bookmarks · Light", widthDp = 393, heightDp = 650)
-@Composable private fun PdfBookmarksLight() = PdfPanelPreview(AppTheme.WHITE, 2)
+@Composable private fun PdfBookmarksLight() = PdfPanelPreview(AppTheme.WHITE, PdfPanelTab.BOOKMARKS)
 
 @Preview(name = "PDF bookmarks · Beige · narrow", widthDp = 320, heightDp = 750, fontScale = 1.3f)
-@Composable private fun PdfBookmarksBeige() = PdfPanelPreview(AppTheme.SEPIA, 2)
+@Composable private fun PdfBookmarksBeige() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.BOOKMARKS)
 
 @Preview(name = "PDF highlights · Beige · large text", widthDp = 320, heightDp = 800, fontScale = 1.5f)
-@Composable private fun PdfQuotesBeige() = PdfPanelPreview(AppTheme.SEPIA, 3)
+@Composable private fun PdfQuotesBeige() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.HIGHLIGHTS)
 
 @Preview(name = "PDF highlights · Midnight", widthDp = 393, heightDp = 650)
-@Composable private fun PdfQuotesMidnight() = PdfPanelPreview(AppTheme.OLED, 3)
+@Composable private fun PdfQuotesMidnight() = PdfPanelPreview(AppTheme.OLED, PdfPanelTab.HIGHLIGHTS)
 
 @Preview(name = "PDF notes · Light", widthDp = 393, heightDp = 650)
-@Composable private fun PdfNotesLight() = PdfPanelPreview(AppTheme.WHITE, 4)
+@Composable private fun PdfNotesLight() = PdfPanelPreview(AppTheme.WHITE, PdfPanelTab.NOTES)
 
 @Preview(name = "PDF notes · Beige · narrow large text", widthDp = 320, heightDp = 800, fontScale = 1.5f)
-@Composable private fun PdfNotesBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, 4)
+@Composable private fun PdfNotesBeigeLarge() = PdfPanelPreview(AppTheme.SEPIA, PdfPanelTab.NOTES)
 
 @Preview(name = "PDF notes · Midnight", widthDp = 393, heightDp = 650)
-@Composable private fun PdfNotesMidnight() = PdfPanelPreview(AppTheme.OLED, 4)
+@Composable private fun PdfNotesMidnight() = PdfPanelPreview(AppTheme.OLED, PdfPanelTab.NOTES)
 
-@Composable private fun PdfPanelPreview(theme: AppTheme, tab: Int,
+@Composable private fun PdfPanelPreview(theme: AppTheme, tab: PdfPanelTab,
     outline: PdfOutlineState = PdfOutlineState.Ready(pdfPreviewOutline)) {
     FrogReaderTheme(theme) {
         val colors = readerColors(theme)
         Surface(Modifier.fillMaxSize(), color = colors.chrome, contentColor = colors.onChrome) {
-            PdfReaderPanels(pdfPreviewBook, 240, 42, colors, {}, {}, {}, {}, {},
-                initialTab = tab, outlineState = outline)
+            if (tab == PdfPanelTab.CHAPTERS || tab == PdfPanelTab.PAGES) PdfContentsPanel(pdfPreviewBook.id, 240, 42, colors, {}, outline, initialTab = tab)
+            else PdfSavedPanel(pdfPreviewBook, 240, 42, colors, {}, {}, {}, {}, {}, initialTab = tab)
         }
     }
 }

@@ -260,23 +260,23 @@ class PdfInitialViewportRenderTest {
         private val pageHeight: Int,
         private val cachedInitially: Boolean,
         private val infoGate: CompletableDeferred<Unit>? = null,
+        override val pageCount: Int = 1,
     ) : PdfDocument, PdfSharedCacheDocument {
         override val uri: Uri = Uri.parse("content://example/test.pdf")
-        override val pageCount: Int = 1
         override val linearizationStatus: Int = PdfDocument.LINEARIZATION_STATUS_NOT_LINEARIZED
         override val formType: Int = PdfDocument.PDF_FORM_TYPE_NONE
         override val renderParams: RenderParams = RenderParams(RenderParams.RENDER_MODE_FOR_DISPLAY)
         override val bitmapCache: PdfPageBitmapCache = PdfPageBitmapCache()
         val bitmapRequests = AtomicInteger(0)
 
-        private val info = PdfDocument.PageInfo(0, pageHeight, pageWidth)
+        private fun info(page: Int) = PdfDocument.PageInfo(page, pageHeight, pageWidth)
 
         override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? =
-            if (cachedInitially && localPageNum == 0) info else null
+            if (cachedInitially && localPageNum == 0) info(0) else null
 
         override suspend fun getPageInfo(pageNumber: Int): PdfDocument.PageInfo {
             infoGate?.await()
-            return info
+            return info(pageNumber)
         }
 
         override suspend fun getPageInfo(pageNumber: Int, pageInfoFlags: Long): PdfDocument.PageInfo =

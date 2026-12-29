@@ -6,10 +6,6 @@ package com.example.frogreader.ui.reader.pdf
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Resources
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -181,61 +177,15 @@ private class PdfViewerResources(
         else -> super.getDimension(id)
     }
 
+    /**
+     * One handle for the whole life of the viewer. The Compose wrapper asks for the drawable again each time it is
+     * recomposed, which happens as soon as the handle is taken: a new one would not know that it is in the hand.
+     */
+    private val thumb by lazy(LazyThreadSafetyMode.NONE) { PdfScrollThumb(colors, displayMetrics.density) }
+
     override fun getDrawable(id: Int, theme: Theme?): Drawable = when (id) {
-        androidx.pdf.R.drawable.fast_scroll_thumb_drawable -> PdfScrollThumb(colors, displayMetrics.density)
+        androidx.pdf.R.drawable.fast_scroll_thumb_drawable -> thumb
         else -> super.getDrawable(id, theme)
-    }
-}
-
-/** Give the narrow pill a full-sized touch target; reads live theme colors on each draw. */
-private class PdfScrollThumb(
-    private val colors: () -> ReaderColors,
-    private val density: Float,
-) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var opacity = 255
-    private var filter: ColorFilter? = null
-    override fun getIntrinsicWidth(): Int = (48 * density).toInt()
-    override fun getIntrinsicHeight(): Int = (56 * density).toInt()
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    override fun getAlpha(): Int = opacity
-    override fun setAlpha(alpha: Int) { opacity = alpha; invalidateSelf() }
-    override fun setColorFilter(colorFilter: ColorFilter?) { filter = colorFilter; invalidateSelf() }
-
-    override fun draw(canvas: Canvas) {
-        val current = colors()
-        val fill = current.chrome.toArgb()
-        val grip = current.onChromeVariant.toArgb()
-        val edge = current.onChromeVariant.copy(alpha = 0.32f).compositeOver(current.chrome).toArgb()
-        paint.colorFilter = filter
-        paint.style = Paint.Style.FILL
-        paint.color = fill
-        paint.alpha = opacity
-        val right = bounds.right - 6 * density
-        val left = right - 26 * density
-        val top = bounds.top + 2 * density
-        val bottom = bounds.bottom - 2 * density
-        val radius = 13 * density
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = edge
-        paint.alpha = opacity
-        canvas.drawRoundRect(
-            left + density / 2, top + density / 2,
-            right - density / 2, bottom - density / 2, radius - density / 2, radius - density / 2, paint,
-        )
-
-        paint.strokeWidth = 1.5f * density
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.color = grip
-        paint.alpha = opacity
-        val centerX = (left + right) / 2
-        val centerY = (top + bottom) / 2
-        for (row in -1..1) {
-            val y = centerY + row * 4 * density
-            canvas.drawLine(centerX - 4 * density, y, centerX + 4 * density, y, paint)
-        }
     }
 }
 

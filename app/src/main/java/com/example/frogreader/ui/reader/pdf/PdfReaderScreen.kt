@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
+import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.reader.earlierReadingLabel
 import com.example.frogreader.ui.reader.EarlierReading
 import com.example.frogreader.ui.reader.EarlierReadingMessages
@@ -389,12 +390,23 @@ internal fun PdfReadingSurface(
     SideEffect { if (mountPages) pageViewports.trim(if (draggingPage) pager.currentPage else singlePageIndex) }
     val composeView = androidx.compose.ui.platform.LocalView.current
     var loadedViewer by viewport::nativeView
+    val haptics = LocalFrogHaptics.current
     var fastScrolling by remember(loadedViewer) { mutableStateOf(false) }
     var fastScrollTargetPage by remember(loadedViewer) { mutableStateOf<Int?>(null) }
     DisposableEffect(loadedViewer) {
         val native = loadedViewer
-        native?.onFastScrollDragChanged = { fastScrolling = it }
-        native?.onFastScrollTargetPageChanged = { fastScrollTargetPage = it }
+        native?.onFastScrollDragChanged = { held ->
+            if (held) haptics.lift() else haptics.drop()
+            fastScrolling = held
+        }
+        var lastPageAt = 0L
+        native?.onFastScrollTargetPageChanged = { target ->
+            // A slow finger feels every page. Flying past them stays silent.
+            val now = android.os.SystemClock.uptimeMillis()
+            if (fastScrolling && target != null && fastScrollTargetPage != null && now - lastPageAt > 70) haptics.detent()
+            lastPageAt = now
+            fastScrollTargetPage = target
+        }
         onDispose {
             native?.onFastScrollDragChanged = null
             native?.onFastScrollTargetPageChanged = null
@@ -1187,6 +1199,10 @@ internal fun PdfReadingSurface(
                             onCopy = copy,
                             onQuoteNote = { noteDraft = QuoteNoteDraft.of(it) },
                             onQuoteColor = model::setQuoteColor,
+                            quotesNewestFirst = app.readerQuotesNewestFirst,
+                            onQuotesNewestFirst = { newest -> model.updateAppSettings { it.copy(readerQuotesNewestFirst = newest) } },
+                            bookmarksNewestFirst = app.readerBookmarksNewestFirst,
+                            onBookmarksNewestFirst = { newest -> model.updateAppSettings { it.copy(readerBookmarksNewestFirst = newest) } },
                         )
                         PdfBarPanel.SETTINGS -> PdfReaderSettings(
                             colors = panelColors,

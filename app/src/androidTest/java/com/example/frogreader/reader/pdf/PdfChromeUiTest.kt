@@ -990,7 +990,8 @@ class PdfChromeUiTest {
         try {
             drawable.setBounds(0, 0, width, height)
             drawable.draw(Canvas(bitmap))
-            return bitmap.getPixel(width * 3 / 4, height / 2)
+            // Between the edge of the capsule and the light inside it.
+            return bitmap.getPixel(width * 13 / 20, height / 2)
         } finally {
             drawable.bounds = oldBounds
             bitmap.recycle()

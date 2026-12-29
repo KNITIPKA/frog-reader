@@ -22,7 +22,7 @@ class FastScrollCalculatorTest {
         val track = calculator.thumbTrack(viewHeight = 900, thumbHeightPx = 56, topInset = 116, bottomInset = 104)
         assertEquals(116..740, track)
         assertEquals(track.first, calculator.computeThumbPosition(0.0, track))
-        assertEquals(1.0, calculator.scrollFraction(track.last, track), 0.0)
+        assertEquals(track.last, calculator.computeThumbPosition(1.0, track))
     }
 
     @Test

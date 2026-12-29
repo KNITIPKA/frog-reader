@@ -263,6 +263,8 @@ internal fun ReaderBookHeader(
     actionIcon: ImageVector = frogIcon(R.drawable.ic_fr_search),
     actionDescription: String? = null,
     actionSelected: Boolean = false,
+    /** Drawn instead of [actionIcon] by a header whose icon moves. */
+    actionMark: (@Composable (tint: Color) -> Unit)? = null,
     floatingProgress: Float? = null,
     largestTitleSp: Int = if (chromeStyle == ReaderChromeStyle.REGULAR) 16 else 15,
 ) {
@@ -314,11 +316,10 @@ internal fun ReaderBookHeader(
             }
         }
         ReaderChromeButton(
-            actionIcon,
             actionDescription ?: stringResource(R.string.reader_search), colors, onSearch,
             selected = actionSelected,
             enabled = enabled,
-        )
+        ) { tint -> if (actionMark != null) actionMark(tint) else Icon(actionIcon, null, Modifier.size(22.dp), tint) }
     }
 }
 

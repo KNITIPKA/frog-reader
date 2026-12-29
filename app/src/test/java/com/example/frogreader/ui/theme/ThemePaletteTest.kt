@@ -182,8 +182,13 @@ class ThemePaletteTest {
                 for (paper in listOf(Color.White, Color.Black)) {
                     val fill = toolbar.tint.compositeOver(paper)
                     assertContrast("$mode label", toolbar.ink, fill)
-                    assertContrast("$mode selected label", toolbar.selectedInk, fill)
-                    assertContrast("$mode panel metadata", toolbar.panelColors.onChromeVariant, fill)
+                    assertContrast("$mode header mark", toolbar.headerColors.accent, fill)
+                    assertContrast("$mode header author", toolbar.headerColors.onChromeVariant, fill)
+                    // Only an open panel has something selected, and its ground is the dense one.
+                    val panel = toolbar.dense.compositeOver(paper)
+                    assertContrast("$mode selected label", toolbar.selectedInk, panel)
+                    assertContrast("$mode panel metadata", toolbar.panelColors.onChromeVariant, panel)
+                    assertContrast("$mode panel accent", toolbar.panelColors.accent, panel)
                     assertContrast("$mode page counter", toolbar.counterInk, toolbar.counterTint.compositeOver(fill))
                 }
             }

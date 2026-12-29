@@ -476,6 +476,21 @@ plus physical-device draw-frame sampling through the production reading surface 
 finger events away from the fast-scroll thumb. The supplied textbook is an optional external
 test fixture (`pdfScrollFixture` instrumentation argument), never committed to the repository.
 
+The fast-scroll thumb reports being held: `FastScroller.isDragging` puts `state_pressed` on the
+thumb drawable, the hotspot is where the finger took it, and `FastScrollThumb.setRoom` gives the
+pixels left on its track. `PdfView` is the callback of that drawable, so `PdfScrollThumb` can animate.
+The Compose wrapper loads the drawable again on every recomposition, and taking the thumb causes one, so
+`PdfViewerResources` always returns the same `PdfScrollThumb`. The `pdf-viewer` scene checks this.
+The thumb can be taken 12 dp beyond its bounds, stays 1.8 s after scrolling, and its touch area is
+excluded from the system back gesture while it is visible (Android 10+).
+
+Dragging the thumb is not a plain mapping of the track to the document (`FastScrollScrubber`): in a
+long book that turned ten pages a millimetre. A finger slower than 90 dp/s turns a page every 12 dp,
+one faster than 480 dp/s moves through the whole document, and a quick move to an end of the track
+always arrives at that end. Documents whose pages already have 12 dp of track each follow the finger
+exactly. While held the thumb stays under the finger; let go, it glides to the place of the page.
+A drag starts from the page itself, so touching the thumb moves nothing.
+
 ## Zoom detail and pinch recognition — October 30, 2026
 
 `BitmapFetcher` separates continuous display zoom from raster resolution. Quarter-octave

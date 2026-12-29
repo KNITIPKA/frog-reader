@@ -1,61 +1,59 @@
 package com.example.frogreader.ui.reader.pdf
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.Bookmark
 import com.example.frogreader.data.model.DocumentLocation
+import com.example.frogreader.data.model.PdfOutline
 import com.example.frogreader.data.model.PdfOutlineEntry
 import com.example.frogreader.data.model.Quote
 import com.example.frogreader.data.model.QuoteColor
-import com.example.frogreader.ui.components.FrogSegmentedControl
+import com.example.frogreader.ui.components.ButtonTone
+import com.example.frogreader.ui.components.FrogButton
 import com.example.frogreader.ui.profile.EmptyQuotesAndBookmarks
-import com.example.frogreader.ui.profile.QuoteCard
-import com.example.frogreader.ui.profile.SavedPassageSheet
-import com.example.frogreader.ui.profile.itemMotion
-import com.example.frogreader.ui.profile.rememberMoving
-import com.example.frogreader.ui.profile.rowShape
-import com.example.frogreader.ui.profile.sortedQuotes
-import com.example.frogreader.ui.reader.BookmarkCard
-import com.example.frogreader.ui.reader.BookmarkHere
-import com.example.frogreader.ui.reader.PanelCorner
+import com.example.frogreader.ui.reader.BookmarksTab
+import com.example.frogreader.ui.reader.ContentsList
+import com.example.frogreader.ui.reader.ContentsLoading
+import com.example.frogreader.ui.reader.GlyphPart
+import com.example.frogreader.ui.reader.GlyphPose
+import com.example.frogreader.ui.reader.PanelHint
+import com.example.frogreader.ui.reader.PanelTab
+import com.example.frogreader.ui.reader.QuoteActions
+import com.example.frogreader.ui.reader.QuoteList
+import com.example.frogreader.ui.reader.ReaderBookmarks
 import com.example.frogreader.ui.reader.ReaderColors
+import com.example.frogreader.ui.reader.ReaderContentsTree
+import com.example.frogreader.ui.reader.ReaderGlyph
+import com.example.frogreader.ui.reader.ReaderPanelTab
+import com.example.frogreader.ui.reader.ReaderPanelTabs
+import com.example.frogreader.ui.reader.SettingsGroup
 import com.example.frogreader.ui.reader.bookmarkDocumentLocation
 import com.example.frogreader.ui.reader.quoteDocumentLocation
-import com.example.frogreader.ui.reader.readableReaderForeground
 
 /** One-based input is converted only to a genuine PDF page, never a chapter. */
 internal fun pdfPageIndexFromInput(input: String, pageCount: Int): Int? =
@@ -75,86 +73,41 @@ internal fun currentPdfOutlineIndex(entries: List<PdfOutlineEntry>, currentPage:
     return currentIndex
 }
 
-/** Tabs shared by the drawer panels; scrolls instead of truncating at large font scales. */
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun PdfPanelTabs(labels: List<Int>, selectedTab: Int, colors: ReaderColors, onSelect: (Int) -> Unit) {
-    val largeText = LocalDensity.current.fontScale > 1.25f
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (largeText && (labels.size > 2 || maxWidth < 360.dp)) {
-            PrimaryScrollableTabRow(selectedTabIndex = selectedTab, containerColor = colors.control,
-                scrollState = rememberScrollState(initial = if (selectedTab > 0) Int.MAX_VALUE else 0),
-                contentColor = colors.onChrome, edgePadding = 4.dp, divider = {}, indicator = {},
-                modifier = Modifier.clip(RoundedCornerShape(24.dp))) {
-                labels.forEachIndexed { index, label ->
-                    Tab(selected = selectedTab == index, onClick = { onSelect(index) },
-                        selectedContentColor = colors.onSelectedControl, unselectedContentColor = colors.onChromeVariant,
-                        text = { Text(stringResource(label), style = MaterialTheme.typography.labelLarge, maxLines = 1) },
-                        modifier = Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(20.dp))
-                            .background(if (selectedTab == index) colors.selectedControl else androidx.compose.ui.graphics.Color.Transparent))
-                }
-            }
-        } else {
-            FrogSegmentedControl(
-                count = labels.size, selectedIndex = selectedTab, onSelect = onSelect,
-                containerColor = colors.control, indicatorColor = colors.selectedControl,
-                contentColor = colors.onChromeVariant, selectedContentColor = colors.onSelectedControl,
-                modifier = Modifier.fillMaxWidth(), minItemHeight = 44.dp,
-            ) { index, _, color ->
-                Text(stringResource(labels[index]), color = color, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-            }
-        }
-    }
+/** The sections of the two panels of a PDF, with the icons and movements of the panel of a book. */
+internal enum class PdfPanelTab(override val label: Int, override val glyph: ReaderGlyph, override val fills: Boolean) : PanelTab {
+    CHAPTERS(R.string.pdf_panel_chapters, ReaderPanelTab.CONTENTS.glyph, false),
+    PAGES(R.string.pdf_panel_pages, PdfTabGlyphs.Pages, true),
+    HIGHLIGHTS(R.string.pdf_saved_highlights, ReaderPanelTab.QUOTES.glyph, true),
+    NOTES(R.string.pdf_saved_notes, PdfTabGlyphs.Note, true),
+    BOOKMARKS(R.string.pdf_panel_bookmarks, ReaderPanelTab.BOOKMARKS.glyph, true),
 }
 
-/** Compatibility helper for previews and tests. */
+private val ContentsTabs = listOf(PdfPanelTab.CHAPTERS, PdfPanelTab.PAGES)
+private val SavedTabs = listOf(PdfPanelTab.HIGHLIGHTS, PdfPanelTab.NOTES, PdfPanelTab.BOOKMARKS)
+
+/** Shapes from Lucide 1.17.0, as in `ReaderGlyphs`. */
+private object PdfTabGlyphs {
+    private val Filled = GlyphPose(fill = 1f)
+
+    val Pages = ReaderGlyph(
+        GlyphPart("M4 3h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1v-5q0-1 1-1Z", on = Filled, push = Offset(-2f, -2f)),
+        GlyphPart("M15 3h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1v-5q0-1 1-1Z", on = Filled, push = Offset(2f, -2f)),
+        GlyphPart("M15 14h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1v-5q0-1 1-1Z", on = Filled, push = Offset(2f, 2f)),
+        GlyphPart("M4 14h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1v-5q0-1 1-1Z", on = Filled, push = Offset(-2f, 2f)),
+    )
+    val Note = ReaderGlyph(
+        GlyphPart("M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z", on = Filled, push = Offset(0f, -2f), pushTurn = -14f),
+        GlyphPart("M15 3v4a2 2 0 0 0 2 2h4", push = Offset(0f, -2f), pushTurn = -14f),
+    )
+}
+
 @Composable
-internal fun PdfReaderPanels(
-    book: Book,
-    pageCount: Int,
-    currentPage: Int,
-    colors: ReaderColors,
-    onNavigate: (DocumentLocation.Pdf) -> Unit,
-    onBookmark: () -> Unit,
-    onRemoveBookmark: (Bookmark) -> Unit,
-    onRemoveQuote: (String) -> Unit,
-    onCopy: (String) -> Unit,
-    onQuoteNote: (Quote) -> Unit = {},
-    onQuoteColor: (String, QuoteColor) -> Unit = { _, _ -> },
-    initialTab: Int = 0,
-    onPageNavigate: (Int) -> Unit = { onNavigate(DocumentLocation.Pdf(it)) },
-    outlineState: PdfOutlineState = PdfOutlineState.Idle,
-    onLoadOutline: () -> Unit = {},
-    onRetryOutline: () -> Unit = {},
+private fun PdfPanel(
+    tabs: List<PdfPanelTab>, selected: Int, colors: ReaderColors, onSelect: (Int) -> Unit, modifier: Modifier, content: @Composable (PdfPanelTab) -> Unit,
 ) {
-    if (initialTab <= 1) {
-        PdfContentsPanel(
-            bookId = book.id,
-            pageCount = pageCount,
-            currentPage = currentPage,
-            colors = colors,
-            onPageNavigate = onPageNavigate,
-            outlineState = outlineState,
-            onLoadOutline = onLoadOutline,
-            onRetryOutline = onRetryOutline,
-            initialTab = initialTab,
-        )
-    } else {
-        PdfSavedPanel(
-            book = book,
-            pageCount = pageCount,
-            currentPage = currentPage,
-            colors = colors,
-            onNavigate = onNavigate,
-            onBookmark = onBookmark,
-            onRemoveBookmark = onRemoveBookmark,
-            onRemoveQuote = onRemoveQuote,
-            onCopy = onCopy,
-            onQuoteNote = onQuoteNote,
-            onQuoteColor = onQuoteColor,
-            initialTab = when (initialTab) { 2 -> 2; 4 -> 1; else -> 0 },
-        )
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        SettingsGroup { ReaderPanelTabs(tabs, selected, colors, onSelect) }
+        Box(Modifier.weight(1f)) { content(tabs[selected]) }
     }
 }
 
@@ -169,33 +122,25 @@ internal fun PdfContentsPanel(
     outlineState: PdfOutlineState = PdfOutlineState.Idle,
     onLoadOutline: () -> Unit = {},
     onRetryOutline: () -> Unit = {},
-    initialTab: Int = 0,
+    initialTab: PdfPanelTab = PdfPanelTab.CHAPTERS,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by rememberSaveable(bookId) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
-    LaunchedEffect(bookId, selectedTab) {
-        if (selectedTab == 0) onLoadOutline()
+    var selected by rememberSaveable(bookId) { mutableIntStateOf(ContentsTabs.indexOf(initialTab)) }
+    LaunchedEffect(bookId, selected) {
+        if (ContentsTabs[selected] == PdfPanelTab.CHAPTERS) onLoadOutline()
     }
-    Column(modifier.fillMaxWidth()) {
-        PdfPanelTabs(listOf(R.string.pdf_panel_chapters, R.string.pdf_panel_pages), selectedTab, colors) { selectedTab = it }
-        when (selectedTab) {
-            0 -> PdfContents(outlineState, pageCount, currentPage, colors, onPageNavigate, onRetryOutline)
-            else -> PdfPagePreviewsPlaceholder(colors)
-        }
+    PdfPanel(ContentsTabs, selected, colors, { selected = it }, modifier) { tab ->
+        if (tab == PdfPanelTab.CHAPTERS) PdfContents(outlineState, pageCount, currentPage, colors, onPageNavigate, onRetryOutline)
+        else PdfPanelNote(R.drawable.ic_fr_layout_grid, R.string.pdf_page_previews_title, R.string.pdf_page_previews_soon)
     }
 }
 
+/** An icon, a title and a line of explanation in place of a list; scrolls in a panel that is only half open. */
 @Composable
-private fun PdfPagePreviewsPlaceholder(colors: ReaderColors) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(color = colors.control, contentColor = colors.onChromeVariant, shape = RoundedCornerShape(20.dp)) {
-            Icon(Icons.Rounded.GridView, null, Modifier.padding(16.dp).size(28.dp))
-        }
-        Text(stringResource(R.string.pdf_page_previews_title), color = colors.onChrome,
-            style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.pdf_page_previews_soon), color = colors.onChromeVariant,
-            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+private fun PdfPanelNote(icon: Int, title: Int, hint: Int, action: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        EmptyQuotesAndBookmarks(Modifier, "", icon, title, hint) {}
+        action?.invoke()
     }
 }
 
@@ -213,222 +158,105 @@ internal fun PdfSavedPanel(
     onCopy: (String) -> Unit,
     onQuoteNote: (Quote) -> Unit = {},
     onQuoteColor: (String, QuoteColor) -> Unit = { _, _ -> },
-    initialTab: Int = 0,
+    quotesNewestFirst: Boolean = false,
+    onQuotesNewestFirst: (Boolean) -> Unit = {},
+    bookmarksNewestFirst: Boolean = false,
+    onBookmarksNewestFirst: (Boolean) -> Unit = {},
+    initialTab: PdfPanelTab = PdfPanelTab.HIGHLIGHTS,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by rememberSaveable(book.id) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val highlightsList = rememberLazyListState()
-    val notesList = rememberLazyListState()
-    var menuFor by rememberSaveable(book.id) { mutableStateOf<String?>(null) }
-    fun Quote.pdfPlace() = (quoteDocumentLocation(book, this) as? DocumentLocation.Pdf)?.takeIf { it.pageIndex in 0 until pageCount }
-    @Composable fun Quote.placeName() = pdfPlace()?.let { stringResource(R.string.saved_passage_pdf_page, it.pageIndex + 1) }
-        ?: stringResource(R.string.saved_passage_location_unavailable)
-    val passages = remember(book.quotes, selectedTab) {
-        sortedQuotes(book.quotes.filter { !it.note.isNullOrBlank() == (selectedTab == 1) }, false)
-    }
-    Column(modifier.fillMaxWidth().imePadding()) {
-        PdfPanelTabs(listOf(R.string.pdf_saved_highlights, R.string.pdf_saved_notes, R.string.pdf_panel_bookmarks), selectedTab, colors) { selectedTab = it }
-        when (selectedTab) {
-            0, 1 -> LazyColumn(
-                state = if (selectedTab == 1) notesList else highlightsList,
-                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                if (passages.isEmpty()) item("empty") {
-                    PdfEmptyHint(if (selectedTab == 1) R.string.pdf_saved_notes_empty else R.string.pdf_saved_highlights_empty, colors)
-                }
-                itemsIndexed(passages, key = { _, quote -> "quote:${quote.id}" }) { index, quote ->
-                    val location = quote.pdfPlace()
-                    QuoteCard(quote, quote.placeName(), rowShape(index == 0, index == passages.lastIndex, 24.dp), busy = false,
-                        onNote = { onQuoteNote(quote) }, onMore = { menuFor = quote.id },
-                        color = colors.control.compositeOver(colors.chrome),
-                        problem = if (location == null) stringResource(R.string.quotes_bookmarks_unlinked_quote) else null,
-                        onOpen = location?.let { { onNavigate(it) } })
-                }
+    var selected by rememberSaveable(book.id) { mutableIntStateOf(SavedTabs.indexOf(initialTab)) }
+    val resources = LocalResources.current
+    fun DocumentLocation?.onPage() = (this as? DocumentLocation.Pdf)?.takeIf { it.pageIndex in 0 until pageCount }
+    PdfPanel(SavedTabs, selected, colors, { selected = it }, modifier.imePadding()) { tab ->
+        if (tab == PdfPanelTab.BOOKMARKS) {
+            // A bookmark whose page this file does not have is shown as lost. What is saved stays as it was.
+            val saved = remember(book.bookmarks, pageCount) {
+                book.bookmarks.map { it.copy(orphaned = it.orphaned || bookmarkDocumentLocation(book, it).onPage() == null) }
             }
-            else -> {
-                fun pageOf(bookmark: Bookmark) = (bookmarkDocumentLocation(book, bookmark) as? DocumentLocation.Pdf)?.takeIf { it.pageIndex in 0 until pageCount }
-                val here = book.bookmarks.firstOrNull { pageOf(it)?.pageIndex == currentPage }
-                val moving = rememberMoving(book.bookmarks.map { it.id })
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    BookmarkHere(here != null, colors, Modifier.padding(top = 4.dp), onBookmark)
-                    LazyColumn(contentPadding = PaddingValues(top = 9.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (book.bookmarks.isEmpty()) item("empty") {
-                            EmptyQuotesAndBookmarks(itemMotion(moving), "", R.drawable.ic_fr_bookmark, R.string.quotes_bookmarks_empty_book_bookmarks,
-                                R.string.reader_bookmarks_empty) {}
-                        }
-                        itemsIndexed(book.bookmarks, key = { _, bookmark -> "bookmark:${bookmark.id}" }) { index, bookmark ->
-                            val location = pageOf(bookmark)
-                            BookmarkCard(
-                                place = if (location != null) stringResource(R.string.saved_passage_pdf_page, location.pageIndex + 1)
-                                    else stringResource(R.string.saved_passage_location_unavailable),
-                                number = null, preview = bookmark.preview, current = bookmark.id == here?.id,
-                                shape = rowShape(index == 0, index == book.bookmarks.lastIndex, PanelCorner), colors = colors,
-                                onOpen = location?.let { { onNavigate(it) } }, onRemove = { onRemoveBookmark(bookmark) }, modifier = itemMotion(moving),
-                            )
-                        }
-                    }
-                }
+            BookmarksTab(
+                saved, colors,
+                ReaderBookmarks(
+                    here = saved.firstOrNull { !it.orphaned && bookmarkDocumentLocation(book, it).onPage()?.pageIndex == currentPage },
+                    chapterOf = { bookmark -> bookmarkDocumentLocation(book, bookmark).onPage()?.let { resources.getString(R.string.saved_passage_pdf_page, it.pageIndex + 1) } },
+                    onToggleHere = { onBookmark() },
+                    onOpen = { bookmark -> bookmarkDocumentLocation(book, bookmark).onPage()?.let(onNavigate) },
+                    onRemove = { shown -> book.bookmarks.firstOrNull { it.id == shown.id }?.let(onRemoveBookmark) },
+                    newestFirst = bookmarksNewestFirst, onNewestFirst = onBookmarksNewestFirst,
+                ),
+            )
+        } else key(tab) {
+            val notes = tab == PdfPanelTab.NOTES
+            QuoteList(
+                book, remember(book.quotes, notes) { book.quotes.filter { !it.note.isNullOrBlank() == notes } },
+                colors, quotesNewestFirst, onQuotesNewestFirst,
+                QuoteActions(
+                    onOpen = { quote -> quoteDocumentLocation(book, quote).onPage()?.let(onNavigate) },
+                    onCopy = { onCopy(it.text) }, onNote = onQuoteNote,
+                    onRecolor = { quote, color -> onQuoteColor(quote.id, color) }, onRemove = { onRemoveQuote(it.id) },
+                ),
+                placeOf = { quote ->
+                    quoteDocumentLocation(book, quote).onPage()?.let { stringResource(R.string.saved_passage_pdf_page, it.pageIndex + 1) }
+                        ?: stringResource(R.string.saved_passage_location_unavailable)
+                },
+                canOpen = { quoteDocumentLocation(book, it).onPage() != null },
+                countText = if (notes) R.plurals.pdf_saved_notes_count else R.plurals.pdf_saved_highlights_count,
+            ) {
+                if (notes) EmptyQuotesAndBookmarks(Modifier, "", R.drawable.ic_fr_sticky_note, R.string.pdf_saved_notes_empty, R.string.pdf_saved_notes_hint) {}
+                else EmptyQuotesAndBookmarks(Modifier, "", R.drawable.ic_fr_quote, R.string.pdf_saved_highlights_empty, R.string.pdf_saved_highlights_hint) {}
             }
         }
-    }
-    book.quotes.firstOrNull { it.id == menuFor }?.let { quote ->
-        SavedPassageSheet(book, quote, null, busy = false, onOpen = null, onEditThoughts = { onQuoteNote(quote) },
-            onRecolor = { onQuoteColor(quote.id, it) }, onRemove = { onRemoveQuote(quote.id) }, onDismiss = { menuFor = null },
-            placeName = quote.placeName(), onCopy = { onCopy(quote.text) })
     }
 }
 
 @Composable
 private fun PdfContents(
-    state: PdfOutlineState,
-    pageCount: Int,
-    currentPage: Int,
-    colors: ReaderColors,
-    onNavigate: (Int) -> Unit,
-    onRetry: () -> Unit,
+    state: PdfOutlineState, pageCount: Int, currentPage: Int, colors: ReaderColors, onNavigate: (Int) -> Unit, onRetry: () -> Unit,
 ) {
     when (state) {
-        PdfOutlineState.Idle, PdfOutlineState.Loading -> Row(
-            Modifier.fillMaxWidth().padding(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            CircularProgressIndicator(Modifier.size(24.dp), color = colors.accent, strokeWidth = 2.dp)
-            Text(stringResource(R.string.pdf_outline_loading), color = colors.onChrome,
-                style = MaterialTheme.typography.bodyMedium)
+        PdfOutlineState.Idle, PdfOutlineState.Loading -> ContentsLoading(stringResource(R.string.pdf_outline_loading), Modifier.padding(top = 8.dp))
+        PdfOutlineState.Error -> PdfPanelNote(R.drawable.ic_fr_circle_alert, R.string.pdf_outline_error, R.string.pdf_outline_error_hint) {
+            FrogButton(onRetry, Modifier.offset(y = (-20).dp), tone = ButtonTone.QUIET) { Text(stringResource(R.string.pdf_outline_retry)) }
         }
-        PdfOutlineState.Error -> Column(Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.pdf_outline_error), color = colors.onChrome,
-                style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End),
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.accent)) {
-                Text(stringResource(R.string.pdf_outline_retry))
-            }
-        }
-        is PdfOutlineState.Ready -> {
-            val outline = state.outline
-            val viewportIndex = remember(outline.entries, currentPage, pageCount) {
-                currentPdfOutlineIndex(outline.entries, currentPage, pageCount)
-            }
-            var selection by remember(outline.entries) { mutableStateOf<PdfOutlineSelection?>(null) }
-            val tapped = selection
-            val tappedPage = tapped?.let { outline.entries[it.index].pageIndex }
-            // A distant page may need its dimensions loaded first. Keep the exact row selected
-            // while waiting and when multiple headings share the destination page.
-            val current = tapped?.takeIf { currentPage == tappedPage || currentPage == it.sourcePage }
-            val currentIndex = current?.index ?: viewportIndex
-            LaunchedEffect(tapped, currentPage) {
-                if (tapped != null) {
-                    selection = when (currentPage) {
-                        tappedPage -> tapped.copy(sourcePage = null)
-                        tapped.sourcePage -> tapped
-                        else -> null
-                    }
-                }
-            }
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (viewportIndex - 2).coerceAtLeast(0))
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
-                val indent = if (compact) 8.dp else 14.dp
-                val maximumDepth = if (compact) 5 else 7
-                LazyColumn(state = listState, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (outline.entries.isEmpty()) item("empty") {
-                        PdfEmptyHint(R.string.pdf_outline_empty, colors)
-                    }
-                    items(outline.entries.size, key = { "outline:$it" }) { index ->
-                        val entry = outline.entries[index]
-                        val page = entry.pageIndex?.takeIf { it in 0 until pageCount }
-                        val nextDepth = outline.entries.getOrNull(index + 1)?.depth ?: 0
-                        PdfOutlineRow(
-                            title = entry.title.ifBlank { stringResource(R.string.pdf_outline_untitled) },
-                            page = page,
-                            isHeading = entry.depth == 0 || nextDepth > entry.depth,
-                            current = index == currentIndex,
-                            revealFromBottom = current?.revealFromBottom == true,
-                            colors = colors,
-                            modifier = Modifier.padding(start = indent * entry.depth.coerceIn(0, maximumDepth)),
-                            onClick = {
-                                if (page != null) {
-                                    selection = PdfOutlineSelection(index, currentPage, index < currentIndex)
-                                    onNavigate(page)
-                                }
-                            },
-                        )
-                    }
-                    if (outline.truncated) item("limited") {
-                        PdfEmptyHint(R.string.pdf_outline_truncated, colors)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class PdfOutlineSelection(val index: Int, val sourcePage: Int?, val revealFromBottom: Boolean)
-
-@Composable
-private fun PdfOutlineRow(
-    title: String,
-    page: Int?,
-    isHeading: Boolean,
-    current: Boolean,
-    revealFromBottom: Boolean,
-    colors: ReaderColors,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val highlight = remember { Animatable(if (current) 1f else 0f) }
-    var startsAtBottom by remember { mutableStateOf(false) }
-    LaunchedEffect(current) {
-        val target = if (current) 1f else 0f
-        if (highlight.value == target) return@LaunchedEffect
-        // Keep the direction while an interrupted transition is still visible.
-        if (current && highlight.value == 0f) startsAtBottom = revealFromBottom
-        highlight.animateTo(target, tween(durationMillis = 180))
-    }
-
-    val amount = highlight.value
-    val highlightFill = colors.selectedControl.copy(alpha = colors.selectedControl.alpha * amount)
-    val rowFill = highlightFill.compositeOver(colors.controlButton.compositeOver(colors.chrome))
-    val titleColor = readableReaderForeground(lerp(colors.onChrome, colors.onSelectedControl, amount), rowFill)
-    val captionColor = readableReaderForeground(lerp(colors.onChromeVariant, colors.onSelectedControl, amount), rowFill)
-
-    Column(
-        modifier = modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.controlButton)
-            .drawBehind {
-                if (amount > 0f) {
-                    val inset = 8.dp.toPx() * (1f - amount)
-                    drawRoundRect(
-                        color = highlightFill,
-                        topLeft = Offset(0f, if (startsAtBottom) inset else 0f),
-                        size = Size(size.width, size.height - inset),
-                        cornerRadius = CornerRadius(16.dp.toPx()),
-                    )
-                }
-            }
-            .semantics {
-                selected = current
-                if (isHeading) heading()
-            }
-            .then(if (page != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(title, color = titleColor, style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal)
-        if (page != null) Text(stringResource(R.string.saved_passage_pdf_page, page + 1),
-            color = captionColor, style = MaterialTheme.typography.labelMedium)
+        is PdfOutlineState.Ready ->
+            if (state.outline.entries.isEmpty()) PdfPanelNote(R.drawable.ic_fr_list, R.string.pdf_outline_empty, R.string.pdf_outline_empty_hint)
+            else PdfOutlineList(state.outline, pageCount, currentPage, colors, onNavigate)
     }
 }
 
 @Composable
-private fun PdfEmptyHint(resource: Int, colors: ReaderColors) {
-    Text(stringResource(resource), color = colors.onChromeVariant, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().padding(16.dp))
+private fun PdfOutlineList(outline: PdfOutline, pageCount: Int, currentPage: Int, colors: ReaderColors, onNavigate: (Int) -> Unit) {
+    val entries = outline.entries
+    fun pageOf(index: Int) = entries[index].pageIndex?.takeIf { it in 0 until pageCount }
+    var tapped by remember(entries) { mutableStateOf<PdfOutlineSelection?>(null) }
+    val tappedPage = tapped?.let { entries[it.index].pageIndex }
+    // A distant page may need its dimensions loaded first. Keep the exact row selected
+    // while waiting and when multiple headings share the destination page.
+    val chosen = tapped?.takeIf { currentPage == tappedPage || currentPage == it.sourcePage }?.index
+    LaunchedEffect(tapped, currentPage) {
+        val selection = tapped ?: return@LaunchedEffect
+        tapped = when (currentPage) {
+            tappedPage -> selection.copy(sourcePage = null)
+            selection.sourcePage -> selection
+            else -> null
+        }
+    }
+    val onPage = remember(entries, currentPage, pageCount) { currentPdfOutlineIndex(entries, currentPage, pageCount) }
+    ContentsList(
+        tree = remember(entries) { ReaderContentsTree(entries.map { it.depth }) },
+        current = (chosen ?: onPage).takeIf { it >= 0 }, colors = colors,
+        titleOf = { entries[it].title.ifBlank { stringResource(R.string.pdf_outline_untitled) } },
+        pageOf = ::pageOf, canOpen = { pageOf(it) != null },
+        onOpen = { index ->
+            pageOf(index)?.let { page ->
+                tapped = PdfOutlineSelection(index, currentPage)
+                onNavigate(page)
+            }
+        },
+        footer = if (!outline.truncated) null else ({
+            Text(stringResource(R.string.pdf_outline_truncated), Modifier.fillMaxWidth().padding(16.dp), color = colors.onChromeVariant, style = PanelHint)
+        }),
+    )
 }
 
+private data class PdfOutlineSelection(val index: Int, val sourcePage: Int?)

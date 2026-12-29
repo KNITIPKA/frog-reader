@@ -25,11 +25,20 @@ import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
 import com.example.frogreader.ui.motion.FrogMotion
 
+/** What a section of a pull-up panel looks like in the strip on top of it. */
+internal interface PanelTab {
+    val label: Int
+    val glyph: ReaderGlyph
+
+    /** The open section fills its icon; otherwise the lines of the icon are written anew. */
+    val fills: Boolean
+}
+
 /**
  * The sections of the pull-up panel of a book. Every icon has one small movement of its own, shown when its section
  * opens: folder up, lines written, ribbon dropped in, quotation marks opened.
  */
-internal enum class ReaderPanelTab(val label: Int, internal val glyph: ReaderGlyph, internal val fills: Boolean) {
+internal enum class ReaderPanelTab(override val label: Int, override val glyph: ReaderGlyph, override val fills: Boolean) : PanelTab {
     VAULT(R.string.reader_vault, TabGlyphs.Folder, true),
     CONTENTS(R.string.reader_contents, TabGlyphs.List, false),
     BOOKMARKS(R.string.reader_bookmarks, ReaderBookmarkGlyph, true),
@@ -63,11 +72,13 @@ internal val ReaderBookmarkGlyph = ReaderGlyph(
         on = GlyphPose(fill = 1f), push = Offset(0f, 5f)),
 )
 
-/** [state] is what the glyph shows at rest, [push] lasts for a moment after its section was opened. */
-private class TabMotion(val state: State<Float>, val push: Animatable<Float, *>, val written: Animatable<Float, *>)
+/** [on] is what the glyph shows at rest, [push] lasts for a moment after its section was opened. */
+internal class TabMotion(private val fills: Boolean, private val state: State<Float>, val push: Animatable<Float, *>, private val written: Animatable<Float, *>) {
+    val on: Float get() = if (fills) state.value else written.value
+}
 
 @Composable
-private fun rememberTabMotion(tab: ReaderPanelTab, selected: Boolean): TabMotion {
+internal fun rememberTabMotion(tab: PanelTab, selected: Boolean): TabMotion {
     val state = animateFloatAsState(if (selected) 1f else 0f, FrogMotion.quick(.004f), label = "panelTab")
     val push = remember { Animatable(0f, .005f) }
     val written = remember { Animatable(1f, .005f) }
@@ -87,7 +98,7 @@ private fun rememberTabMotion(tab: ReaderPanelTab, selected: Boolean): TabMotion
             written.animateTo(1f, FrogMotion.move())
         }
     }
-    return remember(state) { TabMotion(state, push, written) }
+    return remember(state) { TabMotion(tab.fills, state, push, written) }
 }
 
 /**
@@ -95,7 +106,7 @@ private fun rememberTabMotion(tab: ReaderPanelTab, selected: Boolean): TabMotion
  * do the same, so the strip never mixes the two.
  */
 @Composable
-internal fun ReaderPanelTabs(tabs: List<ReaderPanelTab>, selected: Int, colors: ReaderColors, onSelect: (Int) -> Unit) {
+internal fun ReaderPanelTabs(tabs: List<PanelTab>, selected: Int, colors: ReaderColors, onSelect: (Int) -> Unit) {
     val motions = tabs.mapIndexed { index, tab -> key(tab) { rememberTabMotion(tab, index == selected) } }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val share = maxWidth / tabs.size
@@ -108,7 +119,7 @@ internal fun ReaderPanelTabs(tabs: List<ReaderPanelTab>, selected: Int, colors: 
             val icon: @Composable () -> Unit = {
                 ReaderGlyphIcon(
                     tab.glyph, color, 17.dp,
-                    on = { if (tab.fills) motion.state.value else motion.written.value },
+                    on = { motion.on },
                     push = { motion.push.value },
                 )
             }
