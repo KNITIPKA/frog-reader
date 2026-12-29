@@ -6,15 +6,17 @@
 
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
-[![Download](https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4)
-[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
-[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
-<br />
-[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Rust](https://img.shields.io/badge/Rust-CE422B?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Donate](https://img.shields.io/badge/Donate-Google%20%2F%20Apple%20Pay-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://send.monobank.ua/jar/25FVZDGSDN)
+<p>
+  <a href="https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4"><img src="https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge&logo=github&logoColor=white" alt="Download Beta 4" height="32" /></a>
+</p>
+<p>
+  <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Android-9.0%2B-6e7781?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" height="20" /></a>
+  <a href="https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?style=flat-square&branch=main&label=CI&logo=github" alt="CI" height="20" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-6e7781?style=flat-square" alt="License GPL-3.0-only" height="20" /></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-6e7781?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" height="20" /></a>
+  <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-6e7781?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" height="20" /></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-6e7781?style=flat-square&logo=rust&logoColor=white" alt="Rust" height="20" /></a>
+</p>
 
 [Changelog](CHANGELOG.md) · [All Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Report a Bug](https://github.com/KNITIPKA/frog-reader/issues)
 
@@ -93,9 +95,11 @@ Engine internals, benchmarks, and release signing are documented in [rust/README
 
 ---
 
-## Support Development
+## Say Thanks
 
-Enjoying your reading? You can [chip in](https://send.monobank.ua/jar/25FVZDGSDN) with Google Pay, Apple Pay or a bank card. Every bit helps the app grow. Thank you! 🐸
+The app is free, with no ads. If you would like to say thanks, you can leave a tip. It is entirely optional.
+
+<a href="https://send.monobank.ua/jar/25FVZDGSDN"><img src="https://img.shields.io/badge/Leave%20a%20tip-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Leave a tip" height="32" /></a>
 
 ---
 
