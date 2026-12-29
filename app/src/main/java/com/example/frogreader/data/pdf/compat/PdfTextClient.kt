@@ -81,6 +81,20 @@ internal class PdfTextClient private constructor(
         }
     }
 
+    override suspend fun pageSizes(): IntArray {
+        val sizes = IntArray(pageCount * 2)
+        var read = 0
+        while (read < pageCount) {
+            val part = request(PdfTextProtocol.OP_PAGE_SIZES, read, 1, 1).getIntArray(PdfTextProtocol.KEY_SIZES)
+            if (part == null || part.isEmpty() || part.size % 2 != 0 || part.size > sizes.size - read * 2) {
+                throw IOException("Invalid PDF page sizes")
+            }
+            part.copyInto(sizes, read * 2)
+            read += part.size / 2
+        }
+        return sizes
+    }
+
     override suspend fun pageContent(page: Int, width: Int, height: Int): PdfTextPageData =
         PdfTextProtocol.decodePage(request(PdfTextProtocol.OP_CONTENT, page, width, height))
 

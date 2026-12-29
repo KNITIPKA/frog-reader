@@ -10,13 +10,13 @@ import androidx.pdf.PdfDocument
 import com.example.frogreader.ui.reader.pdf.CachedPdfDocument
 import com.example.frogreader.ui.reader.pdf.SinglePagePdfDocument
 import com.example.frogreader.ui.reader.pdf.ReaderPdfDocument
-import com.example.frogreader.ui.reader.pdf.preparePdfPageLayout
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -172,35 +172,32 @@ class CachedPdfDocumentTest {
         verify(native, times(1)).getBitmap(size, null)
     }
 
-    @Test fun `layout preparation warms only the requested prefix through outer reader adapters`() = runTest {
-        val pages = mutableListOf<Int>()
-        val source = object : PdfDocument by source() {
-            override suspend fun getPageInfo(pageNumber: Int): PdfDocument.PageInfo {
-                pages += pageNumber
-                return PdfDocument.PageInfo(pageNumber, 800, 600)
-            }
-        }
-        val cached = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
-        val document = ReaderPdfDocument(cached, systemText = true) { error("Not needed") }
-        preparePdfPageLayout(document, 3)
-        assertEquals(listOf(0, 1, 2, 3), pages)
-        preparePdfPageLayout(document, 2)
-        assertEquals(listOf(0, 1, 2, 3), pages)
-        preparePdfPageLayout(document, 5)
-        assertEquals(listOf(0, 1, 2, 3, 4, 5), pages)
+    @Test fun `sizes learned for the whole book spare opening every page`() = runTest {
+        val source = source()
+        whenever(source.getPageInfo(2)).thenReturn(PdfDocument.PageInfo(2, 800, 600))
+        val document = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
+        document.getPageInfo(2)
+        // Page 2 is already measured; page 3 has no size in the list and is measured on demand.
+        document.learnPageSizes { IntArray(200) { if (it / 2 == 3) 0 else if (it % 2 == 0) 500 else 700 } }
+        runCurrent()
+        assertNull("The first page is drawn before the sizes are read", document.cachedPageInfo(99))
+        advanceUntilIdle()
+        assertEquals(600, document.getPageInfo(2).width)
+        assertEquals(500, document.getPageInfo(99).width)
+        assertEquals(700, document.getPageInfo(99).height)
+        assertNull(document.cachedPageInfo(3))
+        verify(source, never()).getPageInfo(99)
     }
 
-    @Test fun `layout preparation leaves transient metadata errors for native retry`() = runTest {
+    @Test fun `failed or foreign sizes leave measuring pages one by one`() = runTest {
         val source = source()
-        whenever(source.getPageInfo(0)).thenAnswer { throw IOException("Worker restarting") }
-            .thenReturn(PdfDocument.PageInfo(0, 800, 600))
-        whenever(source.getPageInfo(1)).thenReturn(PdfDocument.PageInfo(1, 800, 600))
+        whenever(source.getPageInfo(5)).thenReturn(PdfDocument.PageInfo(5, 800, 600))
         val document = CachedPdfDocument(source, StandardTestDispatcher(testScheduler))
-        preparePdfPageLayout(document, 1)
-        verify(source, never()).getPageInfo(1)
-        preparePdfPageLayout(document, 1)
-        verify(source, times(2)).getPageInfo(0)
-        verify(source, times(1)).getPageInfo(1)
+        document.learnPageSizes { throw IOException("Worker is gone") }
+        document.addPageSizes(intArrayOf(500, 700))
+        advanceUntilIdle()
+        assertNull(document.cachedPageInfo(0))
+        assertEquals(600, document.getPageInfo(5).width)
     }
 
     @Test fun `closing once releases the owner and cached dimensions cannot outlive it`() = runTest {

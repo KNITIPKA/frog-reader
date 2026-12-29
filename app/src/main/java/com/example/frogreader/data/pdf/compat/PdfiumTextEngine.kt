@@ -127,6 +127,9 @@ internal class PdfiumTextEngine(
             val outline = PdfiumCoreU.lock.withLockBlocking { readPdfOutline(outlineAccess, pageCount, ::checkWork) }
             PdfOutlineProtocol.encode(outline, pageCount)
         }
+        PdfTextProtocol.OP_PAGE_SIZES -> Bundle().apply {
+            putIntArray(PdfTextProtocol.KEY_SIZES, pageSizes(request.getInt(PdfTextProtocol.KEY_PAGE)))
+        }
         PdfTextProtocol.OP_CONTENT -> PdfTextProtocol.encodePage(pageContent(
             request.getInt(PdfTextProtocol.KEY_PAGE),
             request.getInt(PdfTextProtocol.KEY_WIDTH),
@@ -183,6 +186,23 @@ internal class PdfiumTextEngine(
             }
         }.getOrNull()
         return PdfImportMetadata.encode(properties, cover)
+    }
+
+    /**
+     * Sizes from page [first] on, as many as one message may carry. PDFium takes them from the page
+     * dictionaries: a page of pictures costs microseconds here and tens of milliseconds to open.
+     */
+    private fun pageSizes(first: Int): IntArray {
+        checkOpen()
+        if (first !in 0 until pageCount) throw IOException("Invalid PDF page number")
+        val sizes = IntArray(minOf(pageCount - first, PdfTextProtocol.MAX_PAGE_SIZES_PER_MESSAGE) * 2)
+        for (index in 0 until sizes.size / 2) {
+            checkWork()
+            val size = document.getPageSize(first + index, POINTS_PER_INCH)
+            sizes[index * 2] = size.width
+            sizes[index * 2 + 1] = size.height
+        }
+        return sizes
     }
 
     @Synchronized
@@ -369,6 +389,7 @@ internal class PdfiumTextEngine(
 
     private companion object {
         const val MAX_CACHED_PAGES = 8
+        const val POINTS_PER_INCH = 72
         const val MAX_PAGE_DIMENSION = 1_000_000
         const val MAPPING_SCALE = 8
         const val MAX_WORK_NANOS = 10_000_000_000L

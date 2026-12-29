@@ -28,6 +28,7 @@ class ReaderPdfDocumentTest {
         override var isConnected = true
         val glyphRequests = mutableListOf<List<Int>>()
         var searchRequest: List<Any>? = null
+        override suspend fun pageSizes(): IntArray = intArrayOf(612, 792, 612, 792)
         override suspend fun pageContent(page: Int, width: Int, height: Int): PdfTextPageData {
             error?.let { throw it }
             return PdfTextPageData("Café", emptyList())

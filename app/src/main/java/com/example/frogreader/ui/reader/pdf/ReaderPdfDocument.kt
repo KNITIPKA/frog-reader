@@ -3,6 +3,7 @@
 package com.example.frogreader.ui.reader.pdf
 
 import android.annotation.SuppressLint
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.RectF
 import android.net.Uri
@@ -17,8 +18,10 @@ import androidx.pdf.view.PdfPageBitmapCache
 import androidx.pdf.view.PdfSharedCacheDocument
 import com.example.frogreader.data.pdf.PdfCapabilities
 import com.example.frogreader.data.pdf.compat.PdfTextBackend
+import com.example.frogreader.data.pdf.PdfPageSizeCache
 import com.example.frogreader.data.pdf.compat.PdfTextClient
 import com.example.frogreader.data.pdf.compat.PdfTextRect
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -64,6 +67,10 @@ internal class ReaderPdfDocument(
 
     override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? =
         (renderer as? PdfSharedCacheDocument)?.cachedPageInfo(localPageNum)
+
+    override fun onVisiblePagesChanged(pages: IntRange) {
+        (renderer as? PdfSharedCacheDocument)?.onVisiblePagesChanged(pages)
+    }
 
     // -------------------------------------------------------------- selection
 
@@ -193,12 +200,20 @@ internal suspend fun openReaderPdfDocument(
     val connecting = if (forceCompatibilityText || !PdfCapabilities.canUseText()) {
         async { runCatching { connected.set(PdfTextClient.connect(context, uri, password)) } }
     } else null
+    val savedSizes = PdfPageSizeCache(context)
+    val sizesKey = uri.takeIf { it.scheme == ContentResolver.SCHEME_FILE }?.path?.let { savedSizes.keyOf(File(it)) }
     var renderer: CachedPdfDocument? = null
     try {
         val opened = CachedPdfDocument(openSandboxedPdfDocument(context, uri, password))
         renderer = opened
+        val sizes = sizesKey?.let(savedSizes::read)?.takeIf { it.size == opened.pageCount * 2 }
+        if (sizes != null) opened.addPageSizes(sizes)
         connecting?.await()?.getOrThrow()
         val text = connected.get()?.also { require(it.pageCount == opened.pageCount) { "PDF engines disagree about the page count" } }
+        if (sizes == null) opened.learnPageSizes {
+            (text?.pageSizes() ?: PdfTextClient.connect(context, uri, password).use { it.pageSizes() })
+                .also { read -> sizesKey?.let { savedSizes.write(it, read) } }
+        }
         ReaderPdfDocument(opened, systemText = !forceCompatibilityText && opened.supportsTextSearch(), text) {
             PdfTextClient.connect(context, uri, password)
         }

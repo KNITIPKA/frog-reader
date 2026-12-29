@@ -24,6 +24,22 @@ abstract class BitmapFetcherZoomContract {
             fetcher.pageBitmaps is FullPageBitmap)
         assertEquals(1, source.requests)
     }
+
+    @Test fun anotherEmptyPageIsDrawnBeforeAPageWithAPreviewGetsSharper() = fixture(Point(597, 841), Point(2424, 2424)) {
+        val page = RectF(0f, 0f, 597f, 841f)
+        // Page 0 takes up most of the screen, page 1 only its bottom edge.
+        queue.update(0, 1, listOf(0, 1), mapOf(0 to page, 1 to RectF(0f, 0f, 597f, 100f)))
+        source.gate = CompletableDeferred()
+        fetcher.preparePreview(Size(300, 422))
+        fetcher.maybeFetchNewBitmaps(1.8f, page)
+        var drawnBefore = 0
+        scope.launch { queue.render(1, preview = true) { drawnBefore = source.requests } }
+        source.gate!!.complete(Unit)
+        settled()
+        assertEquals("Only the preview of page 0 comes before page 1", 1, drawnBefore)
+        assertTrue(fetcher.isFullyRendered(1.8f, page))
+    }
+
     @Test fun hugeVectorPageOnlyAllocatesVisibleTileMetadata() {
         val board = TileBoard(Point(640, 640), Size(1_000_000, 1_000_000), 64f)
         assertTrue(board.tiles.isEmpty())

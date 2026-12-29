@@ -133,6 +133,7 @@ internal class Page(
         }
 
     private var fetchLinksJob: Job? = null
+    private var wantsLinks = false
     internal var links: PdfDocument.PdfPageLinks? = null
         private set
 
@@ -183,6 +184,7 @@ internal class Page(
             bitmapFetcher?.maybeFetchNewBitmaps(zoom, viewArea, aheadArea = aheadArea, aheadTileLimit = aheadTileLimit)
         }
         if (stablePosition) {
+            wantsLinks = true
             maybeFetchLinks()
             maybeFetchText()
         }
@@ -197,7 +199,10 @@ internal class Page(
                     pdfDocument,
                     backgroundScope,
                     maxBitmapSizePx,
-                    onBitmapReady,
+                    onBitmapReady = { page ->
+                        onBitmapReady(page)
+                        maybeFetchLinks()
+                    },
                     errorFlow,
                     renderQueue,
                 )
@@ -252,6 +257,7 @@ internal class Page(
         fetchTextJob?.cancel()
         fetchTextJob = null
         links = null
+        wantsLinks = false
         fetchLinksJob?.cancel()
         fetchLinksJob = null
     }
@@ -366,6 +372,9 @@ internal class Page(
     }
 
     private fun maybeFetchLinks() {
+        // Looking for links opens the page, which can take as long as drawing it. Drawn, it is open
+        // already; before that the links would only keep the picture waiting.
+        if (!wantsLinks || !hasContent()) return
         if (!pdfDocument.isFeatureSupported(PdfFeature.LINKS)) return
         if (fetchLinksJob?.isActive == true || links != null) return
         fetchLinksJob =

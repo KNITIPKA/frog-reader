@@ -145,6 +145,9 @@ public interface PdfSharedCacheDocument {
     public val bitmapCache: PdfPageBitmapCache
     public fun cachePageIndex(localPageNum: Int): Int = localPageNum
     public fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? = null
+
+    /** Told before anything is asked for these pages, so that the document can serve them first. */
+    public fun onVisiblePagesChanged(pages: IntRange) {}
 }
 
 /**

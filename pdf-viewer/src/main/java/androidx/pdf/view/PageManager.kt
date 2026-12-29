@@ -34,10 +34,14 @@ import androidx.pdf.PdfPoint
 import androidx.pdf.models.FormWidgetInfo
 import androidx.pdf.ocr.OcrContextRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Manages a collection of [Page]s, each representing a single PDF page. Receives events to update
@@ -93,8 +97,70 @@ internal class PageManager(
     private var retained = emptySet<Int>()
     private data class Viewport(val areas: SparseArray<RectF>, val zoom: Float, val stable: Boolean,
         val paused: Boolean, val top: Float, val width: Int, val details: SparseArray<RectF>,
-        val protectIncoming: Boolean)
+        val protectIncoming: Boolean, val scrubbing: Boolean)
     private var lastViewport: Viewport? = null
+
+    /** When each visible page came onto the screen. */
+    private var visibleSince = emptyMap<Int, Long>()
+    /** True while pages around the screen wait for the ones on it. */
+    private var neighborsWait = false
+    private var recheckJob: Job? = null
+    private var updating = false
+    /** The page a jump waits for, because its place in the document is not known yet. */
+    private var awaitedPage: Int? = null
+    private var awaitJob: Job? = null
+
+    /**
+     * A jump to [page] is waiting for the size of that page; null once it has arrived. The pages
+     * being left are not drawn any further, so that the engine is free for the page asked for.
+     */
+    fun awaitPage(page: Int?) {
+        awaitJob?.cancel()
+        awaitedPage = page
+        if (page == null) {
+            recheckViewport() // Drops what was asked for the pages left behind.
+            renderQueue.paused = false
+            return
+        }
+        renderQueue.paused = true
+        (pdfDocument as? PdfSharedCacheDocument)?.onVisiblePagesChanged(page..page)
+        awaitJob = backgroundScope.launch {
+            delay(MAX_AWAIT_MILLIS) // A page that cannot be opened must not keep the others from being drawn.
+            withContext(Dispatchers.Main) { awaitPage(null) }
+        }
+    }
+
+    private fun isScreenFilled(): Boolean =
+        lastViewport?.areas?.keyIterator()?.asSequence()?.all { pages[it]?.hasContent() == true } == true
+
+    /** Looks at the last viewport again, now that a page is drawn or has stayed long enough. */
+    private fun recheckViewport() {
+        lastViewport?.let { updatePageVisibilities(it.areas, it.zoom, it.stable, it.paused, it.top, it.width,
+            it.details, it.protectIncoming, it.scrubbing) }
+    }
+
+    /**
+     * Pages of [visible] that the scroll handle may be only flying past. Drawing cannot be stopped
+     * halfway, so a page begun in passing would keep the page where the finger stops waiting. The
+     * longer this document takes to draw a page, the longer a page has to stay to be begun.
+     */
+    private fun pagesInPassing(visible: Set<Int>): Set<Int> {
+        val patience = (renderQueue.renderMillis / 2).toLong().coerceAtMost(MAX_PATIENCE_MILLIS)
+        val now = android.os.SystemClock.uptimeMillis()
+        val drawn = (pdfDocument as? PdfSharedCacheDocument)
+        val passing = visible.filterTo(mutableSetOf()) { page ->
+            now - visibleSince.getValue(page) < patience && pages[page]?.hasContent() != true &&
+                drawn?.bitmapCache?.getBest(drawn.cachePageIndex(page)) == null
+        }
+        if (passing.isNotEmpty()) {
+            val wait = passing.minOf { visibleSince.getValue(it) } + patience - now
+            recheckJob = backgroundScope.launch {
+                delay(wait.coerceAtLeast(1))
+                withContext(Dispatchers.Main) { recheckViewport() }
+            }
+        }
+        return passing
+    }
 
     internal fun hasVisiblePageContent(range: Range<Int>): Boolean =
         (range.lower..range.upper).all { pages[it]?.hasContent() == true }
@@ -167,16 +233,25 @@ internal class PageManager(
         viewportWidthPx: Int,
         detailedAreas: SparseArray<RectF> = SparseArray(),
         protectIncomingPreviews: Boolean = false,
+        scrubbing: Boolean = false,
     ) {
         if (visiblePageAreas.isEmpty()) return
+        updating = true
         lastViewport = Viewport(visiblePageAreas, currentZoomLevel, stablePosition,
-            pauseBitmapFetch, viewportTopPx, viewportWidthPx, detailedAreas, protectIncomingPreviews)
+            pauseBitmapFetch, viewportTopPx, viewportWidthPx, detailedAreas, protectIncomingPreviews, scrubbing)
         val first = visiblePageAreas.keyAt(0)
         val last = visiblePageAreas.keyAt(visiblePageAreas.size() - 1)
+        if (awaitedPage == null) (pdfDocument as? PdfSharedCacheDocument)?.onVisiblePagesChanged(first..last)
         val previews = renderAhead.plan(first, last, pdfDocument.pageCount, viewportTopPx,
             android.os.SystemClock.uptimeMillis(), viewportWidthPx, currentZoomLevel,
             renderQueue.renderMillis, includeNeighbors = !pauseBitmapFetch) { sizes[it] }
-        val visible = visiblePageAreas.keyIterator().asSequence().toSet()
+        // The page that takes up most of the screen is asked for first.
+        val visible = visiblePageAreas.keyIterator().asSequence()
+            .sortedByDescending { visiblePageAreas[it].height() }.toCollection(linkedSetOf())
+        val now = android.os.SystemClock.uptimeMillis()
+        visibleSince = visible.associateWith { visibleSince[it] ?: now }
+        recheckJob?.cancel()
+        val passing = if (scrubbing) pagesInPassing(visible) else emptySet()
         val detailPages = detailedAreas.keyIterator().asSequence().take(8).toSet()
         val desired = visible + previews.map { it.page } + detailPages
         // Enlarged pans often stay within the current sheet. Boost incoming previews only when
@@ -195,21 +270,29 @@ internal class PageManager(
         for (page in retained - desired) {
             pages[page]?.setInvisible()
         }
-        for (preview in previews) {
+        for (preview in previews.sortedBy { visible.indexOf(it.page).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE }) {
+            if (preview.page !in visible || preview.page in passing) continue
             val page = pages[preview.page]
             // A stationary visible page that fits in a single full-page raster can render once at
             // target resolution instead of rendering a low-res preview and immediately replacing it.
-            val skipPreview = preview.page in visible && stablePosition && !pauseBitmapFetch &&
-                page?.canSkipPreview(currentZoomLevel) == true
+            val skipPreview = stablePosition && !pauseBitmapFetch && page?.canSkipPreview(currentZoomLevel) == true
             if (!skipPreview) page?.preparePreview(Size(preview.width, preview.height))
-            if (preview.page !in visible && preview.page !in detailPages) page?.retainPreviewOnly()
         }
         for (page in visible) pages[page]?.setVisible(currentZoomLevel,
             visiblePageAreas[page], stablePosition, pauseBitmapFetch, detailedAreas[page], detailLimits[page] ?: 0)
-        if (!pauseBitmapFetch) for (page in detailPages - visible) {
+        // Nothing is drawn for later while a page on the screen is still empty.
+        neighborsWait = !isScreenFilled()
+        for (preview in previews) {
+            if (preview.page in visible) continue
+            val page = pages[preview.page]
+            if (!neighborsWait) page?.preparePreview(Size(preview.width, preview.height))
+            if (preview.page !in detailPages) page?.retainPreviewOnly()
+        }
+        if (!pauseBitmapFetch && !neighborsWait) for (page in detailPages - visible) {
             pages[page]?.prepareDetail(currentZoomLevel, detailedAreas[page], detailLimits.getValue(page))
         }
         retained = desired
+        updating = false
     }
 
     /**
@@ -262,6 +345,8 @@ internal class PageManager(
                             }
                         }
                         _invalidationSignalFlow.tryEmit(Unit)
+                        // A picture kept from before arrives in the middle of an update, which counts it itself.
+                        if (!updating && neighborsWait && isScreenFilled()) recheckViewport()
                     },
                     onFormWidgetReady = { _invalidationSignalFlow.tryEmit(Unit) },
                     onPageTextReady = { pageNumber -> _pageTextReadyFlow.tryEmit(pageNumber) },
@@ -289,9 +374,7 @@ internal class PageManager(
         lastViewport?.let { viewport ->
             val first = viewport.areas.keyAt(0)
             val last = viewport.areas.keyAt(viewport.areas.size() - 1)
-            if (pageNum in (first - 6)..(last + 6)) updatePageVisibilities(viewport.areas,
-                viewport.zoom, viewport.stable, viewport.paused, viewport.top, viewport.width, viewport.details,
-                viewport.protectIncoming)
+            if (pageNum in (first - 6)..(last + 6)) recheckViewport()
         }
     }
 
@@ -357,6 +440,13 @@ internal class PageManager(
         for (page in retained) pages[page]?.setInvisible()
         retained = emptySet()
         lastViewport = null
+        recheckJob?.cancel()
+        visibleSince = emptyMap()
+        neighborsWait = false
+        awaitJob?.cancel()
+        awaitedPage = null
+        renderQueue.paused = false
+        (pdfDocument as? PdfSharedCacheDocument)?.onVisiblePagesChanged(IntRange.EMPTY)
     }
 
     /** Frees every bitmap while hidden; [updatePageVisibilities] fetches them again. */
@@ -382,6 +472,8 @@ internal class PageManager(
     }
 
     companion object {
+        private const val MAX_PATIENCE_MILLIS = 60L
+        private const val MAX_AWAIT_MILLIS = 1_500L
         private const val BUFFER_CAPACITY_FOR_BITMAP_STATUS = 64
         private const val REPLAY_COUNT_FOR_BITMAP_STATUS = 1
     }

@@ -36,8 +36,8 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
                 onDeferredScrollTargetChanged(null)
                 gotoPage(pageNum)
             } else {
-                localPageLayoutManager.requestPageUrgently(pageNum)
                 onDeferredScrollTargetChanged(DeferredScrollTarget.ToPage(pageNum))
+                localPageLayoutManager.requestPageUrgently(pageNum)
             }
         }
     }
@@ -59,8 +59,8 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
                 onDeferredScrollTargetChanged(null)
                 gotoPoint(position, alignment)
             } else {
-                localPageLayoutManager.requestPageUrgently(position.pageNum)
                 onDeferredScrollTargetChanged(DeferredScrollTarget.ToPosition(position))
+                localPageLayoutManager.requestPageUrgently(position.pageNum)
             }
         }
     }
@@ -137,9 +137,13 @@ internal class PdfViewScroller(private val pdfView: PdfView) {
 
 /** Defines the target for a deferred scroll operation. */
 internal sealed interface DeferredScrollTarget {
-    data class ToPage(val pageNum: Int) : DeferredScrollTarget
+    val pageNum: Int
 
-    data class ToPosition(val position: PdfPoint) : DeferredScrollTarget
+    data class ToPage(override val pageNum: Int) : DeferredScrollTarget
+
+    data class ToPosition(val position: PdfPoint) : DeferredScrollTarget {
+        override val pageNum: Int get() = position.pageNum
+    }
 }
 
 /** Defines integer constants to represent relative position of selection handles */

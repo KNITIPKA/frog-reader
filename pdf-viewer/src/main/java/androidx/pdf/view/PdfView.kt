@@ -761,6 +761,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     private var hintTextCollector: Job? = null
 
     private var deferredScrollTarget: DeferredScrollTarget? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            pageManager?.awaitPage(value?.pageNum)
+        }
     private val onDeferredScrollTargetChanged: (DeferredScrollTarget?) -> Unit = { deferredScrollTarget = it }
     private var pendingInitialViewport: PdfInitialViewport? = null
     private var suppressFastScrollerOnShift: Boolean = false
@@ -2631,6 +2636,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
             detailedAreas,
             protectIncomingPreviews = !scrubbing && !positionIsStable &&
                 !gestureTracker.matches(GestureTracker.Gesture.ZOOM) && doubleTapAnimator?.isRunning != true,
+            scrubbing = scrubbing,
         )
 
         if (!startedFetchingAllDimensions && isFirstPageRendered) {

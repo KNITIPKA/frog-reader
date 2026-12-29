@@ -32,6 +32,13 @@ internal class PdfRenderQueue {
     @Volatile var renderMillis = 100f
         private set
 
+    /** While true nothing new is begun; what is being drawn already is finished. */
+    var paused = false
+        set(value) = synchronized(lock) {
+            field = value
+            dispatchLocked()
+        }
+
     fun update(first: Int, last: Int, previews: List<Int>, areas: Map<Int, RectF> = emptyMap(),
         protectIncoming: Boolean = false) = synchronized(lock) {
         visible = first..last
@@ -70,10 +77,10 @@ internal class PdfRenderQueue {
     }
 
     private fun dispatchLocked() {
-        if (active != null) return
+        if (active != null || paused) return
         pending.removeAll { it.owner?.isActive == false }
         val nearby = ahead.asSequence().filter { it !in visible }.take(2).toSet()
-        val next = pending.minByOrNull { request ->
+        fun rank(request: Request) =
             when {
                 (request.preview || request.urgent) && request.page in visible -> 0
                 request.preview && request.page in nearby && protectIncomingPreviews -> 1
@@ -84,7 +91,9 @@ internal class PdfRenderQueue {
                 request.preview && request.page in ahead -> 10 + ahead.indexOf(request.page)
                 else -> 200
             }
-        } ?: return
+        // Of the pages on the screen, the one that takes up most of it comes first.
+        val next = pending.minWithOrNull(compareBy<Request>(::rank)
+            .thenByDescending { visibleAreas[it.page]?.height() ?: 0f }) ?: return
         pending.remove(next)
         active = next
         next.ready.complete(Unit)

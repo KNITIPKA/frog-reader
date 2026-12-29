@@ -13,6 +13,7 @@ internal object PdfTextProtocol {
     const val OP_SEARCH = 3
     const val OP_IMPORT_METADATA = 4
     const val OP_OUTLINE = 5
+    const val OP_PAGE_SIZES = 6
     const val KEY_PAGE = "page"
     const val KEY_PAGE_COUNT = "pageCount"
     const val KEY_WIDTH = "width"
@@ -31,6 +32,8 @@ internal object PdfTextProtocol {
     /** More characters than this on one page are a drawing or a table dump, not reading matter. */
     const val MAX_GLYPHS = 200_000
     const val MAX_GLYPHS_PER_MESSAGE = 8_000
+    const val MAX_PAGE_SIZES_PER_MESSAGE = 20_000
+    const val KEY_SIZES = "sizes"
 
     fun encodePage(value: PdfTextPageData): Bundle = Bundle().apply {
         requireText(value.text)

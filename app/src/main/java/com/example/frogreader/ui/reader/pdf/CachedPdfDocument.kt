@@ -26,10 +26,15 @@ import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -47,11 +52,19 @@ internal class CachedPdfDocument(
     private val dimensions = ConcurrentHashMap<Int, PdfDocument.PageInfo>()
     private val nativeCalls = PriorityNativeGate()
     private val closed = AtomicBoolean(false)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val firstPicture = CompletableDeferred<Unit>()
     override val bitmapCache: PdfPageBitmapCache = PdfPageBitmapCache()
 
     /** Active source page prioritized ahead of offscreen prefetches; -1 disables prioritization. */
     @Volatile
     var priorityPage: Int = -1
+
+    /** Pages on the screen in Scroll. The viewer knows them before the reader around it does. */
+    @Volatile
+    private var visiblePages = IntRange.EMPTY
+
+    override fun onVisiblePagesChanged(pages: IntRange) { visiblePages = pages }
 
     override fun cachedPageInfo(localPageNum: Int): PdfDocument.PageInfo? =
         if (closed.get()) null else dimensions[localPageNum]
@@ -77,16 +90,43 @@ internal class CachedPdfDocument(
         return best
     }
 
+    /**
+     * Takes the sizes of all pages from [read], which knows a cheaper way than opening every page.
+     * Pages asked for in the meantime are measured one by one as before, and so are all of them if
+     * [read] fails. Waits for the first page to be drawn, so as not to slow down the opening.
+     */
+    fun learnPageSizes(read: suspend () -> IntArray) {
+        scope.launch {
+            try {
+                withTimeoutOrNull(FIRST_PICTURE_MILLIS) { firstPicture.await() }
+                addPageSizes(read())
+            }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { }
+        }
+    }
+
+    /** [sizes] are width and height of page 0, of page 1 and so on; a page without a size is measured on demand. */
+    fun addPageSizes(sizes: IntArray) {
+        if (closed.get() || sizes.size != pageCount * 2) return
+        for (page in 0 until pageCount) {
+            val width = sizes[page * 2]
+            val height = sizes[page * 2 + 1]
+            if (width > 0 && height > 0) dimensions.putIfAbsent(page, PdfDocument.PageInfo(page, height, width))
+        }
+    }
+
     private fun checkOpen() {
         if (closed.get()) throw PdfDocument.DocumentClosedException()
     }
 
     private fun priorityForPage(pageNumber: Int, isMetadata: Boolean): Int {
         val active = priorityPage
-        if (active < 0) return PRIORITY_NORMAL
+        val visible = visiblePages
+        if (active < 0 && visible.isEmpty()) return PRIORITY_NORMAL
         return when {
-            pageNumber == active -> PRIORITY_VISIBLE
-            isMetadata && abs(pageNumber - active) <= 1 -> PRIORITY_VISIBLE
+            pageNumber == active || pageNumber in visible -> PRIORITY_VISIBLE
+            isMetadata && active >= 0 && abs(pageNumber - active) <= 1 -> PRIORITY_NORMAL
             else -> PRIORITY_PREFETCH
         }
     }
@@ -174,7 +214,7 @@ internal class CachedPdfDocument(
                         return nativeCall(priorityForPage(pageNumber, isMetadata = false)) {
                             check(!released.get()) { "PDF bitmap source is closed" }
                             source.getBitmap(scaledPageSizePx, tileRegion).also { produced = it }
-                        }
+                        }.also { firstPicture.complete(Unit) }
                     } catch (cancelled: CancellationException) {
                         // withContext can discard a completed render when its caller is cancelled
                         // while dispatching back. Ownership has not reached AndroidX in that case.
@@ -198,12 +238,14 @@ internal class CachedPdfDocument(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        scope.cancel()
         dimensions.clear()
         bitmapCache.clear()
         delegate.close()
     }
 
     private companion object {
+        const val FIRST_PICTURE_MILLIS = 5_000L
         const val PRIORITY_VISIBLE = 0
         const val PRIORITY_NORMAL = 1
         const val PRIORITY_PREFETCH = 2
@@ -276,21 +318,4 @@ internal fun PdfDocument.unwrapCachedPdfDocument(): CachedPdfDocument? = when (t
 
 internal fun setPdfPriorityPage(document: PdfDocument, pageIndex: Int) {
     document.unwrapCachedPdfDocument()?.priorityPage = pageIndex
-}
-
-/**
- * Warm just the prefix needed by AndroidX's sequential layout before a distant Scroll jump.
- * This performs no rendering and avoids one native IPC interleaved with each Main-thread layout
- * publication. A later jump or mode switch reuses these exact dimensions for this session.
- */
-internal suspend fun preparePdfPageLayout(document: PdfDocument, throughPage: Int) {
-    val cached = document.unwrapCachedPdfDocument() ?: return
-    withContext(Dispatchers.IO) {
-        for (page in 0..throughPage.coerceAtMost(cached.pageCount - 1)) {
-            coroutineContext.ensureActive()
-            try { cached.getPageInfo(page) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { return@withContext } // Let the native viewer retry on demand.
-        }
-    }
 }

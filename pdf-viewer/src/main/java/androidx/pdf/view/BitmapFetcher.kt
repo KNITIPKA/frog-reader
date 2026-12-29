@@ -204,7 +204,8 @@ internal class BitmapFetcher(
                 }
             }
             val expected = generation
-            val urgent = previewBitmap == null && contents == null && !visibleArea.isEmpty
+            // With a preview on its way the page is not left empty, so sharpness can wait for other pages.
+            val urgent = previewBitmap == null && contents == null && previewJob?.isActive != true && !visibleArea.isEmpty
             fullPageJob = fetch(targetSize, urgent = urgent) { bitmap ->
                 if (generation != expected) return@fetch false
                 fullPageJob = null

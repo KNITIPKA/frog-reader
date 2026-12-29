@@ -97,9 +97,13 @@ recheck this adapter and the native gesture/viewport integration tests.
 Native page operations are serialized because the pinned renderer's metadata helpers can release
 a page while another request is rendering it. Bitmap requests retry a transient page-release
 failure at most twice, preserve cancellation, and recycle results whose delivery is cancelled.
-Distant Scroll navigation warms only
-the required dimension prefix on a worker; AndroidX still needs the exact sizes of preceding
-pages for its layout, so the first jump in a very large document can still take time.
+
+The system can only tell a page's size by opening and parsing the page, 20-170 ms each, so
+measuring a textbook took ten seconds and held up every picture meanwhile. The app's own text
+worker reads all sizes from the page dictionaries at once (`OP_PAGE_SIZES`, well under a second).
+`CachedPdfDocument.learnPageSizes` asks for them after the first picture, so that opening is not
+slowed down, and `PdfPageSizeCache` keeps them in the cache directory for the next opening, keyed
+by path, length and modification time. If the worker fails, pages are measured one by one as before.
 
 `PdfReaderViewModel` writes through the same `BookRepository`, `StatsRepository`, reading-session
 clock and retryable ordered writes as the existing reader. Only resumed, visible reading counts
@@ -452,7 +456,7 @@ not recycled while Android's render thread may still be using them.
 
 `PdfRenderQueue` admits one render at a time and re-evaluates pending priorities at each
 admission. Visible base images precede visible detail; nearby offscreen bases, predicted detail,
-and farther previews follow. Obsolete queued
+and farther previews follow. Of several visible pages the one covering most of the screen is first. Obsolete queued
 requests are removed on cancellation. The currently running native call must finish safely;
 it cannot be interrupted at arbitrary points. Preview lifetime is independent of high-resolution
 work, so offscreen retention, zoom, tile replacement and reversal keep a base image until
@@ -466,6 +470,23 @@ manager visits only the rendered working set on a scroll frame. Late neighbour d
 trigger prefetch even when the visible range did not change. `hasVisiblePageContent()` is a
 restricted diagnostic distinct from full-resolution completion; it requires a full-page base
 behind every visible sheet, not merely one tile or a successful document open.
+
+The page in front of the reader comes before everything else, because a render cannot be stopped
+halfway and each unneeded one is felt as a delay:
+
+- `PageLayoutManager` measures the page a jump asks for, then the pages on the screen, then the
+  rest. A new viewport replaces the previous one's requests, and unknown pages in between get an
+  approximate size, so nothing waits for pages that were flown past.
+- `PageManager` prepares neighbours and links only when every visible page has a picture.
+- While the scroll handle is held, a page is drawn only after staying on the screen for half of
+  the usual render time, 60 ms at most (`pagesInPassing`).
+- While a jump waits for the size of its page, no new picture of the pages being left is begun
+  (`awaitPage`, 1.5 s at most).
+- The cover of a book without one is drawn two seconds after opening.
+
+`PdfNavigationBenchmarkTest` measures opening, jumps and the handle on a real phone with any PDF
+(`-e pdfNavigationFixture name.pdf`). Compare builds in turn on a cool phone: heat alone doubles
+the times.
 
 A bounded buffer cannot promise instant rendering after an arbitrary distant jump or through
 an arbitrarily slow/corrupt document. Existing opening/restore handling remains, and native

@@ -32,9 +32,11 @@ import androidx.pdf.util.PAGE_INFO_REQUEST_NAME
 import androidx.pdf.util.compatContentEquals
 import androidx.pdf.view.PdfFormFillingState
 import androidx.pdf.view.PdfSharedCacheDocument
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
@@ -123,8 +125,12 @@ internal class PageLayoutManager(
     private val seededPages = mutableListOf<PdfDocument.PageInfo>()
 
     private val loaderLock = Any()
-    private val urgentQueue = ArrayDeque<Int>()
-    private val urgentSet = HashSet<Int>()
+
+    /** The page somebody asked to go to, with its neighbours. Loaded before everything else. */
+    private var requestedPages = emptyList<Int>()
+
+    /** Pages on the screen and next to it. A later viewport replaces them, so nothing waits for pages flown past. */
+    private var pagesInView = emptyList<Int>()
     private var bgTargetReach: Int = paginationModel.reach
     private var bgCursor: Int = 0
     private var dimensionLoaderJob: Job? = null
@@ -174,7 +180,7 @@ internal class PageLayoutManager(
                 bgTargetReach = paginationModel.reach
             }
             if (safeInitial > 0 && layoutStrategy is SinglePageLayoutStrategy) {
-                enqueueUrgentPages(
+                requestPages(
                     listOf(
                         safeInitial,
                         safeInitial - 1,
@@ -375,23 +381,23 @@ internal class PageLayoutManager(
             increaseReach(pageNum)
             return
         }
-        enqueueUrgentPages(listOf(pageNum, pageNum - 1, pageNum + 1))
+        requestPages(listOf(pageNum, pageNum - 1, pageNum + 1))
     }
 
-    private fun enqueueUrgentPages(pages: List<Int>) {
-        var added = false
-        synchronized(loaderLock) {
-            for (page in pages) {
-                if (page !in 0 until paginationModel.numPages) continue
-                if (exactLoaded[page]) continue
-                if (urgentSet.add(page)) {
-                    urgentQueue.addLast(page)
-                    added = true
-                }
-            }
-        }
-        if (added) ensureDimensionLoaderRunning()
+    private fun requestPages(pages: List<Int>) {
+        synchronized(loaderLock) { requestedPages = pages.filter(::isUnknown) }
+        ensureDimensionLoaderRunning()
     }
+
+    /** Pages on the screen first, then the ones a finger is about to reach. */
+    private fun requestPagesInView() {
+        val visible = visiblePages.lower..visiblePages.upper
+        val around = (1..2).flatMap { listOf(visible.last + it, visible.first - it) }
+        synchronized(loaderLock) { pagesInView = (visible + around).filter(::isUnknown) }
+        ensureDimensionLoaderRunning()
+    }
+
+    private fun isUnknown(page: Int) = page in exactLoaded.indices && !exactLoaded[page]
 
     /**
      * Updates [visiblePages] and [fullyVisiblePages] on viewport changes, and returns true if the
@@ -406,22 +412,10 @@ internal class PageLayoutManager(
         layingOutPages = newPagesInViewport.layoutInProgress
         fullyVisiblePages = getVisiblePages(viewport, includePartial = false).pages
         if (prevVisible != visiblePages) {
-            if (layingOutPages) {
-                val peekAhead = minOf(visiblePages.upper + 2, 100)
-                increaseReach(minOf(visiblePages.upper + peekAhead, paginationModel.numPages - 1))
-            } else {
-                // If an earlier approximated page enters or nears the viewport, load its exact
-                // dimensions urgently before sequential background scanning reaches it.
-                val start = (visiblePages.lower - 2).coerceAtLeast(0)
-                val end = (visiblePages.upper + 2).coerceAtMost(paginationModel.numPages - 1)
-                val missing = buildList {
-                    for (p in start..end) if (!exactLoaded[p]) add(p)
-                }
-                if (missing.isNotEmpty() && layoutStrategy is SinglePageLayoutStrategy) {
-                    enqueueUrgentPages(missing)
-                }
-                increaseReach(minOf(visiblePages.upper + DEFAULT_PREFETCH_RADIUS, paginationModel.numPages - 1))
-            }
+            // Far ahead of the known pages, too: the gap is approximated and filled in later. Going
+            // through it first would keep the reader waiting in front of an empty sheet.
+            if (layoutStrategy is SinglePageLayoutStrategy) requestPagesInView()
+            increaseReach(visiblePages.upper + DEFAULT_PREFETCH_RADIUS)
         }
         return prevVisible != visiblePages || prevFullyVisible != fullyVisiblePages ||
             wasLayingOutPages != layingOutPages
@@ -468,16 +462,49 @@ internal class PageLayoutManager(
     }
 
     private fun nextPageToLoad(): Int? = synchronized(loaderLock) {
-        while (urgentQueue.isNotEmpty()) {
-            val next = urgentQueue.removeFirst()
-            urgentSet.remove(next)
-            if (!exactLoaded[next]) return next
-        }
+        requestedPages = requestedPages.filter(::isUnknown)
+        requestedPages.firstOrNull()?.let { next -> requestedPages = requestedPages.drop(1); return next }
+        pagesInView = pagesInView.filter(::isUnknown)
+        pagesInView.firstOrNull()?.let { next -> pagesInView = pagesInView.drop(1); return next }
         while (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages) {
             val next = bgCursor++
             if (!exactLoaded[next]) return next
         }
         null
+    }
+
+    /**
+     * Every page not laid out yet whose size the document can tell without opening it, nearest to
+     * [wanted] and to the screen first; empty when [wanted] itself has to be opened.
+     */
+    private fun pagesOfKnownSize(wanted: Int): List<PdfDocument.PageInfo> {
+        val document = pdfDocument as? PdfSharedCacheDocument ?: return emptyList()
+        if (isFormFillingEnabled() && pdfDocument.formType != PdfDocument.PDF_FORM_TYPE_NONE) return emptyList()
+        if (document.cachedPageInfo(wanted) == null) return emptyList()
+        val shown = visiblePages.lower
+        return synchronized(loaderLock) { exactLoaded.indices.filter(::isUnknown) }
+            .mapNotNull(document::cachedPageInfo)
+            .sortedBy { minOf(abs(it.pageNum - wanted), abs(it.pageNum - shown)) }
+    }
+
+    /** Gives [pages] their places, all in one step, and keeps the page on the screen where it is. */
+    private suspend fun layOut(pages: List<PdfDocument.PageInfo>) = withContext(Dispatchers.Main) {
+        val anchorPage = visiblePages.lower
+        val anchored = (layoutStrategy as? SinglePageLayoutStrategy)?.takeIf {
+            paginationModel.reach >= anchorPage && pages.any { page -> page.pageNum < anchorPage }
+        }
+        val oldAnchorTop = anchored?.pageTopY(anchorPage) ?: 0f
+        for (page in pages.sortedBy { it.pageNum }) {
+            val size = Point(page.width, page.height)
+            paginationModel.addPage(page.pageNum, size)
+            layoutStrategy.setPagePositions(page.pageNum, size)
+            pdfFormFillingState.addPageFormWidgetInfos(page.pageNum, page.formWidgetInfos)
+        }
+        synchronized(loaderLock) { for (page in pages) exactLoaded[page.pageNum] = true }
+        if (anchored != null) {
+            val deltaY = anchored.pageTopY(anchorPage) - oldAnchorTop
+            if (deltaY != 0f) onPageShiftedAboveViewport?.invoke(deltaY)
+        }
     }
 
     private fun ensureDimensionLoaderRunning() {
@@ -488,6 +515,16 @@ internal class PageLayoutManager(
                     while (true) {
                         val pageNum = nextPageToLoad() ?: break
                         try {
+                            val known = pagesOfKnownSize(pageNum)
+                            if (known.isNotEmpty()) {
+                                layOut(known)
+                                known.forEachIndexed { index, page ->
+                                    _pageInfos.emit(page)
+                                    // The viewer takes them on the main thread; let it draw in between.
+                                    if (index % PAGES_PER_FRAME == PAGES_PER_FRAME - 1) delay(FRAME_MILLIS)
+                                }
+                                continue
+                            }
                             val pageInfoFlags =
                                 if (
                                     isFormFillingEnabled() and
@@ -497,29 +534,7 @@ internal class PageLayoutManager(
                                 else PdfDocument.PAGE_INFO_EXCLUDE_FORM_WIDGETS
                             val pageMetadata = pdfDocument.getPageInfo(pageNum, pageInfoFlags)
 
-                            val size = Point(pageMetadata.width, pageMetadata.height)
-                            // Add the value to the model before emitting, and on the main thread
-                            withContext(Dispatchers.Main) {
-                                val anchorPage = visiblePages.lower
-                                val singleStrategy = layoutStrategy as? SinglePageLayoutStrategy
-                                val trackShift =
-                                    singleStrategy != null &&
-                                        pageNum < anchorPage &&
-                                        paginationModel.reach >= anchorPage
-                                val oldAnchorTop =
-                                    if (trackShift) singleStrategy.pageTopY(anchorPage) else 0f
-                                paginationModel.addPage(pageNum, size)
-                                layoutStrategy.setPagePositions(pageNum, size)
-                                pdfFormFillingState.addPageFormWidgetInfos(
-                                    pageNum,
-                                    pageMetadata.formWidgetInfos,
-                                )
-                                synchronized(loaderLock) { exactLoaded[pageNum] = true }
-                                if (trackShift) {
-                                    val deltaY = singleStrategy.pageTopY(anchorPage) - oldAnchorTop
-                                    if (deltaY != 0f) onPageShiftedAboveViewport?.invoke(deltaY)
-                                }
-                            }
+                            layOut(listOf(pageMetadata))
                             _pageInfos.emit(pageMetadata)
                         } catch (e: RemoteException) {
                             if (!e.isHandledRemoteException) throw e
@@ -539,7 +554,7 @@ internal class PageLayoutManager(
                     val hasMore = synchronized(loaderLock) {
                         dimensionLoaderJob = null
                         isActive &&
-                            (urgentQueue.isNotEmpty() || (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages))
+                            (requestedPages.isNotEmpty() || pagesInView.isNotEmpty() || (bgCursor <= bgTargetReach && bgCursor < paginationModel.numPages))
                     }
                     if (hasMore) ensureDimensionLoaderRunning()
                 }
@@ -551,6 +566,8 @@ internal class PageLayoutManager(
         internal const val DEFAULT_PREFETCH_RADIUS = 4
         private const val DEFAULT_PAGE_SPACING_PX = 20f
         private const val SINGLE_PAGE = 1
+        private const val PAGES_PER_FRAME = 64
+        private const val FRAME_MILLIS = 8L
         private const val TWO_PAGE = 2
 
         private fun createLayoutStrategy(

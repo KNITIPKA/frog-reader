@@ -146,10 +146,10 @@ internal class PdfReaderViewModel(
                     enqueue { repository.noteOpened(bookId) }
                 }
                 // Small first-page cover from the isolated renderer; never parse the PDF in-app.
-                // Yield briefly so cover rasterization never contends with the first visible page.
+                // Wait until the pages on the screen are surely drawn: the engine draws one picture at a time.
                 if (currentBook.coverFileName == null && currentBook.generatePdfCover) launch(Dispatchers.IO) {
                     try {
-                        delay(500)
+                        delay(COVER_DELAY_MILLIS)
                         val page = document.getPageInfo(0)
                         if (page.width <= 0 || page.height <= 0) return@launch
                         val scale = minOf(360f / page.width, 540f / page.height)
@@ -514,6 +514,8 @@ internal class PdfReaderViewModel(
         load()
     }
     companion object {
+        private const val COVER_DELAY_MILLIS = 2_000L
+
         fun factory(bookId: String) = viewModelFactory { initializer {
             val app = this[APPLICATION_KEY] as FrogReaderApp
             PdfReaderViewModel(app, app.bookRepository, app.settingsRepository, app.statsRepository, bookId,
