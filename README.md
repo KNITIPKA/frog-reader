@@ -7,7 +7,6 @@
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
 [![Download](https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4)
-[![Donate](https://img.shields.io/badge/Donate-Google%20%2F%20Apple%20Pay-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://send.monobank.ua/jar/25FVZDGSDN)
 [![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
@@ -15,6 +14,7 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Rust](https://img.shields.io/badge/Rust-CE422B?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Donate](https://img.shields.io/badge/Donate-Google%20%2F%20Apple%20Pay-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://send.monobank.ua/jar/25FVZDGSDN)
 
 [Changelog](CHANGELOG.md) · [All Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Report a Bug](https://github.com/KNITIPKA/frog-reader/issues)
 
