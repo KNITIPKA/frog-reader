@@ -10,10 +10,12 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -21,10 +23,13 @@ import android.graphics.Rect
 import android.net.Uri
 import android.util.Size
 import android.util.SparseArray
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfFeature
 import androidx.pdf.RenderParams
@@ -39,8 +44,11 @@ import androidx.pdf.view.PdfInitialViewport
 import androidx.pdf.view.PdfPageBitmapCache
 import androidx.pdf.view.PdfSharedCacheDocument
 import com.example.frogreader.data.AppTheme
+import com.example.frogreader.data.model.PdfToolbarAppearance
+import com.example.frogreader.ui.reader.pdf.PdfBottomBar
 import com.example.frogreader.ui.reader.pdf.PdfPageViewer
 import com.example.frogreader.ui.reader.pdf.PdfPageViewport
+import com.example.frogreader.ui.reader.pdf.pdfClosedBarHeight
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
 import java.util.concurrent.Executor
@@ -79,7 +87,47 @@ internal fun AppDriver.pdfViewer(theme: AppTheme) {
     shot("62_viewer_c_moved", settleMillis = 16)
     lift(x, y + .08f, settleMillis = 0)
     film("62_viewer_d_back", frames = 12, stepMillis = 32)
+    handleBesideOffer(theme)
     restart()
+}
+
+/** At the end of a book the handle stands beside the offer to finish it. A finger on it must not pull the panel out. */
+private fun AppDriver.handleBesideOffer(theme: AppTheme) {
+    val viewport = PdfPageViewport(PrintedPdf(150), PdfInitialViewport(pageIndex = 149, fallbackPageWidth = 400, fallbackPageHeight = 600))
+    var panelOpen = false
+    var clearance = 0
+    show {
+        FrogReaderTheme(theme) {
+            val context = LocalContext.current
+            val colors = readerColors(theme, MaterialTheme.colorScheme)
+            clearance = with(LocalDensity.current) { (pdfClosedBarHeight(false) + 4.dp).roundToPx() }
+            CompositionLocalProvider(LocalContext provides remember { OnScreen(context) }) {
+                Box(Modifier.fillMaxSize()) {
+                    PdfPageViewer(viewport, colors, IntSize.Zero, Modifier.fillMaxSize()) { true }
+                    PdfBottomBar(
+                        colors, PdfToolbarAppearance.SOLID, 149, 150, showCollapsedHandle = false, expandOnSwipe = true,
+                        offer = "Finish reading", onOffer = {}, onPageIndicator = {}, onSearch = {}, onPanelOpenChange = { panelOpen = it },
+                        panelFraction = remember { mutableFloatStateOf(0f) }, modifier = Modifier.align(Alignment.BottomCenter),
+                    ) { _, _ -> }
+                }
+            }
+        }
+    }
+    repeat(20) { if (viewport.nativeView == null) { settle(200); Thread.sleep(20) } }
+    val native = checkNotNull(viewport.nativeView) { "The viewer did not open" }
+    native.fastScrollVisibility = androidx.pdf.view.PdfView.FastScrollVisibility.ALWAYS_SHOW
+    native.setFastScrollTrackInsets(0, clearance)
+    native.scrollBy(0, 100_000)
+    settle(1_000)
+    shot("62_viewer_e_offer")
+    val handle = native.fastScrollVerticalThumbDrawable
+    val x = 1 - 40f / native.width
+    val y = handle.bounds.exactCenterY() / native.height
+    drag(x, y, y - .15f, lift = false)
+    check(android.R.attr.state_pressed in handle.state) { "The handle beside the offer was not taken" }
+    shot("62_viewer_f_offer_held", settleMillis = 16)
+    lift(x, y - .15f)
+    check(!panelOpen) { "The panel came out instead of the handle" }
 }
 
 /** The viewer asks for the display, which an activity here does not have. */

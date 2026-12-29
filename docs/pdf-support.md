@@ -491,7 +491,8 @@ always arrives at that end. Documents whose pages already have 12 dp of track ea
 exactly. While held the thumb stays under the finger; let go, it glides to the place of the page.
 A drag starts from the page itself, so touching the thumb moves nothing. The track ends above the closed bottom
 bar, or at the bottom of the screen while the bars are hidden. Holding the thumb does not change its end, so the
-thumb does not slide when it is let go at the end of a book.
+thumb does not slide when it is let go at the end of a book. Only the bar itself pulls its panel out: the space
+beside "Finish reading" above it belongs to the page and to the thumb.
 
 ## Zoom detail and pinch recognition — October 30, 2026
 

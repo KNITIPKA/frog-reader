@@ -307,11 +307,8 @@ internal fun PdfBottomBar(
     val denseOverPx = with(density) { 120.dp.toPx() }
     val searchDensity = animateFloatAsState(if (searchVisible) 1f else 0f, FrogMotion.fade(.004f), label = "pdfSearchDensity")
     val handleFullPx = with(density) { ReaderPanelHandleHeight.roundToPx() }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .then(if (searchVisible || scrubbing) Modifier else panelDrag),
-    ) {
+    Column(modifier.fillMaxWidth()) {
+        // The space beside the offer belongs to the page: the scroll handle stands there at the end of a book.
         if (offer != null && !panelOpen && !scrubbing && !searchVisible) {
             TextButton(
                 onClick = onOffer,
@@ -352,6 +349,7 @@ internal fun PdfBottomBar(
                 backdrop = backdrop,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (searchVisible) Modifier else panelDrag)
                     .onSizeChanged { size ->
                         val visiblePx = panelHeight.value.roundToInt().coerceAtLeast(0)
                         val frac = if (showCollapsedHandle) 1f
