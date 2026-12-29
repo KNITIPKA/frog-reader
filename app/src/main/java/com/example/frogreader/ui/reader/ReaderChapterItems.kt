@@ -88,25 +88,15 @@ internal fun prepareChapter(
         }
     }
     val repeatedCover = if (chapterIndex == 0) repeatedCoverIndex(cover, elements) else null
+    val floats = plan.readerFloats(itemOffset)
+    val floatRuns = plan.readerFloatRuns(elements, floats, itemOffset)
     val items = elements.mapIndexed { elementIndex, element ->
-        val plannedFloat = plan.floatByTarget[elementIndex]
         ReaderItem(
             chapterIndex = chapterIndex,
             element = element,
             publisherBoxes = plan.boxesByElement[elementIndex],
-            publisherFloat = plannedFloat?.let { float ->
-                ReaderPublisherFloat(
-                    side = float.side,
-                    style = float.style,
-                    contents = float.contents.map { content ->
-                        ReaderPublisherFloatContent(
-                            sourceItemIndex = itemOffset + content.sourceElementIndex,
-                            element = content.element,
-                            publisherBoxes = content.publisherBoxes,
-                        )
-                    },
-                )
-            },
+            publisherFloat = floats[elementIndex],
+            floatRun = floatRuns[elementIndex],
             suppressedByPublisherFloat = elementIndex in plan.suppressedElements,
             publisherClearBefore = plan.clearBefore[elementIndex],
             repeatsCover = elementIndex == repeatedCover,

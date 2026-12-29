@@ -707,6 +707,7 @@ internal fun ScrollReader(
                     itemIndex = index,
                     publisherBoxes = readerItem.publisherBoxes,
                     publisherFloat = readerItem.publisherFloat,
+                    floatRun = readerItem.floatRun,
                     toggledCollapsibleIds = toggledCollapsibleIds,
                     onToggleCollapsible = onToggleCollapsible,
                 )

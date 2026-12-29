@@ -72,6 +72,8 @@ internal class PublisherChapterPlan(
     val clearBefore: List<PublisherClear>,
     val floatByTarget: Map<Int, PlannedPublisherFloat>,
     val suppressedElements: Set<Int>,
+    /** By target: the end of the paragraphs that may flow around the float together with it. */
+    val floatFollowersEnd: Map<Int, Int> = emptyMap(),
 )
 
 /**
@@ -174,6 +176,7 @@ internal fun planPublisherChapter(
 
     val suppressed = linkedSetOf<Int>()
     val floats = linkedMapOf<Int, PlannedPublisherFloat>()
+    val floatLimits = HashMap<Int, Int>()
     val candidates = spans.asSequence()
         .filter { it.floatSide != null && it.startElement < it.endElementExclusive }
         .sortedWith(
@@ -229,7 +232,13 @@ internal fun planPublisherChapter(
         }
 
         floats[target] = PlannedPublisherFloat(side, span.style, contents)
+        floatLimits[target] = parent?.endElementExclusive ?: elements.size
         suppressed += sourceRange
+    }
+    val followersEnd = floats.mapValues { (target, float) ->
+        floatFollowersEnd(target, floatLimits.getValue(target), float.side, elements, boxesByElement, clearBefore) {
+            it in floats || it in suppressed
+        }
     }
 
     return PublisherChapterPlan(
@@ -237,6 +246,7 @@ internal fun planPublisherChapter(
         clearBefore = clearBefore,
         floatByTarget = floats,
         suppressedElements = suppressed,
+        floatFollowersEnd = followersEnd,
     )
 }
 
@@ -279,7 +289,7 @@ private fun ContentElement.isSupportedFloatContent(): Boolean = when (this) {
     is ContentElement.Table -> false
 }
 
-private fun PublisherClear.clears(side: PublisherFloatSide): Boolean = when (this) {
+internal fun PublisherClear.clears(side: PublisherFloatSide): Boolean = when (this) {
     PublisherClear.BOTH -> true
     PublisherClear.LEFT -> side == PublisherFloatSide.LEFT
     PublisherClear.RIGHT -> side == PublisherFloatSide.RIGHT

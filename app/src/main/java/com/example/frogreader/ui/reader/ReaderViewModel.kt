@@ -68,6 +68,8 @@ class ReaderItem(
     val publisherBoxes: List<ReaderPublisherBox> = emptyList(),
     /** Figure-like float rendered beside this paragraph. */
     val publisherFloat: ReaderPublisherFloat? = null,
+    /** Set on every paragraph that may stand beside the same floated figure, the one with [publisherFloat] included. */
+    val floatRun: ReaderFloatRun? = null,
     /** Source leaf retained for anchors/search but removed from normal flow. */
     val suppressedByPublisherFloat: Boolean = false,
     val publisherClearBefore: com.example.frogreader.data.model.PublisherClear =

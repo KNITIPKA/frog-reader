@@ -780,6 +780,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "book-quotes" to { bookQuotes(theme) },
         "footnotes" to { footnotes(theme) },
         "footnotes-book" to { footnotesInBook(app) },
+        "figures" to { figures(app) },
         "genres" to { genreTags(theme) },
         "canvas" to { canvasBoard(theme) },
         "insights" to { allInsights(theme) },

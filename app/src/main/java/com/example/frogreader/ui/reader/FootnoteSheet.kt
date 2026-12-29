@@ -203,6 +203,8 @@ private fun FootnoteText(
 ) {
     val document = note.document
     val plan = remember(document) { planPublisherChapter(document.elements, document.publisherBoxes) }
+    val floats = remember(plan) { plan.readerFloats(itemOffset = 0) }
+    val floatRuns = remember(plan) { plan.readerFloatRuns(document.elements, floats, itemOffset = 0) }
     val face = remember(document) { noteFace(document.elements) }
     // In line with the heading, whatever margins the page has.
     val cardSettings = remember(settings) { settings.copy(pageMarginDp = SideMargin) }
@@ -258,19 +260,8 @@ private fun FootnoteText(
                     itemIndex = index,
                     charStart = part?.first ?: 0,
                     publisherBoxes = boxes,
-                    publisherFloat = plan.floatByTarget[index]?.let { float ->
-                        ReaderPublisherFloat(
-                            side = float.side,
-                            style = float.style,
-                            contents = float.contents.map { content ->
-                                ReaderPublisherFloatContent(
-                                    sourceItemIndex = content.sourceElementIndex,
-                                    element = content.element,
-                                    publisherBoxes = content.publisherBoxes,
-                                )
-                            },
-                        )
-                    },
+                    publisherFloat = floats[index],
+                    floatRun = floatRuns[index],
                     toggledCollapsibleIds = toggled,
                     onToggleCollapsible = { boxId, _ -> toggled = if (boxId in toggled) toggled - boxId else toggled + boxId },
                 )

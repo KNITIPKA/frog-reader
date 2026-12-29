@@ -1275,6 +1275,7 @@ private fun PageView(
                 publisherBoxes = part.publisherBoxes,
                 publisherStartsElement = part.publisherStartsElement,
                 publisherEndsElement = part.publisherEndsElement,
+                belowSideBox = above?.sideBox != null && above.itemIndex == part.itemIndex,
                 toggledCollapsibleIds = toggledCollapsibleIds,
                 onToggleCollapsible = onToggleCollapsible,
                 collapsedBoxId = part.collapsedBoxId,

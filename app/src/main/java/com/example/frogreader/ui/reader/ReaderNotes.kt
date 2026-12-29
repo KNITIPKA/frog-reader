@@ -197,6 +197,7 @@ internal fun LinkedDocumentOverlay(
                     itemIndex = index,
                     publisherBoxes = readerItem.publisherBoxes,
                     publisherFloat = readerItem.publisherFloat,
+                    floatRun = readerItem.floatRun,
                     toggledCollapsibleIds = linkedToggledIds,
                     onToggleCollapsible = onToggleLinkedCollapsible,
                 )

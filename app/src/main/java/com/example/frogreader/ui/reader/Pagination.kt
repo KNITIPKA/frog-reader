@@ -70,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 35
+const val LAYOUT_ENGINE_VERSION = 36
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(
@@ -454,6 +454,10 @@ private suspend fun paginateLayout(
         )
         val publisherSideBoxPlans = HashMap<Int, SideBoxSpec?>()
 
+        fun floatRunPlan(run: ReaderFloatRun): FloatRunPlan? = run.plan(
+            measurer, spec.density, spec.settings, spec.fontSize, spec.bookFonts, spec.language, spec.contentWidthPx, spec.contentHeightPx,
+        )
+
         fun publisherSideBoxPlan(targetIndex: Int): SideBoxSpec? {
             if (publisherSideBoxPlans.containsKey(targetIndex)) {
                 return publisherSideBoxPlans[targetIndex]
@@ -465,6 +469,8 @@ private suspend fun paginateLayout(
                 publisherFloat == null
             ) {
                 null
+            } else if (target.floatRun != null) {
+                floatRunPlan(target.floatRun)?.boxes?.get(targetIndex)
             } else {
                 val geometry = publisherBoxGeometry(
                     boxes = ReaderMetrics.publisherBoxes(target.publisherBoxes, target.element, spec.settings),
@@ -516,6 +522,7 @@ private suspend fun paginateLayout(
                 floatTargetBySource[content.sourceItemIndex] = targetIndex
             }
             val plan = publisherSideBoxPlan(targetIndex)
+            val runHeightPx = target.floatRun?.let(::floatRunPlan)?.heightPx ?: 0
             val geometry = publisherBoxGeometry(
                 boxes = ReaderMetrics.publisherBoxes(target.publisherBoxes, target.element, spec.settings),
                 columnWidthPx = spec.contentWidthPx,
@@ -537,7 +544,7 @@ private suspend fun paginateLayout(
                     compositeHeightPx = plan?.compositeHeightPx,
                     verticalInsetsPx = verticalInsets,
                     pageHeightPx = spec.contentHeightPx,
-                )
+                ) || runHeightPx > spec.contentHeightPx
             ) {
                 normalFlowFloatTargets += targetIndex
                 publisherFloat.contents.forEach { content ->
@@ -756,6 +763,12 @@ private suspend fun paginateLayout(
                 closePage()
             }
 
+            // Paragraphs beside a figure stay on its page, where room for all of them is kept.
+            val floatRunPlan = item.floatRun?.takeIf {
+                spec.settings.bookStyles && it.targetIndex >= fromIndex && it.targetIndex !in normalFlowFloatTargets
+            }?.let(::floatRunPlan)
+            val followsFloat = floatRunPlan != null && item.publisherFloat == null && index in floatRunPlan.boxes
+
             val element = item.element
             val forcedBoxBreakBefore = item.publisherBoxes.any { box ->
                 box.startsAtElement && box.style.pageBreakBefore
@@ -812,6 +825,8 @@ private suspend fun paginateLayout(
             } else {
                 vTop.roundToPx() + vBottom.roundToPx()
             }
+            // A paragraph that goes on below its drop cap or figure has no gap there.
+            fun besidePaddingPx(endsElement: Boolean) = if (endsElement) baseVPaddingPx else baseVPaddingPx - vBottom.roundToPx()
             val markdownChrome = markdownBoxChrome(item.publisherBoxes, spec.toggledCollapsibleIds)
             val itemCollapsedBoxId = resolveCollapsedMarkdownBoxId(
                 publisherBoxes = item.publisherBoxes,
@@ -910,7 +925,7 @@ private suspend fun paginateLayout(
                                 markdownChrome.topExtraPx + markdownChrome.bottomExtraPx,
                             markdownChrome.minHeightPx,
                         )
-                        if (shouldMoveAvoidBlockToFreshPage(
+                        if (!followsFloat && shouldMoveAvoidBlockToFreshPage(
                                 breakInsideAvoid = avoidsBreak,
                                 pageHasOtherContent = pageHasParts,
                                 wholeHeightPx = wholeHeight,
@@ -977,6 +992,7 @@ private suspend fun paginateLayout(
                             addFloatImageAsBlock()
                         }
                         var sideBox = when {
+                            followsFloat -> floatRunPlan?.boxes?.get(index)
                             item.publisherFloat == null -> planSideBox(
                                 element, measurer, spec.density, spec.settings,
                                 itemFontSize, spec.bookFonts, spec.language, widthPx,
@@ -986,7 +1002,7 @@ private suspend fun paginateLayout(
                             else -> publisherSideBoxPlan(index)
                         }
                         if (sideBox != null) {
-                            val compositePadding = baseVPaddingPx + boxGeometry.topInsetPx +
+                            val compositePadding = besidePaddingPx(sideBox.besideEndChar >= fullText.length) + boxGeometry.topInsetPx +
                                 if (sideBox.besideEndChar >= fullText.length) {
                                     boxGeometry.bottomInsetPx
                                 } else {
@@ -1011,15 +1027,16 @@ private suspend fun paginateLayout(
                                 ?.minOfOrNull(ReaderPublisherFloatContent::sourceItemIndex)
                                 ?: index
                             val sideBoxEndsElement = sideBox.besideEndChar >= fullText.length
-                            val compositePadding = baseVPaddingPx + boxGeometry.topInsetPx +
+                            val compositePadding = besidePaddingPx(sideBoxEndsElement) + boxGeometry.topInsetPx +
                                 markdownChrome.topExtraPx +
                                 if (sideBoxEndsElement) boxGeometry.bottomInsetPx + markdownChrome.bottomExtraPx else 0
                             val compositeTotal = maxOf(
                                 sideBox.compositeHeightPx + compositePadding,
                                 markdownChrome.minHeightPx,
                             )
-                            if (compositeTotal > spec.contentHeightPx - usedPx &&
-                                pageHasParts
+                            val wantedHeight = if (item.publisherFloat != null) maxOf(compositeTotal, floatRunPlan?.heightPx ?: 0) else compositeTotal
+                            if (wantedHeight > spec.contentHeightPx - usedPx &&
+                                pageHasParts && !followsFloat
                             ) {
                                 closePage()
                             }
@@ -1078,7 +1095,8 @@ private suspend fun paginateLayout(
 
                         val elementCharStart = packBase + cursor
                         val publisherStartsElement = elementCharStart == 0
-                        val leadingPadding = baseVPaddingPx +
+                        val belowSideBox = packBase > 0 && cursor == 0 && pageHasParts
+                        val leadingPadding = baseVPaddingPx - (if (belowSideBox) vTop.roundToPx() else 0) +
                             if (publisherStartsElement) boxGeometry.topInsetPx + markdownChrome.topExtraPx else 0
                         val remaining = spec.contentHeightPx - usedPx - leadingPadding
 

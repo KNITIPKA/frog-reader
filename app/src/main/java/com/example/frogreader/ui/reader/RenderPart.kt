@@ -103,8 +103,11 @@ internal fun RenderPart(
     floatImagePath: String? = null,
     publisherBoxes: List<ReaderPublisherBox> = emptyList(),
     publisherFloat: ReaderPublisherFloat? = null,
+    floatRun: ReaderFloatRun? = null,
     publisherStartsElement: Boolean = true,
     publisherEndsElement: Boolean = true,
+    /** The rest of a paragraph right under its drop cap or figure, on the same page. */
+    belowSideBox: Boolean = false,
     /** Reading viewport for publisher vh image limits in scrolling mode. */
     viewportHeight: androidx.compose.ui.unit.Dp? = null,
     /** Shared collapsible fold-toggle state (`CALLOUT`, `DETAILS`, `PROPERTIES`). */
@@ -176,8 +179,8 @@ internal fun RenderPart(
     } else {
         0.dp
     }
-    val effectiveVTop = vTop + publisherTopInset
-    val effectiveVBottom = vBottom + publisherBottomInset + semanticBottomPadding
+    val effectiveVTop = (if (belowSideBox) 0.dp else vTop) + publisherTopInset
+    val effectiveVBottom = (if (sideBox != null && !publisherEndsElement) 0.dp else vBottom) + publisherBottomInset + semanticBottomPadding
     val publisherOwnsBackground = settings.bookStyles &&
         hasPublisherBoxBackground(publisherBoxes)
     val innermostSemanticBackground = semanticFrameBoxes.lastOrNull()?.boxMeta?.let { meta ->
@@ -499,6 +502,7 @@ internal fun RenderPart(
                     itemIndex = itemIndex,
                     footnotes = footnotes,
                     searchHighlight = searchHighlight,
+                    textColor = defaultTextColor,
                     modifier = Modifier.absolutePadding(
                         left = leftPadding,
                         top = effectiveVTop,
@@ -523,6 +527,8 @@ internal fun RenderPart(
                 val plan = remember(
                     element,
                     publisherFloat,
+                    floatRun,
+                    columnWidthPx,
                     widthPx,
                     viewportHeightPx,
                     density.density,
@@ -532,7 +538,10 @@ internal fun RenderPart(
                     language,
                     bookFonts,
                 ) {
-                    planSideBox(
+                    if (floatRun != null && settings.bookStyles) floatRun.plan(
+                        scrollMeasurer, density, settings, fontSize, bookFonts, language, columnWidthPx, viewportHeightPx,
+                    )?.boxes?.get(itemIndex)
+                    else planSideBox(
                         element, scrollMeasurer, density, settings, fontSize,
                         bookFonts, language, widthPx,
                         publisherFloat = publisherFloat,
@@ -604,6 +613,7 @@ internal fun RenderPart(
                                 itemIndex = itemIndex,
                                 footnotes = footnotes,
                                 searchHighlight = searchHighlight,
+                                textColor = defaultTextColor,
                             )
                             if (plan.besideEndChar < element.text.length) {
                                 val remainder = remember(

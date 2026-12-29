@@ -81,28 +81,18 @@ internal fun buildReaderReady(
     val linkedDocuments = content.linkedDocuments.mapValues { (_, document) ->
         val adjustedElements = document.elements.map(::adjusted)
         val plan = planPublisherChapter(adjustedElements, document.publisherBoxes)
+        val floats = plan.readerFloats(itemOffset = 0)
+        val floatRuns = plan.readerFloatRuns(adjustedElements, floats, itemOffset = 0)
         ReaderLinkedDocument(
             id = document.id,
             title = document.title,
             items = adjustedElements.mapIndexed { elementIndex, element ->
-                val plannedFloat = plan.floatByTarget[elementIndex]
                 ReaderItem(
                     chapterIndex = 0,
                     element = element,
                     publisherBoxes = plan.boxesByElement[elementIndex],
-                    publisherFloat = plannedFloat?.let { float ->
-                        ReaderPublisherFloat(
-                            side = float.side,
-                            style = float.style,
-                            contents = float.contents.map { content ->
-                                ReaderPublisherFloatContent(
-                                    sourceItemIndex = content.sourceElementIndex,
-                                    element = content.element,
-                                    publisherBoxes = content.publisherBoxes,
-                                )
-                            },
-                        )
-                    },
+                    publisherFloat = floats[elementIndex],
+                    floatRun = floatRuns[elementIndex],
                     suppressedByPublisherFloat = elementIndex in plan.suppressedElements,
                     publisherClearBefore = plan.clearBefore[elementIndex],
                 )

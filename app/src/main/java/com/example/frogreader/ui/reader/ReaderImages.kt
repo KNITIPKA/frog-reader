@@ -445,7 +445,7 @@ internal fun bookPageImageTargets(
                     widthPx = sideBox.boxWidthPx.coerceAtLeast(1),
                     heightPx = sideBox.boxHeightPx.coerceAtLeast(1),
                 )
-            } else if (sideBox.publisherFloat != null) {
+            } else if (sideBox.publisherFloat != null && sideBox.slice?.continues != true) {
                 targets += publisherFloatImageTargets(
                     publisherFloat = sideBox.publisherFloat,
                     containingWidthPx = exactTextWidthPx,

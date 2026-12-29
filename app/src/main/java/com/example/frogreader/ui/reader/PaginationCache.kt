@@ -66,6 +66,9 @@ object PaginationCache {
         val sbCapTop: Int = 0,
         val sbFloatHeights: List<Int>? = null,
         val sbStacked: Boolean = false,
+        val sbTextH: Int? = null,
+        /** [FloatSlice] in the order of its fields. */
+        val sbSlice: List<Int>? = null,
         // A float drawn as a plain block image (publisher formatting off).
         val fImg: String? = null,
         val pbStart: Boolean = true,
@@ -372,7 +375,11 @@ object PaginationCache {
         }
         val sideBox = if (part.sbBesideW > 0) {
             val floatHeights = part.sbFloatHeights.orEmpty()
-            val float = item.publisherFloat
+            val slice = part.sbSlice?.let {
+                if (it.size != 5 || it[2] < 0) return null
+                FloatSlice(it[0], it[1], it[2], it[3], it[4])
+            }
+            val float = item.publisherFloat ?: item.floatRun?.float?.takeIf { slice != null }
             if (element !is ContentElement.Paragraph || text == null ||
                 part.sbEnd !in part.start..element.text.length ||
                 part.sbW < 0 || part.sbH < 0 || part.sbCompH < 0 ||
@@ -394,6 +401,8 @@ object PaginationCache {
                 publisherFloat = float,
                 publisherFloatItemHeightsPx = floatHeights,
                 publisherStacked = part.sbStacked,
+                besideHeightPx = part.sbTextH ?: part.sbCompH,
+                slice = slice,
             )
         } else {
             if (part.sbBesideW != 0) return null
@@ -487,6 +496,8 @@ object PaginationCache {
                                 ?.publisherFloatItemHeightsPx
                                 ?.takeIf(List<Int>::isNotEmpty),
                             sbStacked = part.sideBox?.publisherStacked == true,
+                            sbTextH = part.sideBox?.run { besideHeightPx.takeIf { it != compositeHeightPx } },
+                            sbSlice = part.sideBox?.slice?.run { listOf(boxLeftPx, besideLeftPx, passedPx, abovePx, belowPx) },
                             fImg = part.floatImagePath,
                             pbStart = part.publisherStartsElement,
                             pbEnd = part.publisherEndsElement,
