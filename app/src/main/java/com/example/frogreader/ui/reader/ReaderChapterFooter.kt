@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -78,10 +80,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The same in both kinds of bars. The list, the chapter and the gear stand above the line of that chapter, which fills
- * from its first page to its last, with the chapters before and after it at the ends. What is left, written under the
- * name, always speaks of the same thing as the line. The number is a place in the whole book: pressed, it turns the line
- * into the line of the book, for going far.
+ * The same in both kinds of bars. The list, the chapter and the gear stand above the line, which fills
+ * from the first page to the last, with the chapters before and after it at the ends. What is left, written under the
+ * name, always speaks of the same thing as the line. The number is a place in the whole book. The line is that of the
+ * book, for going far; pressing the number turns it into the line of the chapter and back, and the choice stays.
  */
 @Composable
 internal fun ReaderChapterFooter(
@@ -118,6 +120,10 @@ internal fun ReaderChapterFooter(
     userScrollActive: Boolean = false,
     /** How far the gear has turned: it is geared to the panel it opens. */
     settingsTurn: () -> Float = { 0f },
+    showsBook: Boolean = true,
+    onShowsBook: (Boolean) -> Unit = {},
+    /** The middle of the number in the window. */
+    onNumberPlaced: (x: Float) -> Unit = {},
 ) {
     ReaderBarProgress(
         fraction = bookFraction,
@@ -140,6 +146,8 @@ internal fun ReaderChapterFooter(
         colors = colors,
         onSeek = onSeekBook,
         onOpenChapter = onOpenChapter,
+        showsBook = showsBook,
+        onShowsBook = onShowsBook,
         modifier = modifier,
     ) { shown ->
         val heading = remember(shown.chapter, shown.parents) { resolveReaderBottomBarHeading(shown.chapter, shown.parents) }
@@ -164,7 +172,7 @@ internal fun ReaderChapterFooter(
                     )
                 }
             }
-            ReaderBookNumber(shown, colors, progressValuesReady, recounting)
+            ReaderBookNumber(shown, colors, progressValuesReady, recounting, onNumberPlaced)
             ReaderChromeButton(
                 frogIcon(R.drawable.ic_fr_settings), stringResource(R.string.reader_settings), colors, onSettings, settingsSelected,
                 width = BarEndWidth, turn = settingsTurn,
@@ -233,7 +241,9 @@ private val BarEndWidth = 44.dp
 
 /** The place in the whole book. On a plate it can be pressed, and filled it says that the line now speaks of the book too. */
 @Composable
-private fun ReaderBookNumber(shown: ReaderPlaceShown, colors: ReaderColors, enabled: Boolean, recounting: Boolean) {
+private fun ReaderBookNumber(
+    shown: ReaderPlaceShown, colors: ReaderColors, enabled: Boolean, recounting: Boolean, onPlaced: (x: Float) -> Unit,
+) {
     val number: @Composable (Color) -> Unit = { ink ->
         val style = BarTitle.copy(fontSize = if (barIsCramped()) 11.sp else 14.sp, fontFeatureSettings = "tnum")
         Box(Modifier.graphicsLayer { alpha = shown.presence() }, Alignment.Center) {
@@ -250,7 +260,8 @@ private fun ReaderBookNumber(shown: ReaderPlaceShown, colors: ReaderColors, enab
     val onPlate by animateFloatAsState(if (shown.wholeBook) 1f else 0f, FrogMotion.fade(), label = "bookNumberInk")
     val label = stringResource(R.string.reader_line_shows_book)
     Box(
-        Modifier.heightIn(min = 48.dp).pressScale(source)
+        Modifier.onGloballyPositioned { onPlaced(it.positionInWindow().x + it.size.width / 2f) }
+            .heightIn(min = 48.dp).pressScale(source)
             .toggleable(shown.wholeBook, source, null, enabled, Role.Switch) { shown.onWholeBook.invoke(it) }
             .semantics { contentDescription = label },
         Alignment.Center,
@@ -362,12 +373,14 @@ private fun ReaderBarProgress(
     colors: ReaderColors,
     onSeek: (Float) -> Boolean,
     onOpenChapter: ((item: Int) -> Unit)?,
+    showsBook: Boolean,
+    onShowsBook: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     chapterHeader: @Composable (ReaderPlaceShown) -> Unit,
 ) {
     val hasChapters = chapters.size > 1
-    // Forgotten when the bars are put away: they always come back with the chapter.
-    var bookWanted by remember { mutableStateOf(false) }
+    // Changes under the finger, the setting follows.
+    var bookWanted by remember(showsBook) { mutableStateOf(showsBook) }
     val wholeBook = bookWanted || !hasChapters
     val haptics = LocalHapticFeedback.current
     var draft by remember { mutableStateOf<ReaderProgressDraft?>(null) }
@@ -514,6 +527,7 @@ private fun ReaderBarProgress(
                 onWholeBook = if (hasChapters) { wanted ->
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     bookWanted = wanted
+                    onShowsBook(wanted)
                 } else null,
             ),
         )

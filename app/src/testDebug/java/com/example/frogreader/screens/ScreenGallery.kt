@@ -53,6 +53,8 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         }
         val wanted = System.getProperty("frogreader.screens").orEmpty()
         val failures = mutableListOf<String>()
+        // Scenes show the bars as they are every day; "line-hint" asks for its first time itself.
+        readerHintSeen(app, true)
         AppDriver(output).use { driver ->
             scenarios.filterKeys { wanted == "all" || it in wanted.split(',') }.forEach { (name, scenario) ->
                 runCatching {
@@ -650,6 +652,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "reader-bars" to { readerBars(app) },
         "chapter-jumps" to { chapterJumps(app) },
         "reader-return" to { readerReturn(app) },
+        "line-hint" to { lineHint(app) },
         "chapter-marks" to { chapterMarks(app); chapterMarksWhole(theme) },
         "read-again" to { readAgain(app) },
         "book-end" to { bookEnd(app); bookEndWhole(app, theme) },

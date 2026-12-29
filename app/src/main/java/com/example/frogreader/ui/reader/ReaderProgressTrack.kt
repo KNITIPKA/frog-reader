@@ -25,10 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -148,6 +150,7 @@ private fun ReaderProgressLine(
     val marksTravel = remember { ReaderMarksTravel(marks) }
     marksTravel.moveTo(marks, seen = showsChapters)
     val marksDone = marksTravel.done
+    val shape = remember { Path() }
     LaunchedEffect(marksDone) { marksDone.animateTo(1f, FrogMotion.move(.002f)) }
     Canvas(
         // Material gives the track the room between the extreme places of the knob; the line reaches past them.
@@ -159,11 +162,19 @@ private fun ReaderProgressLine(
         val thick = LineThickness.toPx()
         fun x(dp: Float) = (dp.dp.toPx() - overhang).let { if (rtl) size.width - it else it }
 
-        fun stroke(from: Float, to: Float, color: Color) {
+        val risen = presence.value.coerceIn(0f, 1f)
+
+        /** [startRound] and [endRound] tell how round its ends are, from 0 for a straight cut to 1. */
+        fun stroke(from: Float, to: Float, color: Color, startRound: Float = 1f, endRound: Float = 1f) {
             if (to <= from) return
             val left = minOf(x(from), x(to))
             val length = abs(x(to) - x(from))
-            drawRoundRect(color, Offset(left, middle - thick / 2), Size(length, thick), CornerRadius(minOf(thick, length) / 2))
+            val round = minOf(thick, length) / 2
+            val atLeft = CornerRadius(round * if (rtl) endRound else startRound)
+            val atRight = CornerRadius(round * if (rtl) startRound else endRound)
+            shape.rewind()
+            shape.addRoundRect(RoundRect(Rect(Offset(left, middle - thick / 2), Size(length, thick)), atLeft, atRight, atRight, atLeft))
+            drawPath(shape, color)
         }
         fun chapter(part: Float, presence: Float) {
             if (presence <= 0f) return
@@ -171,17 +182,28 @@ private fun ReaderProgressLine(
             val progress = colors.progress.copy(alpha = colors.progress.alpha * presence)
             val track = colors.track.copy(alpha = colors.track.alpha * presence)
             if (!enabled) return stroke(rail.lineStart, rail.lineEnd, track)
-            val clear = ProgressKnobWidth / 2 + ProgressKnobGap
-            stroke(rail.lineStart, rail.knob - clear, progress)
-            stroke(rail.knob + clear, rail.lineEnd, track)
+            // Among chapters only their borders are gaps: there the line runs whole under the knob, or its chapter would look like two.
+            val apart = 1f - risen
+            val clear = (ProgressKnobWidth / 2 + ProgressKnobGap) * apart
+            stroke(rail.lineStart * apart, rail.knob - clear, progress, endRound = apart)
+            stroke(rail.knob + clear, width + (rail.lineEnd - width) * apart, track, startRound = apart)
+        }
+        fun knob(part: Float, presence: Float) {
+            if (presence <= 0f || !enabled) return
+            val rail = ReaderProgressRail.of(width, part + rest.value)
             // The knob of the chapter that is left sinks into its line, the other one rises out of it.
             val height = thick + (knobHeight.value.toPx() - thick) * presence
-            drawRoundRect(progress, Offset(x(rail.knob) - overhang, middle - height / 2), Size(2 * overhang, height), CornerRadius(overhang))
+            val color = colors.progress.copy(alpha = colors.progress.alpha * presence)
+            drawRoundRect(color, Offset(x(rail.knob) - overhang, middle - height / 2), Size(2 * overhang, height), CornerRadius(overhang))
         }
-        val risen = presence.value
+        fun knobs() {
+            knob(line.part, 1f - line.change)
+            knob(line.next, line.change)
+        }
         if (risen <= 0f) {
             chapter(line.part, 1f - line.change)
             chapter(line.next, line.change)
+            knobs()
             return@Canvas
         }
         // Cut out of the line itself, so that nothing stands out of it and the bar is seen through.
@@ -189,27 +211,22 @@ private fun ReaderProgressLine(
             canvas.saveLayer(Rect(-overhang, 0f, size.width + overhang, size.height), Paint())
             chapter(line.part, 1f - line.change)
             chapter(line.next, line.change)
-            val rail = ReaderProgressRail.of(width, line.shown + rest.value)
             val markWidth = MarkWidth.toPx()
             marksTravel.forEach(marksDone.value) { _, place, size ->
                 val at = ReaderProgressRail.of(width, place).knob
-                // The knob passes over them: near it they close, and there is no line under it.
-                val clear = (abs(at - rail.knob) - ProgressKnobWidth / 2 - ProgressKnobGap - MarkCrumb) / MarkDuck
-                val open = size * clear.coerceIn(0f, 1f) * readerMarkRise(risen, place, line.shown)
+                // The knob is drawn over them and hides the one it stands on. Closing them near it left specks of half-closed ones.
+                val open = size * readerMarkRise(risen, place, line.shown)
                 if (open > 0f) drawRect(
                     Color.Black, Offset(x(at) - markWidth / 2, middle - thick * open / 2), Size(markWidth, thick * open), blendMode = BlendMode.Clear,
                 )
             }
             canvas.restore()
+            knobs()
         }
     }
 }
 
 private val LineThickness = 6.dp
 private val MarkWidth = 1.5.dp
-/** Closer to the end of the line than this many dp a mark would only cut a crumb off it. */
-private const val MarkCrumb = 4f
-/** The way in dp on which it closes before that. */
-private const val MarkDuck = 1.5f
 private val KnobHeight = 20.dp
 private val KnobHeldHeight = 26.dp

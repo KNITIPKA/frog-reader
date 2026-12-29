@@ -20,6 +20,8 @@ class ReaderChapterMarksTest {
     @Test fun `every chapter but the first has a mark while there is room`() {
         assertEquals((1 until 38).toList(), readerChapterMarks(even(38), 280f).map { it.id })
         assertTrue(readerChapterMarks(even(1), 280f).isEmpty())
+        // Little Women with its 47 chapters and the pages around them, on an ordinary phone.
+        assertEquals((1 until 53).toList(), readerChapterMarks(even(53), 299f).map { it.id })
     }
 
     @Test fun `a crowded book shows its parts`() {
@@ -36,8 +38,13 @@ class ReaderChapterMarksTest {
     }
 
     @Test fun `short chapters side by side share a mark`() {
-        val chapters = ReaderBookChapters.ofPages(listOf(0, 1, 2, 3, 500), 1_000) { it }
-        assertEquals(listOf(1, 500), readerChapterMarks(chapters, 280f).map { it.id })
+        val chapters = ReaderBookChapters.ofPages(listOf(0, 400, 401, 402, 500), 1_000) { it }
+        assertEquals(listOf(400, 500), readerChapterMarks(chapters, 280f).map { it.id })
+    }
+
+    @Test fun `a mark at the very end of the line leaves no crumb`() {
+        val chapters = ReaderBookChapters.ofPages(listOf(0, 3, 500, 995), 1_000) { it }
+        assertEquals(listOf(500), readerChapterMarks(chapters, 280f).map { it.id })
     }
 
     @Test fun `a part that begins together with its chapter keeps its level`() {

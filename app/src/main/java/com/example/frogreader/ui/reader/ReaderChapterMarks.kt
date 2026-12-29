@@ -7,9 +7,11 @@ import kotlin.math.abs
 /** The beginning of a chapter on the line of the book. The [id] stays the same when the pages are counted anew. */
 internal data class ReaderChapterMark(val id: Int, val place: Float)
 
-/** Closer together than this on average, marks are a pattern and not a sign of anything. */
+/** Closer together than this on average, every chapter can no longer be told from the next one. */
+private const val ChapterRoom = 5f
+/** Marks of a ruler are not there to be counted, so they stand wider. */
 private const val MarkRoom = 7f
-/** Two short chapters in a row: one mark is enough. */
+/** Two short chapters in a row: one mark is enough. At an end of the line a mark would leave a crumb of it. */
 private const val MarkGap = 4f
 private val MarkSteps = intArrayOf(5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)
 
@@ -20,15 +22,15 @@ private val MarkSteps = intArrayOf(5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)
 internal fun readerChapterMarks(chapters: ReaderBookChapters, width: Float): List<ReaderChapterMark> {
     val all = (1 until chapters.size).filter { chapters.start(it) > 0f && chapters.start(it) < 1f }
     fun fits(count: Int) = count * MarkRoom <= width
-    val chosen = if (fits(all.size)) all else {
+    val chosen = if (all.size * ChapterRoom <= width) all else {
         val levels = all.map(chapters::level).distinct().sortedDescending().drop(1)
         levels.firstNotNullOfOrNull { level -> all.filter { chapters.level(it) <= level }.takeIf { it.size >= 3 && fits(it.size) } }
             ?: MarkSteps.firstOrNull { fits(all.size / it) }?.let { step -> all.filter { it % step == 0 } }.orEmpty()
     }
-    var last = Float.NEGATIVE_INFINITY
+    var last = 0f
     return chosen.mapNotNull { index ->
         val place = chapters.start(index)
-        if ((place - last) * width < MarkGap) null else {
+        if ((place - last) * width < MarkGap || (1f - place) * width < MarkGap) null else {
             last = place
             ReaderChapterMark(chapters.item(index), place)
         }

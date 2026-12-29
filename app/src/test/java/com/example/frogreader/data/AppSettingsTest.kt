@@ -44,6 +44,7 @@ class AppSettingsTest {
             assertEquals(false, it.pdfSidewaysLock)
             assertEquals(false, it.readerQuotesNewestFirst)
             assertEquals(false, it.readerBookmarksNewestFirst)
+            assertEquals("the line is that of the whole book", true, it.readerLineShowsBook)
         }
     }
 

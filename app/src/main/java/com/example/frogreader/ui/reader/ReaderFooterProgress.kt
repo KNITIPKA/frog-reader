@@ -50,6 +50,9 @@ internal fun ReaderFooterProgressHost(
     onSeekBook: (Float) -> Boolean,
     onOpenChapter: (item: Int) -> Unit,
     settingsTurn: () -> Float,
+    showsBook: Boolean,
+    onShowsBook: (Boolean) -> Unit,
+    onNumberPlaced: (x: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pageInfo = pagePosition.value
@@ -127,6 +130,9 @@ internal fun ReaderFooterProgressHost(
         onSeekBook = onSeekBook,
         onOpenChapter = onOpenChapter.takeIf { ready.epubOpening == null },
         settingsTurn = settingsTurn,
+        showsBook = showsBook,
+        onShowsBook = onShowsBook,
+        onNumberPlaced = onNumberPlaced,
         modifier = modifier,
     )
 }

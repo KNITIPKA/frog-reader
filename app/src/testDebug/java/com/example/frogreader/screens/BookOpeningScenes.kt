@@ -200,7 +200,10 @@ internal fun AppDriver.readerBars(app: FrogReaderApp) {
         shot("39_bars_${style.name.lowercase()}_contents")
     }
     settings { it.copy(readerChromeStyle = ReaderChromeStyle.FLOATING) }
+    // From the line of the chapter to that of the book.
+    settings { it.copy(readerLineShowsBook = false) }
     chapterLine(app)
+    settings { it.copy(readerLineShowsBook = true) }
     recounting(app)
     restart()
 }
@@ -250,6 +253,7 @@ private fun AppDriver.chapterLine(app: FrogReaderApp) {
         click("Previous chapter")
         settle(2_000)
         shot("${name}_e_previous")
+        settings { it.copy(readerLineShowsBook = false) }
     }
     runBlocking { listOf("piranesi", "dune").forEach { app.bookRepository.saveReaderSettings(it, ReaderSettings()) } }
 }

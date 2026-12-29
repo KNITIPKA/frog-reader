@@ -1299,7 +1299,7 @@ class IndexedReaderUiTest {
         val chapter = context.getString(R.string.reader_track_chapter)
         if (findDescription(chapter)?.isEnabled != true) tapCenter(scenario)
         await("progress control") { (findDescription(track) ?: findDescription(chapter))?.isEnabled == true }
-        // The line shows the chapter first; these tests speak in places of the whole book.
+        // The line may still be that of the chapter from the last test; these speak in places of the whole book.
         if (findDescription(track) == null) click(requireNotNull(findDescription(context.getString(R.string.reader_line_shows_book))))
         await("book progress control") { findDescription(track)?.isEnabled == true }
     }

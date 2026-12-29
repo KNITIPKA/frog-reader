@@ -272,6 +272,8 @@ data class AppSettings(
     val readerQuotesNewestFirst: Boolean = false,
     /** The same for its Bookmarks tab. */
     val readerBookmarksNewestFirst: Boolean = false,
+    /** The line in the bar of a book: the whole book or the chapter being read. */
+    val readerLineShowsBook: Boolean = true,
     val brightnessSwipeEnabled: Boolean = false,
     val autoHideReturnButton: Boolean = true,
     val showReaderLoadHud: Boolean = false,
@@ -555,6 +557,7 @@ class SettingsRepository(
         val expandReaderPanelsOnSwipe = booleanPreferencesKey("expand_reader_panels_on_swipe")
         val readerQuotesNewestFirst = booleanPreferencesKey("reader_quotes_newest_first")
         val readerBookmarksNewestFirst = booleanPreferencesKey("reader_bookmarks_newest_first")
+        val readerLineShowsBook = booleanPreferencesKey("reader_line_shows_book")
         val brightnessSwipeEnabled = booleanPreferencesKey("brightness_swipe_enabled")
         val autoHideReturnButton = booleanPreferencesKey("auto_hide_return_button")
         val showReaderLoadHud = booleanPreferencesKey("show_reader_load_hud")
@@ -778,6 +781,7 @@ class SettingsRepository(
         prefs[Keys.expandReaderPanelsOnSwipe] = updated.expandReaderPanelsOnSwipe
         prefs[Keys.readerQuotesNewestFirst] = updated.readerQuotesNewestFirst
         prefs[Keys.readerBookmarksNewestFirst] = updated.readerBookmarksNewestFirst
+        prefs[Keys.readerLineShowsBook] = updated.readerLineShowsBook
         prefs[Keys.brightnessSwipeEnabled] = updated.brightnessSwipeEnabled
         prefs[Keys.autoHideReturnButton] = updated.autoHideReturnButton
         prefs[Keys.showReaderLoadHud] = updated.showReaderLoadHud
@@ -892,6 +896,7 @@ class SettingsRepository(
             expandReaderPanelsOnSwipe = this[Keys.expandReaderPanelsOnSwipe] ?: defaults.expandReaderPanelsOnSwipe,
             readerQuotesNewestFirst = this[Keys.readerQuotesNewestFirst] ?: defaults.readerQuotesNewestFirst,
             readerBookmarksNewestFirst = this[Keys.readerBookmarksNewestFirst] ?: defaults.readerBookmarksNewestFirst,
+            readerLineShowsBook = this[Keys.readerLineShowsBook] ?: defaults.readerLineShowsBook,
             brightnessSwipeEnabled = this[Keys.brightnessSwipeEnabled] ?: defaults.brightnessSwipeEnabled,
             autoHideReturnButton = this[Keys.autoHideReturnButton] ?: defaults.autoHideReturnButton,
             showReaderLoadHud = this[Keys.showReaderLoadHud] ?: defaults.showReaderLoadHud,

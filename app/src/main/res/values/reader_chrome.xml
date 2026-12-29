@@ -21,4 +21,6 @@
     <!-- Said by TalkBack: the line of the bottom bar and the number that switches it. -->
     <string name="reader_track_chapter">Chapter</string>
     <string name="reader_line_shows_book">Progress through the whole book</string>
+    <!-- Shown once over the bar, pointing at the page number. -->
+    <string name="reader_line_hint">Tap to switch between the whole book and this chapter</string>
 </resources>

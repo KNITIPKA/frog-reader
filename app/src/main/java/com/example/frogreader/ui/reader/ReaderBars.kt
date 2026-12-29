@@ -467,7 +467,11 @@ internal fun ReaderBottomBar(
 
         // Read while measuring: the bar and its panel follow the finger without recomposing.
         val barWidth = remember { intArrayOf(0) }
+        val lineHint = rememberReaderLineHint(
+            possible = visible && progressValuesReady && bookChapters.size > 1 && !panelMounted && !showReturnButton,
+        )
         Column(readerBarFade().fillMaxWidth()) {
+            ReaderLineHintBubble(lineHint, colors)
             // Share chrome motion, but cancel the panel's upward growth for
             // the exiting button. It fades at its original position while
             // settings open immediately underneath it.
@@ -763,6 +767,12 @@ internal fun ReaderBottomBar(
                         },
                         // The gear is geared to its panel, under the finger too.
                         settingsTurn = { if (panelContent == BarPanel.SETTINGS) openness() * 180f else 0f },
+                        showsBook = appSettings.readerLineShowsBook,
+                        onShowsBook = { book ->
+                            lineHint.understood()
+                            onUpdateApp { it.copy(readerLineShowsBook = book) }
+                        },
+                        onNumberPlaced = { lineHint.target = it },
                         modifier = Modifier.onSizeChanged { footerPx = it.height.toFloat() },
                     )
                 }
