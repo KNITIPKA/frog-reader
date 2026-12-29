@@ -489,7 +489,8 @@ long book that turned ten pages a millimetre. A finger slower than 90 dp/s turns
 one faster than 480 dp/s moves through the whole document, and a quick move to an end of the track
 always arrives at that end. Documents whose pages already have 12 dp of track each follow the finger
 exactly. While held the thumb stays under the finger; let go, it glides to the place of the page.
-A drag starts from the page itself, so touching the thumb moves nothing.
+A drag starts from the page itself, so touching the thumb moves nothing. The track ends above the closed bottom
+bar even while the bar is hidden: held and let go, the end of a book is the same place.
 
 ## Zoom detail and pinch recognition — October 30, 2026
 

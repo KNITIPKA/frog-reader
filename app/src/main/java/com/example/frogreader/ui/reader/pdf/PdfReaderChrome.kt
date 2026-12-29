@@ -93,6 +93,13 @@ internal enum class PdfSearchMode { TEXT, PAGE }
 
 private val PdfToolbarHeight = 76.dp
 
+/** Height of the closed bottom bar with the system bar below it, the same whether the bar is shown or not. */
+@Composable
+internal fun pdfClosedBarHeight(showHandle: Boolean): Dp = with(LocalDensity.current) {
+    PdfToolbarHeight + (if (showHandle) ReaderPanelHandleHeight else 0.dp) +
+        WindowInsets.pdfControlsSafeInsets.getBottom(this).toDp()
+}
+
 internal val WindowInsets.Companion.pdfControlsSafeInsets: WindowInsets
     @Composable get() = systemBarsIgnoringVisibility.union(displayCutout)
 

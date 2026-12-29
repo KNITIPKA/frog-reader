@@ -1042,6 +1042,14 @@ internal fun PdfReadingSurface(
         }
 
         val systemBarsVisible = chrome || drawerOpen || panel != 0 || searchVisible || noteOpen
+        val scrollable = loadedViewer?.takeUnless { singlePage }
+        // The path of the scroll handle ends above the bottom bar even while the bar is away. It would otherwise grow
+        // when the handle is let go, and the handle would slide down from under the finger.
+        val restingBottom = with(LocalDensity.current) { (pdfClosedBarHeight(app.showCollapsedReaderHandle) + 4.dp).roundToPx() }
+        DisposableEffect(scrollable, restingBottom) {
+            scrollable?.setFastScrollTrackInsets(0, restingBottom)
+            onDispose { scrollable?.setFastScrollTrackInsets(0, 0) }
+        }
         PdfChromeOverlay(
             visible = chromeVisible,
             motion = chromeMotion,
@@ -1052,21 +1060,21 @@ internal fun PdfReadingSurface(
             var footerHeight by remember { mutableIntStateOf(0) }
             val density = LocalDensity.current
             val clearance = with(density) { 4.dp.roundToPx() }
-            loadedViewer?.takeUnless { singlePage }?.let { native ->
-                DisposableEffect(native) {
-                    onDispose { native.setFastScrollTrackInsets(0, 0) }
+            scrollable?.let { native ->
+                DisposableEffect(native, restingBottom) {
+                    onDispose { native.setFastScrollTrackInsets(0, restingBottom) }
                 }
-                LaunchedEffect(native, clearance, searchVisible, app.showPdfTopBar) {
+                LaunchedEffect(native, clearance, restingBottom, searchVisible, drawerOpen, app.showPdfTopBar) {
                     snapshotFlow {
                         val shown = progress.value
                         val headerShown = if (fastScrolling) 0f else shown
                         val top = if (app.showPdfTopBar) {
                             (headerHeight * headerShown).roundToInt().coerceAtLeast(0)
                         } else 0
-                        val footerShown = if (fastScrolling) 1f else shown
-                        val bottom = (footerHeight * footerShown).roundToInt()
-                        (if (top > 0) top + clearance else 0) to
-                            (if (bottom > 0) bottom + clearance else 0)
+                        // Only an open panel or the search take more. The offer to finish the book is in the middle.
+                        val bottom = if (fastScrolling || !(searchVisible || drawerOpen)) 0
+                            else (footerHeight * shown).roundToInt() + clearance
+                        (if (top > 0) top + clearance else 0) to maxOf(bottom, restingBottom)
                     }.collect { (top, bottom) -> native.setFastScrollTrackInsets(top, bottom) }
                 }
             }
