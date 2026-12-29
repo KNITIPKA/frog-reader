@@ -65,9 +65,6 @@ internal fun AppDriver.welcome(app: FrogReaderApp, theme: AppTheme) {
     shot("34_welcome_3")
     click("Continue")
     shot("34_welcome_4")
-    click("Support the project", settleMillis = 0)
-    shot("34_welcome_4_notice", 600)
-    settle(5_000)
     back()
     check(has("Continue")) { "Back did not return to the step before" }
     click("Continue")

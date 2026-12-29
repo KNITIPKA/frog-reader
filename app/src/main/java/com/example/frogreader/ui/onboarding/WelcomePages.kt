@@ -220,7 +220,7 @@ internal fun BetaPage(onOpenLink: (ContactLink) -> Unit) = WelcomePage(Arrangeme
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
     )
     val card = MaterialTheme.colorScheme.cardSurface
-    val rows = listOfNotNull(ContactLinks.issues, ContactLinks.channel, ContactLinks.donate)
+    val rows = listOf(ContactLinks.issues, ContactLinks.channel, ContactLinks.donate)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             ContactLinks.direct.forEachIndexed { index, link ->

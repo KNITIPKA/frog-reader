@@ -5,20 +5,13 @@ import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
-import com.example.frogreader.BuildConfig
 import com.example.frogreader.R
 
-/**
- * Where the project takes donations. Put the address here and the button appears in Settings, About
- * and at the end of the first-launch setup. Until then only debug builds show it.
- */
-internal val DonateUrl: String? = null
-
-/** A place to write to or to look at. A null [uri] is one that has no address yet. */
+/** A place to write to or to look at. */
 internal data class ContactLink(
     @StringRes val title: Int,
     @StringRes val subtitle: Int?,
-    val uri: String?,
+    val uri: String,
     @DrawableRes val icon: Int,
 )
 
@@ -52,22 +45,19 @@ internal object ContactLinks {
         R.string.settings_about_channel, R.string.settings_about_channel_subtitle, "https://t.me/frogreader", R.drawable.ic_fr_megaphone,
     )
 
-    /** Null while there is nowhere to send people, except in debug builds, where it shows how it will look. */
-    val donate: ContactLink? = donateLink(DonateUrl, BuildConfig.DEBUG)
+    /** The project's jar at monobank. */
+    val donate = ContactLink(
+        R.string.contact_donate, R.string.contact_donate_subtitle, "https://send.monobank.ua/jar/25FVZDGSDN", R.drawable.ic_fr_heart,
+    )
 }
-
-internal fun donateLink(url: String?, debug: Boolean): ContactLink? =
-    if (url == null && !debug) null
-    else ContactLink(R.string.contact_donate, R.string.contact_donate_subtitle, url, R.drawable.ic_fr_heart)
 
 /** Opens [link] in the app that knows it. Returns the message to show when that did not work. */
 @StringRes
 internal fun Context.openContact(link: ContactLink): Int? {
-    val uri = link.uri ?: return R.string.contact_no_address
-    val intent = if (uri.startsWith("mailto:")) {
-        Intent(Intent.ACTION_SENDTO, uri.toUri()).putExtra(Intent.EXTRA_SUBJECT, getString(R.string.settings_about_email_subject))
+    val intent = if (link.uri.startsWith("mailto:")) {
+        Intent(Intent.ACTION_SENDTO, link.uri.toUri()).putExtra(Intent.EXTRA_SUBJECT, getString(R.string.settings_about_email_subject))
     } else {
-        Intent(Intent.ACTION_VIEW, uri.toUri())
+        Intent(Intent.ACTION_VIEW, link.uri.toUri())
     }
     return if (runCatching { startActivity(intent) }.isSuccess) null else R.string.settings_link_failed
 }

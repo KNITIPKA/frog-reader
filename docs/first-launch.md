@@ -8,7 +8,7 @@ phone (from 360×640 dp):
    Material You colours. The whole app changes at once.
 3. **How you read**: Floating or Classic bars, Pages or Scroll, paging with the volume keys.
 4. **This is Beta 5** (the name of the release): how to reach the author, GitHub Issues, the Telegram channel
-   and, once there is a link, Support the project.
+   and Support the project.
 
 The steps are pages of one pager: they turn with the buttons and with a finger, and
 the back gesture returns to the previous one. There is no Skip. Everything chosen here
@@ -64,9 +64,7 @@ without a window, makes the UI thread wait, so compare the CPU time of the threa
 ## Contacts and the donate link
 
 `ui/settings/ContactLinks.kt` keeps every address once, for the last screen and for
-Settings → About. `DonateUrl` is null until the page exists: release builds then show no
-donate row, debug builds show it and say that the link is missing. Setting the constant
-is all it takes to turn it on in both places.
+Settings → About. Support the project opens the monobank jar in the browser or in the bank's app.
 
 ## Saving
 

@@ -132,7 +132,7 @@ internal fun ColumnScope.AboutContent(
     }
 
     AboutSection(R.string.settings_about_project)
-    AboutLinks(listOfNotNull(ContactLinks.repository, ContactLinks.releases, ContactLinks.donate), onOpenLink)
+    AboutLinks(listOf(ContactLinks.repository, ContactLinks.releases, ContactLinks.donate), onOpenLink)
     AboutSection(R.string.settings_about_updates)
     AboutLinks(listOf(ContactLinks.channel), onOpenLink)
 
