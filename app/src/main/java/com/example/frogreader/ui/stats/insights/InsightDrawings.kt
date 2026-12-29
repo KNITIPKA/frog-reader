@@ -15,8 +15,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import com.example.frogreader.ui.stats.cloud
+import com.example.frogreader.ui.stats.fade
+import com.example.frogreader.ui.stats.pine
+import com.example.frogreader.ui.stats.reflection
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -32,15 +36,15 @@ internal val LeafRed = Color(0xFFC0453C)
 internal class SkyTone(val hour: Float, val top: Color, val low: Color, val land: Color)
 
 private val SkyTones = listOf(
-    SkyTone(0f, Color(0xFF0B0F2B), Color(0xFF2A2F66), Color(0xFF0C1029)),
+    SkyTone(0f, Color(0xFF0B0F2B), Color(0xFF3D547D), Color(0xFF0C1029)),
     SkyTone(4.5f, Color(0xFF16204A), Color(0xFF5A4A86), Color(0xFF141836)),
     SkyTone(6.5f, Color(0xFF4A6AA5), Color(0xFFFFB98A), Color(0xFF2C3A5C)),
-    SkyTone(9f, Color(0xFF4C9BD1), Color(0xFFCDEBF2), Color(0xFF22604F)),
-    SkyTone(15f, Color(0xFF3E92CF), Color(0xFFBFE4EE), Color(0xFF256350)),
-    SkyTone(18f, Color(0xFF5170B5), Color(0xFFFFC27F), Color(0xFF3A4562)),
-    SkyTone(20f, Color(0xFF3A2F6E), Color(0xFFF0826E), Color(0xFF2A2148)),
-    SkyTone(22f, Color(0xFF14183F), Color(0xFF4B3F7D), Color(0xFF12142F)),
-    SkyTone(24f, Color(0xFF0B0F2B), Color(0xFF2A2F66), Color(0xFF0C1029)),
+    SkyTone(9f, Color(0xFF638E9A), Color(0xFFFFDDA3), Color(0xFF21434A)),
+    SkyTone(15f, Color(0xFF639AA8), Color(0xFFFAE8BE), Color(0xFF203F47)),
+    SkyTone(18f, Color(0xFF506580), Color(0xFFFFC27F), Color(0xFF3A4562)),
+    SkyTone(20f, Color(0xFF584063), Color(0xFFF0826E), Color(0xFF2A2148)),
+    SkyTone(22f, Color(0xFF14183F), Color(0xFF565589), Color(0xFF12142F)),
+    SkyTone(24f, Color(0xFF0B0F2B), Color(0xFF3D547D), Color(0xFF0C1029)),
 )
 
 internal fun skyTone(hour: Float): SkyTone {
@@ -56,52 +60,42 @@ internal fun DrawScope.sky(w: Float, h: Float, minute: Int) {
     val tone = skyTone(hour)
     val low = tone.low
     val land = tone.land
-    val ground = h - 68
-    drawRect(Brush.verticalGradient(listOf(tone.top, low), 0f, ground + 10), size = Size(w, h))
+    val horizon = h - 56
+    drawRect(fade(0f, horizon, tone.top, low), size = Size(w, h))
     val day = hour in 5.5f..20f
+    val along = if (day) (hour - 5.5f) / 14.5f else (hour - 20f).mod(24f) / 9.5f
+    val center = if (w > 210) .63f else .47f
+    val at = Offset(w * (center + (along - .5f) * .36f), horizon - 25 - sin(along * PI.toFloat()) * (horizon - 50))
+    val light = Color(0xFFFFEAC0)
     if (day) {
-        val along = (hour - 5.5f) / 14.5f
-        val at = Offset(w * (.22f + .6f * along), ground + 4 - sin(along * PI.toFloat()) * (ground - 26))
-        halo(Color(0xFFFFF2C2), .75f, at, 62f)
-        drawCircle(Color(0xFFFFF4CF), 15f, at)
-        // Never over the sun.
-        val aside = if (at.x < w / 2) 1 else -1
-        cloud(at + Offset(aside * minOf(w * .36f, 84f), -at.y * .35f), 44f, Color.White, .85f)
+        drawCircle(light, 15f, at)
+        cloud(Offset(if (at.x < w * .48f) w * .76f else w * .21f, 19f), minOf(51f, w * .32f), PhotoPaper, .81f)
     } else {
         val random = Random(minute)
-        // Up at dusk, highest at one, down before dawn.
-        val along = ((hour - 20f).mod(24f)) / 9.5f
-        val at = Offset(w * (.3f + .5f * along), ground - 14 - sin(along * PI.toFloat()) * (ground - 38))
-        repeat((w / 7).toInt()) {
-            val star = Offset(random.nextFloat() * w, random.nextFloat() * (ground - 8))
-            val radius = .5f + random.nextFloat() * .8f
-            val alpha = .35f + random.nextFloat() * .6f
-            if ((star - at).getDistance() > 24) drawCircle(Color.White, radius, star, alpha)
+        repeat((w / 8).toInt()) {
+            val star = Offset(random.nextFloat() * w, 4 + random.nextFloat() * (horizon - 18))
+            if ((star - at).getDistance() > 20) drawCircle(PhotoPaper, .42f + random.nextFloat() * .6f, star, .68f)
         }
-        halo(Color(0xFFFFEFC4), .4f, at, 56f)
-        crescent(at, 15f, Color(0xFFFFF0C9))
+        crescent(at, 13f, light)
     }
-    drawPath(hill(w, h, ground + 4, 13f, .2f), lerp(low, land, .7f))
-    drawPath(hill(w, h, ground + 13, 6f, .75f), land)
-    if (!day) {
-        // Somebody's window.
-        val x = w - 40
-        drawRect(lerp(land, Color.Black, .35f), Offset(x, ground + 5), Size(19f, 14f))
-        drawPath(polygon(x - 3, ground + 6, x + 9.5f, ground - 4, x + 22, ground + 6), lerp(land, Color.Black, .5f))
-        halo(Color(0xFFFFCB6B), .5f, Offset(x + 9, ground + 12), 20f)
-        drawRect(Color(0xFFFFDC8F), Offset(x + 6, ground + 9), Size(7f, 6f))
-    } else for ((x, height) in listOf(w - 46 to 17f, w - 34 to 24f, w - 23 to 15f)) {
-        drawPath(polygon(x - height * .3f, ground + 20, x, ground + 20 - height, x + height * .3f, ground + 20), lerp(land, Color.Black, .25f))
+    ridge(w, h, horizon - 17, 10f, .34f, lerp(low, land, .4f), lerp(low, land, .31f), lerp(low, land, .55f))
+    val far = lerp(low, land, .7f)
+    ridge(w, h, horizon - 5, 6f, .61f, far, far, far)
+    drawRect(fade(horizon, h, lerp(low, land, .54f), land), Offset(0f, horizon), Size(w, h - horizon))
+    reflection(at.x, horizon, 35f, light)
+    val hill = Path().apply {
+        moveTo(0f, horizon - 13)
+        cubicTo(w * .47f, horizon - 6, w * .51f, h, w, h - 11)
+        lineTo(w, h)
+        lineTo(0f, h)
+        close()
     }
-}
-
-private fun hill(w: Float, h: Float, y: Float, rise: Float, phase: Float) = Path().apply {
-    moveTo(0f, h)
-    lineTo(0f, y + rise * sin(phase * 6.28f))
-    val steps = 24
-    for (step in 1..steps) lineTo(w * step / steps, y + rise * sin((phase + step / steps.toFloat() * .8f) * 6.28f))
-    lineTo(w, h)
-    close()
+    drawPath(hill, land)
+    val near = lerp(land, Color.Black, .23f)
+    drawPath(polygon(w, horizon - 11, w * .8f, horizon + 6, w * .68f, horizon + 9, w, horizon + 11), near)
+    for ((x, height) in listOf(1f to 50f, 10f to 36f, 17f to 28f, 24f to 19f, 33f to 13f)) pine(w - x, horizon + 3, height, near)
+    // Keep the lettering on a quiet, dark foreground, even in the narrow half-pictures.
+    drawRect(Brush.horizontalGradient(listOf(land, land.copy(alpha = 0f)), w * .30f, w * .83f), Offset(0f, horizon + 1), Size(w, h - horizon))
 }
 
 internal fun polygon(vararg xy: Float) = Path().apply {
@@ -109,9 +103,6 @@ internal fun polygon(vararg xy: Float) = Path().apply {
     for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i + 1])
     close()
 }
-
-private fun DrawScope.halo(color: Color, alpha: Float, at: Offset, radius: Float) =
-    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * .3f), color.copy(alpha = 0f)), at, radius), radius, at)
 
 internal fun DrawScope.crescent(at: Offset, radius: Float, color: Color) = drawPath(
     Path.combine(
@@ -139,29 +130,47 @@ internal fun DrawScope.nights(w: Float, h: Float, count: Int) {
     val radius = minOf(w, h) / 2
     drawCircle(Brush.verticalGradient(listOf(Color(0xFF0E1236), Color(0xFF3E3A7C)), 0f, h), radius, middle)
     crescent(middle, radius * .36f, Color(0xFFFFEDBE))
-    val shown = count.coerceAtMost(16)
+    val shown = if (count <= 12) count else 0
     repeat(shown) { index ->
         val turn = -PI / 2 + index * 2 * PI / shown
-        star(middle + Offset((cos(turn) * radius * .74f).toFloat(), (sin(turn) * radius * .74f).toFloat()), if (shown > 10) 4f else 5.5f, Color(0xFFFFD979))
+        star(middle + Offset((cos(turn) * radius * .74f).toFloat(), (sin(turn) * radius * .74f).toFloat()), minOf(radius * .17f, radius * 1.86f / shown), Color(0xFFFFD979))
     }
 }
 
-/** A watch face with [minutes] of its hour filled. */
-internal fun DrawScope.watch(ink: InsightInk, side: Float, minutes: Int) {
-    val middle = Offset(side / 2, side / 2)
-    val radius = side / 2
+/** An elapsed-minute hand, with a second, shorter hand for sessions over an hour. */
+internal fun DrawScope.watch(ink: InsightInk, side: Float, seconds: Long) {
+    val middle = Offset(side / 2, side * .54f)
+    val radius = side * .425f
+    val minutes = (seconds / 60f).coerceAtLeast(1f)
+    val angle = minutes.mod(60f) * 6
+    drawRoundRect(ink.accent, Offset(middle.x - side * .1f, 0f), Size(side * .2f, side * .12f), CornerRadius(2f))
     drawCircle(ink.faint, radius, middle)
-    val inner = radius * .8f
-    drawArc(ink.accent, -90f, minutes * 6f, true, middle - Offset(inner, inner), Size(inner * 2, inner * 2))
-    for (mark in 0 until 12) rotate(mark * 30f, middle) {
-        drawLine(ink.soft, Offset(middle.x, radius * .04f), Offset(middle.x, radius * .14f), 1.6f, StrokeCap.Round)
+    drawCircle(ink.label, radius, middle, style = Stroke(side * .045f))
+    if (minutes <= 60) {
+        drawArc(ink.soft, -90f, minutes * 6, true, middle - Offset(radius, radius), Size(radius * 2, radius * 2))
     }
-    drawCircle(ink.card, radius * .09f, middle)
+    for (mark in 0 until 12) rotate(mark * 30f, middle) {
+        val length = if (mark % 3 == 0) .64f else .76f
+        drawLine(ink.label, middle - Offset(0f, radius * .88f), middle - Offset(0f, radius * length), 1.4f, StrokeCap.Round)
+    }
+    if (minutes > 60) rotate(minutes / 2, middle) {
+        drawLine(ink.text, middle, middle - Offset(0f, radius * .45f), side * .06f, StrokeCap.Round)
+    }
+    rotate(angle, middle) {
+        drawLine(ink.text, middle + Offset(0f, radius * .16f), middle - Offset(0f, radius * .7f), side * .04f, StrokeCap.Round)
+    }
+    drawCircle(ink.text, radius * .11f, middle)
 }
 
 /** A fan of so many chapters. */
 internal fun DrawScope.chapters(ink: InsightInk, w: Float, h: Float, count: Int) {
-    val shown = count.coerceAtMost(10)
+    if (count > 10) {
+        openBook(ink, Offset(w / 2, h * .59f), w * .42f)
+        val corner = Offset(w / 2, h * .31f)
+        drawPath(polygon(corner.x, corner.y, corner.x + 21, corner.y - 21, corner.x + 21, corner.y - 4), ink.accent)
+        return
+    }
+    val shown = count
     val spread = 50f
     val foot = Offset(w * .45f, h * 1.06f)
     repeat(shown) { index ->
@@ -177,20 +186,26 @@ internal fun DrawScope.chapters(ink: InsightInk, w: Float, h: Float, count: Int)
     }
 }
 
-/** A speedometer from 100 to 450 words a minute. */
+/** The same words-per-minute scale in the pace and warm-up cards. */
 internal fun DrawScope.dial(ink: InsightInk, w: Float, h: Float, pace: Int) {
-    val middle = Offset(w / 2, h * .56f)
-    val radius = minOf(w, h) / 2 - 5
-    val box = middle - Offset(radius, radius) to Size(radius * 2, radius * 2)
-    val part = ((pace - 100) / 350f).coerceIn(.03f, 1f)
-    val pen = Stroke(9f, cap = StrokeCap.Round)
-    drawArc(ink.faint, 150f, 240f, false, box.first, box.second, style = pen)
-    drawArc(ink.accent, 150f, 240f * part, false, box.first, box.second, style = pen)
-    rotate(150f + 240f * part, middle) {
-        drawPath(polygon(middle.x, middle.y - 4, middle.x + radius - 12, middle.y, middle.x, middle.y + 4), ink.text)
+    val middle = Offset(w / 2, h * .61f)
+    val radius = minOf(w, h) * .44f
+    val at = middle - Offset(radius, radius)
+    val face = Size(radius * 2, radius * 2)
+    val part = (pace / 500f).coerceIn(0f, 1f)
+    val pen = Stroke(radius * .19f, cap = StrokeCap.Round)
+    drawArc(ink.faint, 150f, 240f, false, at, face, style = pen)
+    drawArc(ink.accent, 150f, 240f * part, false, at, face, style = pen)
+    repeat(11) { index ->
+        rotate(150f + index * 24, middle) {
+            drawLine(ink.label, middle + Offset(radius * .69f, 0f), middle + Offset(radius * .8f, 0f), 1.3f, StrokeCap.Round)
+        }
     }
-    drawCircle(ink.text, 6f, middle)
-    drawCircle(ink.card, 2.2f, middle)
+    rotate(150f + 240f * part, middle) {
+        drawPath(polygon(middle.x, middle.y - 3, middle.x + radius * .78f, middle.y, middle.x, middle.y + 3), ink.text)
+    }
+    drawCircle(ink.text, 4f, middle)
+    drawCircle(ink.card, 1.7f, middle)
 }
 
 private fun bubble(left: Float, top: Float, right: Float, bottom: Float, tail: Float) = Path().apply {
@@ -220,61 +235,6 @@ internal fun DrawScope.paragraph(ink: InsightInk, w: Float, h: Float, part: Floa
     }
 }
 
-internal fun DrawScope.flame(ink: InsightInk, w: Float, h: Float, part: Float, hot: Boolean) {
-    val height = (h - 8) * part
-    val middle = w / 2
-    fun tongue(size: Float, color: Color) {
-        val top = h - 6 - height * size
-        val half = height * size * .4f
-        drawPath(
-            Path().apply {
-                moveTo(middle + half * .1f, top)
-                cubicTo(middle + half * .25f, top + half * .8f, middle + half, h - 6 - half * 1.5f, middle + half, h - 6 - half * .8f)
-                cubicTo(middle + half, h - 6 - half * .1f, middle + half * .5f, h - 6, middle, h - 6)
-                cubicTo(middle - half * .5f, h - 6, middle - half, h - 6 - half * .1f, middle - half, h - 6 - half * .8f)
-                cubicTo(middle - half, h - 6 - half * 1.4f, middle - half * .5f, h - 6 - half * 1.5f, middle - half * .4f, top + half * 1.05f)
-                cubicTo(middle - half * .1f, top + half * 1.0f, middle + half * .1f, top + half * .5f, middle + half * .1f, top)
-                close()
-            }, color,
-        )
-    }
-    drawOval(ink.faint, Offset(middle - w * .46f, h - 11), Size(w * .92f, 10f))
-    tongue(1f, if (hot) ink.accent else ink.soft)
-    tongue(.62f, if (hot) lerp(ink.accent, ink.card, .45f) else lerp(ink.soft, ink.card, .45f))
-    tongue(.3f, ink.light)
-}
-
-/** The way through a book, with its last fifth going down or up. */
-internal fun DrawScope.slope(ink: InsightInk, w: Float, h: Float, down: Boolean) {
-    val turn = w * .68f
-    val level = if (down) 44f else h - 34
-    val end = if (down) h - 16 else 30f
-    drawPath(
-        Path().apply {
-            moveTo(0f, level + 5)
-            cubicTo(w * .22f, level - 6, w * .45f, level + 5, turn, level)
-            cubicTo(w * .8f, level, w * .84f, end, w, end)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }, ink.fill,
-    )
-    // A book on a sledge, or carried up the hill.
-    val at = if (down) Offset(w * .835f, (level + end) / 2 - 7) else Offset(w * .82f, (level + end) / 2 - 2)
-    rotate(if (down) 38f else -42f, at) {
-        drawRoundRect(ink.text, at + Offset(-17f, -19f), Size(36f, 16f), CornerRadius(3f))
-        drawRoundRect(ink.card, at + Offset(-12f, -15.5f), Size(31f, 9f), CornerRadius(1f))
-        for (row in 0..1) drawLine(ink.soft, at + Offset(-10f, -12.5f + row * 3), at + Offset(18f, -12.5f + row * 3), 1f)
-        if (down) {
-            drawLine(ink.text, at + Offset(-20f, -1f), at + Offset(21f, -1f), 2.4f, StrokeCap.Round)
-            for (row in 0..2) drawLine(ink.soft, at + Offset(-52f + row * 7, -21f + row * 8), at + Offset(-27f, -21f + row * 8), 2.4f, StrokeCap.Round)
-        }
-    }
-    // Where the last fifth begins.
-    drawLine(ink.text, Offset(turn, level), Offset(turn, level - 26), 2f, StrokeCap.Round)
-    drawPath(polygon(turn, level - 27, turn - 17, level - 21, turn, level - 15), ink.text)
-}
-
 internal fun DrawScope.chapterPage(ink: InsightInk, w: Float, h: Float) {
     val left = w / 2 - 41
     drawRoundRect(ink.soft, Offset(left + 6, 7f), Size(82f, h - 9), CornerRadius(8f))
@@ -301,30 +261,76 @@ internal fun DrawScope.chapterPage(ink: InsightInk, w: Float, h: Float) {
 
 /** The end of one chapter, a bookmark, and the beginning of the next. */
 internal fun DrawScope.chapterBreak(ink: InsightInk, w: Float, h: Float) {
-    val left = w / 2 - 42
-    drawRoundRect(ink.faint, Offset(left, 0f), Size(84f, h), CornerRadius(8f))
-    fun line(y: Float, to: Float) = drawLine(ink.soft, Offset(left + 11, y), Offset(left + to, y), 3f, StrokeCap.Round)
-    line(11f, 73f)
-    line(19f, 73f)
-    line(27f, 40f)
-    // The bookmark sticks out of the page, as it does out of a book.
-    drawPath(polygon(left - 6, 37f, w, 37f, w - 6, 43.5f, w, 50f, left - 6, 50f), ink.accent)
-    line(77f, 73f)
-    line(85f, 73f)
+    val left = w / 2 - 36
+    val sheet = Size(72f, h - 5)
+    drawRoundRect(ink.soft, Offset(left + 4, 5f), sheet, CornerRadius(4f))
+    drawRoundRect(ink.faint, Offset(left, 0f), sheet, CornerRadius(4f))
+    drawRoundRect(ink.soft, Offset(left, 0f), sheet, CornerRadius(4f), Stroke(1f))
+    fun line(y: Float, to: Float) = drawLine(ink.soft, Offset(left + 9, y), Offset(left + to, y), 2f, StrokeCap.Round)
+    line(10f, 63f)
+    line(16f, 63f)
+    line(22f, 35f)
+    // A cloth ribbon with a tucked end and two short folds.
+    drawPath(polygon(left, 31f, left - 5, 35f, left, 42f), ink.soft)
+    drawPath(polygon(left - 5, 35f, w - 5, 35f, w - 10, 40.5f, w - 5, 46f, left - 5, 46f), ink.accent)
+    drawLine(ink.card, Offset(left - 3, 43.5f), Offset(w - 12, 43.5f), .6f, alpha = .7f)
+    line(76f, 63f)
+    line(82f, 63f)
+}
+
+/** The fore-edge of the page the forecast is printed on. */
+internal fun DrawScope.pageEdge(ink: InsightInk, w: Float, h: Float) {
+    drawRect(lerp(ink.card, ink.faint, .64f), size = Size(w, h))
+    repeat(3) { i ->
+        drawRect(ink.card, Offset(0f, i * 2.5f), Size(w, 1.8f))
+    }
+    drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .14f), Color.Transparent), 7f, 14f),
+        Offset(0f, 7f), Size(w, 7f))
+}
+
+/** Woven bookmark with a fishtail cut. Leave the central strip solid for the type. */
+internal fun DrawScope.bookmark(ink: InsightInk, w: Float, h: Float, last: Boolean) {
+    val cloth = if (last) lerp(ink.fill, ink.text, .28f) else ink.fill
+    val cut = minOf(9f, w * .23f)
+    val outline = Path().apply {
+        moveTo(0f, 0f)
+        lineTo(w, 0f)
+        lineTo(w, h)
+        lineTo(w / 2, h - cut)
+        lineTo(0f, h)
+        close()
+    }
+    translate(1f, 2f) { drawPath(outline, Color.Black, alpha = .13f) }
+    drawPath(outline, cloth)
+    clipPath(outline) {
+        drawRect(Brush.horizontalGradient(
+            0f to Color.Black.copy(alpha = .15f), .08f to Color.White.copy(alpha = .12f),
+            .16f to Color.Transparent, .84f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f),
+            endX = w,
+        ), size = Size(w, h))
+        if (w >= 15f) for (x in listOf(2.6f, w - 2.6f)) {
+            drawLine(ink.card, Offset(x, 0f), Offset(x, h), .7f, alpha = .5f)
+        }
+        drawRect(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = .24f), .65f to Color.White.copy(alpha = .12f),
+            1f to Color.Transparent, endY = 8f,
+        ), size = Size(w, 8f))
+    }
 }
 
 /** How much of the whole, from the left. */
 internal fun DrawScope.bar(ink: InsightInk, w: Float, h: Float, part: Float, strong: Boolean = true) {
     drawRoundRect(ink.faint, size = Size(w, h), cornerRadius = CornerRadius(h / 2))
-    drawRoundRect(if (strong) ink.accent else ink.soft, size = Size((w * part).coerceAtLeast(h), h), cornerRadius = CornerRadius(h / 2))
+    val length = w * part.coerceIn(0f, 1f)
+    if (length > 0f) drawRoundRect(if (strong) ink.accent else ink.soft, size = Size(length, h), cornerRadius = CornerRadius(minOf(h, length) / 2))
 }
 
 internal fun DrawScope.ring(ink: InsightInk, w: Float, h: Float, part: Float) {
-    val radius = minOf(w, h) / 2 - 7
+    val radius = minOf(w, h) * .435f
     val middle = Offset(w / 2, h / 2)
     val box = middle - Offset(radius, radius) to Size(radius * 2, radius * 2)
-    drawCircle(ink.faint, radius, middle, style = Stroke(12f))
-    drawArc(ink.accent, -90f, 360f * part, false, box.first, box.second, style = Stroke(12f, cap = if (part >= .995f) StrokeCap.Butt else StrokeCap.Round))
+    drawCircle(ink.faint, radius, middle, style = Stroke(radius * .255f))
+    drawArc(ink.accent, -90f, 360f * part, false, box.first, box.second, style = Stroke(radius * .255f, cap = StrokeCap.Butt))
     openBook(ink, middle, radius * .62f)
 }
 
@@ -342,98 +348,76 @@ private fun DrawScope.openBook(ink: InsightInk, at: Offset, half: Float) {
 
 /** An arrow that leaves the book and comes back into it. */
 internal fun DrawScope.turnedBack(ink: InsightInk, w: Float, h: Float) {
-    val middle = Offset(w / 2, h / 2)
-    val at = middle + Offset(34f, 30f)
-    drawCircle(ink.card, 21f, at)
-    drawCircle(ink.accent, 18f, at)
-    drawArc(ink.card, -150f, 270f, false, at - Offset(8f, 8f), Size(16f, 16f), style = Stroke(3f, cap = StrokeCap.Round))
-    val tip = at + Offset(-7.4f, -3.6f)
-    drawPath(polygon(tip.x - 5, tip.y - 6.5f, tip.x + 6.5f, tip.y + .5f, tip.x - 4.5f, tip.y + 5), ink.card)
+    val at = Offset(w - 20, h - 20)
+    drawCircle(ink.card, 20f, at)
+    drawCircle(ink.fill, 17f, at)
+    drawArc(ink.card, -90f, 180f, false, at - Offset(7f, 6f), Size(14f, 13f), style = Stroke(2.6f, cap = StrokeCap.Round))
+    drawLine(ink.card, at + Offset(0f, 7f), at + Offset(-6f, 7f), 2.6f, StrokeCap.Round)
+    drawLine(ink.card, at - Offset(0f, 6f), at - Offset(8f, 6f), 2.6f)
+    for (dy in listOf(-2f, -10f)) drawLine(ink.card, at + Offset(-8f, -6f), at + Offset(-4f, dy), 2.6f, StrokeCap.Round)
 }
 
 internal fun DrawScope.lens(ink: InsightInk, w: Float, h: Float) {
-    val radius = w * .35f
+    val radius = w * .337f
     val middle = Offset(w * .38f, h * .38f)
-    drawLine(ink.text, middle + Offset(radius * .8f, radius * .8f), Offset(w - 7, h - 7), 10f, StrokeCap.Round)
+    drawLine(ink.text, middle + Offset(radius * .8f, radius * .8f), Offset(w - 5, h - 5), w * .126f, StrokeCap.Round)
     drawCircle(ink.faint, radius, middle)
-    drawCircle(ink.accent, radius, middle, style = Stroke(6f))
+    drawCircle(ink.accent, radius, middle, style = Stroke(w * .063f))
+    drawArc(ink.text, 208f, 45f, false, middle - Offset(radius, radius), Size(radius * 2, radius * 2), style = Stroke(1.4f))
 }
 
-/** Paper tabs between the pages, one for every highlight. */
-internal fun DrawScope.tabs(w: Float, h: Float, count: Int, dark: Boolean) {
-    val shown = count.coerceAtMost(12)
-    val colors = if (dark) listOf(0xFFF5C34B, 0xFFF08A9A, 0xFF7FC4F2, 0xFF8FD6A4) else listOf(0xFFF2B32E, 0xFFE8697F, 0xFF4BA3DE, 0xFF5DB57A)
-    val step = (h - 24) / shown
-    repeat(shown) { index ->
-        drawRoundRect(Color(colors[index % 4]), Offset(w / 2 + 20, 12 + index * step + step * .12f), Size(26f + (index * 5 % 7), step * .76f), CornerRadius(2f))
-    }
-}
-
-/** Books by one author on a shelf. */
-internal fun DrawScope.shelf(ink: InsightInk, w: Float, h: Float, books: Int) {
-    val shown = books.coerceAtMost(7)
-    val width = minOf(17f, (w - 8) / shown)
-    val random = Random(12)
-    val left = (w - width * shown) / 2
-    val floor = h - 9
-    repeat(shown) { index ->
-        val height = (h - 14) * (.76f + random.nextFloat() * .24f)
-        val color = listOf(ink.accent, ink.soft, lerp(ink.accent, ink.text, .45f))[index % 3]
-        rotate(if (index == shown - 1 && shown < 5) 9f else 0f, Offset(left + index * width, floor)) {
-            drawRoundRect(color, Offset(left + index * width + .8f, floor - height), Size(width - 1.6f, height), CornerRadius(2.5f))
-            for (y in listOf(.14f, .2f, .82f)) drawRect(ink.card, Offset(left + index * width + .8f, floor - height * (1 - y)), Size(width - 1.6f, 2f), alpha = .75f)
+/** A tab per passage. Above twelve, use the highlighter itself instead of a false count. */
+internal fun DrawScope.tabs(ink: InsightInk, w: Float, h: Float, count: Int) {
+    if (count > 12) {
+        val at = Offset(w - 18f, h / 2)
+        rotate(18f, at) {
+            drawRoundRect(ink.fill, at - Offset(7f, 38f), Size(14f, 66f), CornerRadius(3f))
+            drawRoundRect(ink.soft, at - Offset(7f, 36f), Size(14f, 12f), CornerRadius(2f))
+            drawRect(ink.card, at + Offset(-7f, 23f), Size(14f, 2f))
+            drawPath(polygon(at.x - 6, at.y + 28, at.x + 6, at.y + 28, at.x + 3, at.y + 36, at.x - 3, at.y + 36), ink.text)
+            drawRect(ink.accent, at + Offset(-3f, 36f), Size(6f, 4f))
+        }
+    } else {
+        val colors = if (ink.isDark) listOf(0xFFF5C34B, 0xFFF08A9A, 0xFF7FC4F2, 0xFF8FD6A4) else listOf(0xFFF2B32E, 0xFFE8697F, 0xFF4BA3DE, 0xFF5DB57A)
+        val step = (h - 24) / count
+        repeat(count) { index ->
+            drawRoundRect(Color(colors[index % 4]), Offset(w / 2 + 29, 12 + index * step + step * .12f), Size(15f + index * 3 % 5, step * .76f), CornerRadius(1.3f))
         }
     }
-    drawRoundRect(ink.text, Offset(0f, floor), Size(w, 5f), CornerRadius(2.5f))
 }
 
-/** One spine for every book, over the whole width. */
-internal fun DrawScope.longShelf(ink: InsightInk, w: Float, h: Float, books: Int) {
-    val shown = books.coerceIn(1, 40)
-    val random = Random(5)
-    // No two spines are alike, and together they fill the shelf.
-    val thick = List(shown) { .75f + random.nextFloat() * .5f }
-    val unit = w / thick.sum()
+/** The narrow and full shelves share the same cloth, gilt bands and inset spine labels. */
+internal fun DrawScope.shelf(ink: InsightInk, w: Float, h: Float, books: Int) {
+    val random = Random(5 + books)
+    val thickness = List(books) { .8f + random.nextFloat() * .4f }
+    val unit = minOf(w / thickness.sum(), h * .34f)
     val floor = h - 5
-    val colors = listOf(ink.accent, ink.soft, lerp(ink.accent, ink.text, .45f), lerp(ink.accent, ink.card, .35f))
-    var x = 0f
-    thick.forEachIndexed { index, part ->
+    val colors = listOf(ink.accent, lerp(ink.accent, ink.card, .36f), ink.fill, ink.soft)
+    var x = (w - thickness.sum() * unit) / 2
+    thickness.forEachIndexed { index, part ->
         val width = part * unit
-        val height = floor * (.72f + random.nextFloat() * .28f)
-        val color = colors[(index * 3 + index / 4) % 4]
-        drawRoundRect(color, Offset(x + .8f, floor - height), Size(width - 1.6f, height), CornerRadius(2.5f))
-        for (y in if (index % 3 == 0) listOf(.12f, .18f, .84f) else listOf(.14f, .8f))
-            drawRect(ink.card, Offset(x + .8f, floor - height * (1 - y)), Size(width - 1.6f, 2f), alpha = .7f)
+        val height = floor * (.70f + random.nextFloat() * .28f)
+        val color = colors[(index * 3 + index / 5) % 4]
+        val top = floor - height
+        val spine = width - 1.2f
+        drawRoundRect(color, Offset(x + .6f, top), Size(spine, height), CornerRadius(1.75f))
+        drawRect(ink.card, Offset(x + .6f, top + 1), Size(spine * .2f, height - 1), alpha = .2f)
+        val bands = when (index % 3) {
+            0 -> listOf(.1f, .16f, .84f, .9f)
+            1 -> listOf(.1f, .85f)
+            else -> listOf(.2f, .72f, .8f)
+        }
+        for (y in bands) drawRect(ink.card, Offset(x + .6f, top + height * y), Size(spine, 1.1f), alpha = .68f)
+        if (width >= 10f && index % 3 != 2) {
+            drawRect(ink.card, Offset(x + .2f * width, top + height * .28f), Size(.6f * width, height * .24f), alpha = .67f)
+            for (i in 0..2) drawRect(color, Offset(x + .32f * width, top + height * (.335f + i * .055f)), Size(.36f * width, .8f))
+        }
         x += width
     }
-    drawRoundRect(ink.text, Offset(0f, floor), Size(w, 5f), CornerRadius(2.5f))
+    drawRoundRect(ink.label, Offset(0f, floor), Size(w, 3.5f), CornerRadius(1.75f))
 }
 
-/** Every day a small square: those this book took, and those a book usually takes. */
-internal fun DrawScope.days(ink: InsightInk, w: Float, h: Float, days: Int, usual: Int) {
-    val most = maxOf(days, usual)
-    // Weeks for a book of many months.
-    val unit = if (most > 84) (most + 83) / 84 else 1
-    val all = (most + unit - 1) / unit
-    val own = ((days + unit - 1) / unit).coerceAtLeast(1)
-    val normal = (usual + unit - 1) / unit
-    var columns = 7
-    // Weeks, as long as they fit.
-    while ((all + columns - 1) / columns * minOf(w / columns, 32f) > h) columns++
-    // A lone square in the last row looks like a mistake.
-    columns = (columns..columns + 3).minBy { (it - all % it) % it }
-    val step = minOf(w / columns, h / ((all + columns - 1) / columns), 32f)
-    val rows = (all + columns - 1) / columns
-    val top = (h - rows * step) / 2
-    repeat(all) { index ->
-        val at = Offset(index % columns * step + 1.5f, top + index / columns * step + 1.5f)
-        val box = Size(step - 3, step - 3)
-        drawRoundRect(if (index < own) ink.accent else ink.faint, at, box, CornerRadius(step * .24f))
-        if (own > normal && index == normal - 1) drawRoundRect(ink.text, at, box, CornerRadius(step * .24f), Stroke(2f))
-    }
-}
-
-/** One book, and the next one on the same shelf, with leaves of the calendar for the days between them. */
+/** One book, and the next one on the same shelf, with a calendar when there was a gap. */
 internal fun DrawScope.gap(ink: InsightInk, w: Float, h: Float, days: Int) {
     val floor = h - 6
     val book = w * if (days > 0) .2f else .3f
@@ -442,19 +426,16 @@ internal fun DrawScope.gap(ink: InsightInk, w: Float, h: Float, days: Int) {
         drawRoundRect(color, Offset(x, floor - height), Size(book, height), CornerRadius(3f))
         for (y in listOf(.16f, .24f)) drawRect(ink.card, Offset(x, floor - height * (1 - y)), Size(book, 2f), alpha = .75f)
     }
-    val leaves = days.coerceAtMost(3)
-    val side = w * .42f
-    repeat(leaves) { index ->
-        val back = leaves - 1 - index
-        val at = Offset(w / 2 - side / 2 + back * 2.5f - (leaves - 1) * 1.25f, floor - side - 2 - back * 4f)
-        val leaf = Path().apply { addRoundRect(RoundRect(Rect(at, Size(side, side)), CornerRadius(4f))) }
+    if (days > 0) {
+        val side = w * .45f
+        val at = Offset(w / 2 - side / 2, floor - side - 3)
+        val leaf = Path().apply { addRoundRect(RoundRect(Rect(at, Size(side, side)), CornerRadius(3f))) }
         clipPath(leaf) {
             drawRect(PhotoPaper, at, Size(side, side))
             drawRect(LeafRed, at, Size(side, side * .3f))
-            if (back == 0) for (row in 0..1) for (column in 0..2)
-                drawCircle(PhotoInk, side * .065f, at + Offset(side * (.25f + column * .25f), side * (.52f + row * .24f)), alpha = .7f)
+            for (row in 0..1) for (column in 0..2)
+                drawCircle(PhotoInk, side * .06f, at + Offset(side * (.25f + column * .25f), side * (.52f + row * .24f)), alpha = .7f)
         }
-        if (back > 0) drawPath(leaf, ink.card, style = Stroke(1f))
     }
     drawRoundRect(ink.text, Offset(0f, floor), Size(w, 5f), CornerRadius(2.5f))
 }

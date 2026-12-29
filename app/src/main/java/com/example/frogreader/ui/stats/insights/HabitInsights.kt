@@ -40,8 +40,8 @@ private fun ReaderFacts.usualHour(): Insight? {
     return Insight(
         InsightKind.USUAL_HOUR, surprise(share * 16, 12.0) * confidence(recent.size, 8), R.string.insight_hour_eyebrow,
         Phrase(R.string.insight_hour_title),
-        Phrase(R.string.insight_hour_note, inside, recent.size, clock(from), clock(from + 60)),
-        Figure.Sky(listOf(Figure.Sky.View(from + 30, Phrase(R.string.insight_value, clock(from + 30))))),
+        Phrase(R.string.insight_hour_note, inside, recent.size),
+        Figure.Sky(listOf(Figure.Sky.View(from + 30, Phrase(R.string.insight_time_range, clock(from), clock(from + 60))))),
     )
 }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -16,8 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,7 +68,7 @@ internal fun Phrase.text(): String {
 /** Colors of one card, all made of the hue of its topic and the card of the theme. */
 @Immutable
 internal class InsightInk(scheme: ColorScheme, color: FolderColor) {
-    val card: Color = scheme.folderSurface(color, scheme.cardSurface)
+    val card: Color = lerp(scheme.cardSurface, scheme.folderSurface(color, scheme.cardSurface), .76f)
     val accent: Color = scheme.folderAccent(color)
     /** The accent, strong enough for small letters. */
     val label: Color = lerp(accent, scheme.onSurface, .4f)
@@ -79,8 +80,6 @@ internal class InsightInk(scheme: ColorScheme, color: FolderColor) {
     val faint: Color = lerp(card, accent, .18f)
     val text: Color = scheme.onSurface
     val quiet: Color = lerp(scheme.onSurfaceVariant, scheme.onSurface, .25f)
-    /** The heart of a flame: the lightest there is in either kind of theme. */
-    val light: Color = if (isDark) scheme.onSurface else card
 }
 
 /** Facts about the reader, the first of them the largest. */
@@ -91,9 +90,9 @@ internal fun InsightGroup(
     covers: Map<String, File?>,
     onSeen: (InsightKind) -> Unit,
     onOpen: ((Insight, bookId: String) -> Unit)?,
-) {
+) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     // Half a card is too narrow for large letters.
-    val large = LocalDensity.current.fontScale > 1.3f
+    val large = LocalDensity.current.fontScale > 1.15f || maxWidth < 340.dp
     val rows = remember(insights, large) { insightRows(insights).let { rows -> if (large) rows.flatten().map(::listOf) else rows } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         rows.forEachIndexed { index, row ->
@@ -154,14 +153,25 @@ private fun InsightCard(
             ),
     ) {
         when {
+            figure is Figure.Finish -> CompositionLocalProvider(LocalDensity provides pictureDensity) {
+                scene.Finish(figure) {
+                    CompositionLocalProvider(LocalDensity provides density) { InsightWords(insight, ink, leading) }
+                }
+            }
             figure.frame == Frame.WIDE -> Column {
                 InsightWords(insight, ink, leading, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp))
-                CompositionLocalProvider(LocalDensity provides pictureDensity) { scene.Wide(figure) }
+                CompositionLocalProvider(LocalDensity provides pictureDensity) {
+                    if (figure.hasScene) {
+                        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).clip(RoundedCornerShape(14.dp))) {
+                            scene.Wide(figure)
+                        }
+                    } else scene.Wide(figure)
+                }
             }
             half -> Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Eyebrow(insight, ink, Modifier.weight(1f))
-                    Box(Modifier.size(60.dp)) {
+                    Box(Modifier.size(52.dp)) {
                         CompositionLocalProvider(LocalDensity provides pictureDensity) { scene.Small(figure) }
                     }
                 }
@@ -169,7 +179,7 @@ private fun InsightCard(
             }
             else -> Row(Modifier.padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 InsightWords(insight, ink, leading, Modifier.weight(1f))
-                Box(if (figure.frame == Frame.SMALL) Modifier.size(76.dp) else Modifier.size(100.dp, 96.dp)) {
+                Box(if (figure.frame == Frame.SMALL) Modifier.size(68.dp) else Modifier.size(100.dp, 96.dp)) {
                     CompositionLocalProvider(LocalDensity provides pictureDensity) { scene.Small(figure) }
                 }
             }
@@ -179,7 +189,7 @@ private fun InsightCard(
 
 @Composable
 private fun Eyebrow(insight: Insight, ink: InsightInk, modifier: Modifier = Modifier) = Text(
-    stringResource(insight.eyebrow), modifier, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = .7.sp,
+    stringResource(insight.eyebrow), modifier, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = .9.sp,
     fontWeight = FontWeight.Bold, color = ink.label,
 )
 
@@ -188,12 +198,12 @@ private fun InsightWords(insight: Insight, ink: InsightInk, leading: Boolean, mo
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (eyebrow) Eyebrow(insight, ink)
         Text(
-            insight.title.text(), fontSize = if (leading) 22.sp else 17.sp, lineHeight = if (leading) 27.sp else 22.sp,
-            fontWeight = if (leading) FontWeight.Bold else FontWeight.SemiBold, color = ink.text, maxLines = 4, overflow = TextOverflow.Ellipsis,
+            insight.title.text(), fontSize = if (leading) 21.sp else 18.sp, lineHeight = if (leading) 26.sp else 23.sp,
+            fontWeight = if (leading) FontWeight.Bold else FontWeight.SemiBold, color = ink.text, maxLines = 6, overflow = TextOverflow.Ellipsis,
             style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
         )
         insight.note?.let {
-            Text(it.text(), fontSize = 12.5.sp, lineHeight = 17.sp, color = ink.quiet, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(it.text(), fontSize = 13.sp, lineHeight = 18.sp, color = ink.quiet, maxLines = 5, overflow = TextOverflow.Ellipsis)
         }
     }
 }

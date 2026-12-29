@@ -101,7 +101,10 @@ class InsightFinderTest {
 
     @Test fun `an hour that reaches over midnight is one hour`() {
         val rows = (20 downTo 1).map { day -> if (day % 2 == 0) slice("a", at(day, 23, 45), 10) else slice("a", at(day, 0, 15), 10) }
-        assertEquals(listOf<Any>(20, 20, "23:40", "00:40"), facts(rows, books = arrayOf(book("a"))).all().getValue(InsightKind.USUAL_HOUR).note?.args)
+        val card = facts(rows, books = arrayOf(book("a"))).all().getValue(InsightKind.USUAL_HOUR)
+        assertEquals(listOf(20, 20), card.note?.args)
+        val view = (card.figure as Figure.Sky).views.single()
+        assertEquals(Phrase(R.string.insight_time_range, "23:40", "00:40"), view.value)
     }
 
     @Test fun `a book finished in a rush shows in the pace of its last pages`() {
@@ -110,7 +113,11 @@ class InsightFinderTest {
         }
         val books = listOf("a", "b", "c").map { book(it, progress = 1f, status = ReadingStatus.FINISHED) }.toTypedArray()
         val end = facts(rows, books = books).all().getValue(InsightKind.LAST_FIFTH)
-        assertEquals(Figure.Slope(down = true, Phrase(R.string.insight_times, "1.7")), end.figure)
+        val chart = end.figure as Figure.Fifths
+        assertEquals(5, chart.speeds.size)
+        assertTrue(chart.faster)
+        assertEquals(30.0 / 18.0, chart.speeds.last() / chart.speeds.first(), .001)
+        assertEquals(Phrase(R.string.insight_times, "1.7"), chart.times)
     }
 
     @Test fun `books read side by side are counted by calendar weeks`() {
@@ -153,10 +160,18 @@ class InsightFinderTest {
         val rows = (1..10).flatMap { listOf(slice("a", at(it, 23), 10), slice("b", at(it, 13), 40)) }
         val found = facts(rows, log = log, books = arrayOf(book("a", quotes = quotes), book("b"), book("c"))).all()
         assertEquals("c", found.getValue(InsightKind.QUICKEST_OR_LONGEST).bookId)
+        assertEquals(Figure.Days(3, 21), found.getValue(InsightKind.QUICKEST_OR_LONGEST).figure)
         assertEquals(Figure.Gap(1), found.getValue(InsightKind.BETWEEN_BOOKS).figure)
-        assertEquals(22, found.getValue(InsightKind.WHERE_DROPPED).title.args.single())
+        assertEquals(Figure.LeftAt(.22f), found.getValue(InsightKind.WHERE_DROPPED).figure)
         assertEquals(3, found.getValue(InsightKind.MOST_READ_AUTHOR).title.args.first())
         assertEquals(DayPart.NIGHT.within, (found.getValue(InsightKind.MARKING_HOURS).title.args.single() as Phrase).res)
+    }
+
+    @Test fun `the author shelf grows beyond seven books`() {
+        val log = (1..37).map { ReadingLogEntry("a$it", "Book $it", "A Writer", readingSeconds = 4_000) }
+        val card = facts(listOf(slice("a1", at(1, 10), 30)), log = log, books = arrayOf(book("a1"))).all()
+            .getValue(InsightKind.MOST_READ_AUTHOR)
+        assertEquals(Figure.LongShelf(37), card.figure)
     }
 
     @Test fun `books only opened and marked as finished tell nothing about days`() {
@@ -215,7 +230,21 @@ class InsightFinderTest {
     @Test fun `sittings to the end follow the pace of this book`() {
         val rows = (0..5).map { slice("a", at(6 - it, 20), 30, it * .1f, (it + 1) * .1f) }
         val left = facts(rows, books = arrayOf(book("a", progress = .6f))).all().getValue(InsightKind.SITTINGS_LEFT)
-        assertEquals(4, left.title.quantity)
+        assertEquals(4, left.note?.quantity)
+        assertEquals(Figure.Finish(.6f, listOf(30, 30, 30, 30)), left.figure)
+        val partial = facts(rows, books = arrayOf(book("a", progress = .72f))).all().getValue(InsightKind.SITTINGS_LEFT)
+        assertEquals(Figure.Finish(.72f, listOf(30, 30, 24)), partial.figure)
+        assertEquals(Phrase.Time(84 * 60L), partial.note?.args?.last())
+        val last = facts(rows, books = arrayOf(book("a", progress = .96f))).all().getValue(InsightKind.SITTINGS_LEFT)
+        assertEquals(Figure.Finish(.96f, listOf(12)), last.figure)
+    }
+
+    @Test fun `a half minute median does not add an extra sitting or lose minutes`() {
+        val rows = (0..5).map { slice("a", at(6 - it, 20), 30 + it % 2, it * .1f, (it + 1) * .1f) }
+        val forecast = facts(rows, books = arrayOf(book("a", progress = .6f))).all().getValue(InsightKind.SITTINGS_LEFT)
+        val minutes = (forecast.figure as Figure.Finish).minutes
+        assertEquals(listOf(31, 30, 31, 30), minutes)
+        assertEquals(Phrase.Time(minutes.sum() * 60L), forecast.note?.args?.last())
     }
 
     // ------------------------------------------------------------ habits not put in are not invented

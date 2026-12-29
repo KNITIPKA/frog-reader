@@ -82,9 +82,9 @@ private fun ReaderFacts.warmUp(): Insight? {
     fun pace(label: Int, pages: List<Pair<ReadPage, Double>>) =
         (usual * exp(pages.map { it.second }.average())).let { Figure.Amount(Phrase(label), wordsPerMinute(it), it) }
     return Insight(
-        InsightKind.WARM_UP, surprise(exp(difference), 1.35) * confidence(minOf(first.size, later.size), 25), R.string.insight_warm_eyebrow,
+        InsightKind.WARM_UP, surprise(exp(difference), 1.35) * confidence(minOf(first.size, later.size), 25), R.string.insight_speed_eyebrow,
         Phrase(if (difference > 0) R.string.insight_warm_faster else R.string.insight_warm_slower, percent), null,
-        Figure.Flames(pace(R.string.insight_warm_first, first), pace(R.string.insight_warm_later, later)),
+        Figure.Paces(pace(R.string.insight_warm_first, first), pace(R.string.insight_warm_later, later)),
     )
 }
 
@@ -110,7 +110,7 @@ private fun ReaderFacts.lastFifth(): Insight? {
         InsightKind.LAST_FIFTH, surprise(ratio, 1.7) * confidence(profiles.size, 2) * agree, R.string.insight_end_eyebrow,
         Phrase(if (ratio > 1) R.string.insight_end_faster else R.string.insight_end_slower),
         Phrase.count(R.plurals.insight_end_note, profiles.size),
-        Figure.Slope(ratio > 1, Phrase(R.string.insight_times, times(if (ratio > 1) ratio else 1 / ratio))),
+        Figure.Fifths(pace, ratio > 1, Phrase(R.string.insight_times, times(if (ratio > 1) ratio else 1 / ratio))),
     )
 }
 

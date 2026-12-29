@@ -11,8 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.R
 import com.example.frogreader.data.AppTheme
+import com.example.frogreader.data.ReadingStats
 import com.example.frogreader.data.TraceHistory
 import com.example.frogreader.data.db.ReadingInterval
 import com.example.frogreader.data.db.ReadingTrace
@@ -26,9 +28,14 @@ import com.example.frogreader.data.model.ReadingLogStatus
 import com.example.frogreader.data.model.ReadingProgress
 import com.example.frogreader.data.model.ReadingStatus
 import com.example.frogreader.testfixtures.TracedReader
+import com.example.frogreader.ui.stats.HourlyPattern
 import com.example.frogreader.ui.stats.PersonaCard
+import com.example.frogreader.ui.stats.WeekdayPattern
+import com.example.frogreader.ui.stats.computeDaySplitRhythm
+import com.example.frogreader.ui.stats.readingRhythm
 import com.example.frogreader.ui.stats.ReadingStyle
 import com.example.frogreader.ui.stats.StyleOfReader
+import com.example.frogreader.ui.stats.insights.Figure
 import com.example.frogreader.ui.stats.insights.Insight
 import com.example.frogreader.ui.stats.insights.InsightGroup
 import com.example.frogreader.ui.stats.insights.InsightKind
@@ -37,6 +44,7 @@ import com.example.frogreader.ui.stats.insights.ReaderFacts
 import com.example.frogreader.ui.stats.insights.everyDetector
 import com.example.frogreader.ui.stats.insights.insightRows
 import com.example.frogreader.ui.theme.FrogReaderTheme
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -48,12 +56,12 @@ internal fun AppDriver.allInsights(theme: AppTheme) {
     val books = readers.flatMap { it.books.entries }.associate { it.key to it.value }
     val cards = readers.flatMap { reader -> everyDetector.mapNotNull { reader.it() } }.distinctBy { it.kind }
     check(cards.size == InsightKind.entries.size) { "Not drawn: ${InsightKind.entries - cards.map(Insight::kind).toSet()}" }
-    fun page(name: String, some: List<Insight>, rtl: Boolean = false) {
+    fun page(name: String, some: List<Insight>, rtl: Boolean = false, covers: Map<String, File?> = emptyMap()) {
         show {
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 FrogReaderTheme(theme) {
                     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(12.dp)) {
-                        InsightGroup(some, books, emptyMap(), {}, { _, _ -> })
+                        InsightGroup(some, books, covers, {}, { _, _ -> })
                     }
                 }
             }
@@ -64,28 +72,88 @@ internal fun AppDriver.allInsights(theme: AppTheme) {
     val rows = insightRows(cards).chunked(3)
     rows.forEachIndexed { index, some -> page("$index", some.flatten()) }
     rows.forEachIndexed { index, some -> page("rtl_$index", some.flatten(), rtl = true) }
+    val estimate = cards.first { it.kind == InsightKind.SITTINGS_LEFT }
+    fun forecast(progress: Float, vararg minutes: Int) = estimate.copy(
+        figure = Figure.Finish(progress, minutes.toList()),
+        note = Phrase.count(R.plurals.insight_time_left, minutes.size, Phrase.Time(minutes.sum() * 60L)),
+    )
+    // The regular pages exercise the cloth covers. Here also check a full-colour jacket.
+    val library = (RuntimeEnvironment.getApplication() as FrogReaderApp).bookRepository
+    val covers = books.keys.associateWith { id -> library.bookById(id)?.let { library.coverFileFor(it) } }
+    page("forecast", listOf(estimate, forecast(.96f, 16), forecast(.9f, 32, 4), forecast(.8f, 20, 20, 20, 20, 20, 10)),
+        covers = covers)
     val usual = RuntimeEnvironment.getQualifiers()
     RuntimeEnvironment.setQualifiers("+w320dp-h2400dp")
     RuntimeEnvironment.setFontScale(1.5f)
     restart()
     cards.chunked(7).forEachIndexed { index, some -> page("large_$index", some) }
+    fun example(kind: InsightKind) = cards.first { it.kind == kind }
+    val many = listOf(
+        estimate.copy(
+            bookId = "karamazov", figure = Figure.Finish(.37f, List(12) { 30 }),
+            title = Phrase(R.string.insight_value, "The Brothers Karamazov"),
+            note = Phrase.count(R.plurals.insight_time_left, 12, Phrase.Time(21_600)),
+        ),
+        example(InsightKind.MOST_MARKED).copy(figure = Figure.Tabs(48), title = Phrase(R.string.insight_marked_title, 48, "Dune")),
+        example(InsightKind.MOST_READ_AUTHOR).copy(figure = Figure.LongShelf(37), title = Phrase(R.string.insight_author_title, 37, "Ursula K. Le Guin")),
+        example(InsightKind.BOOKS_AT_ONCE).copy(figure = Figure.Covers(books.keys.take(6)), title = Phrase(R.string.insight_once_many, 6)),
+        example(InsightKind.LONGEST_SITTING).copy(figure = Figure.OneGo(23 * 60, 150)),
+    )
+    page("many", many)
+    page("many_rtl", many, rtl = true)
+    val intervals = readers.first().sittings.flatMap { it.parts }
+    val daily = intervals.groupBy { it.day }.mapValues { (_, slices) -> slices.sumOf { it.seconds } }
+    show {
+        FrogReaderTheme(theme) {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                val zone = ZoneId.systemDefault()
+                HourlyPattern(readingRhythm(intervals, zone), computeDaySplitRhythm(intervals, zone))
+                WeekdayPattern(ReadingStats(daily), LocalDate.now())
+                InsightGroup(emptyList(), emptyMap(), emptyMap(), {}, null)
+            }
+        }
+    }
+    shot("15_insights_rhythm_large")
     RuntimeEnvironment.setFontScale(1f)
     RuntimeEnvironment.setQualifiers(usual)
     restart()
 }
 
-/** Every name a reader can get, with a line of the usual length under it. */
+/** Examples of the different explanations, including the first visit with an empty history. */
 internal fun AppDriver.personas(theme: AppTheme) {
-    ReadingStyle.entries.chunked(4).forEachIndexed { page, some ->
+    fun note(style: ReadingStyle) = when (style) {
+        ReadingStyle.FIRST_PAGES -> Phrase(R.string.style_new_note)
+        ReadingStyle.NIGHT_OWL -> Phrase(R.string.style_night_note, 71)
+        ReadingStyle.EARLY_BIRD -> Phrase(R.string.style_early_note, 54)
+        ReadingStyle.WEEKEND_VOYAGER -> Phrase(R.string.style_weekend_note, 69)
+        ReadingStyle.DEEP_DIVER -> Phrase(R.string.style_deep_note, 64)
+        ReadingStyle.STEADY_FLAME -> Phrase(R.string.style_steady_note, 26, 28)
+        ReadingStyle.MANY_WORLDS -> Phrase(R.string.style_many_note, 4)
+        ReadingStyle.SPRINT_READER -> Phrase(R.string.style_sprint_note, 73)
+        ReadingStyle.ONE_AT_A_TIME -> Phrase(R.string.style_one_note, 92, "The Brothers Karamazov")
+        ReadingStyle.ONE_MORE_CHAPTER -> Phrase(R.string.style_evening_note, 56)
+        ReadingStyle.ANYTIME_READER -> Phrase(R.string.style_anytime_note, Phrase.Time(1_440))
+    }
+    fun pages(prefix: String, direction: LayoutDirection) = ReadingStyle.entries.chunked(4).forEachIndexed { page, some ->
         show {
-            FrogReaderTheme(theme) {
-                Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                    some.forEach { PersonaCard(StyleOfReader(it, Phrase(R.string.style_deep_note, 64))) }
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                FrogReaderTheme(theme) {
+                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                        some.forEach { PersonaCard(StyleOfReader(it, note(it))) }
+                    }
                 }
             }
         }
-        shot("14_personas_$page")
+        shot("14_personas_$prefix$page")
     }
+    pages("", LayoutDirection.Ltr)
+    val usual = RuntimeEnvironment.getQualifiers()
+    RuntimeEnvironment.setQualifiers("+w320dp-h1700dp")
+    RuntimeEnvironment.setFontScale(1.5f)
+    restart()
+    pages("large_rtl_", LayoutDirection.Rtl)
+    RuntimeEnvironment.setFontScale(1f)
+    RuntimeEnvironment.setQualifiers(usual)
     restart()
 }
 

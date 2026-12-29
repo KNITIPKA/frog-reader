@@ -79,8 +79,7 @@ private fun ReaderFacts.quickestOrLongest(): Insight? {
     return Insight(
         InsightKind.QUICKEST_OR_LONGEST, surprise(maxOf(quicker, longer), 5.0) * confidence(finished.size, 4),
         if (quicker >= longer) R.string.insight_quick_eyebrow else R.string.insight_long_eyebrow,
-        Phrase.count(if (quicker >= longer) R.plurals.insight_quick_title else R.plurals.insight_long_title, days, name),
-        Phrase.count(R.plurals.insight_quick_note, usual.roundToInt()),
+        Phrase(R.string.insight_value, name), null,
         Figure.Days(days, usual.roundToInt()), entry.linkedBookId?.takeIf { it in books } ?: return null,
     )
 }
@@ -110,10 +109,9 @@ private fun ReaderFacts.whereDropped(): Insight? {
     val usual = places.median()!!
     val near = places.count { kotlin.math.abs(it - usual) <= .1 }.toDouble() / places.size
     if (near < .6) return null
-    val percent = (usual * 100).roundToInt()
     return Insight(
         InsightKind.WHERE_DROPPED, near * confidence(places.size, 3), R.string.insight_drop_eyebrow,
-        Phrase(R.string.insight_drop_title, percent), Phrase.count(R.plurals.insight_drop_note, places.size),
+        Phrase(R.string.insight_drop_title), Phrase.count(R.plurals.insight_drop_note, places.size),
         Figure.LeftAt(usual.toFloat()),
     )
 }
@@ -127,7 +125,7 @@ private fun ReaderFacts.mostReadAuthor(): Insight? {
     return Insight(
         InsightKind.MOST_READ_AUTHOR, surprise(most.size.toDouble() / maxOf(next, 1), 4.0).coerceAtLeast(.4) * confidence(most.size, 3),
         R.string.insight_author_eyebrow, Phrase(R.string.insight_author_title, most.size, most.first().author.trim()),
-        Phrase(R.string.insight_author_note), Figure.Shelf(most.size),
+        Phrase(R.string.insight_author_note), if (most.size <= 7) Figure.Shelf(most.size) else Figure.LongShelf(most.size),
         most.firstNotNullOfOrNull { entry -> entry.linkedBookId?.takeIf { it in books } },
     )
 }
@@ -245,13 +243,18 @@ private fun ReaderFacts.sittingsLeft(): Insight? {
     val slices = steady[book.id].orEmpty()
     val seconds = slices.sumOf { it.seconds }
     if (own.size < 4 || seconds < 45 * 60) return null
-    val rest = ((1 - book.progress.fraction) * seconds / slices.progressMade()).toLong()
-    val usual = own.takeLast(10).map { it.seconds.toDouble() }.median() ?: return null
-    val left = kotlin.math.ceil(rest / usual).toInt()
-    if (left !in 1..12) return null
+    // Match the rest of Statistics, which shows elapsed whole minutes.
+    val secondsLeft = ((1 - book.progress.fraction) * seconds / slices.progressMade()).roundToInt()
+    val minutes = (secondsLeft / 60).coerceAtLeast(1)
+    val usual = own.takeLast(10).map { it.seconds / 60.0 }.median() ?: return null
+    // Round the boundaries, so the bookmarks add up to the headline even for a half-minute median.
+    fun boundary(n: Int) = (n * usual).roundToInt().coerceAtMost(minutes)
+    val left = (1..12).firstOrNull { boundary(it) == minutes } ?: return null
+    val sessions = List(left) { boundary(it + 1) - boundary(it) }
     return Insight(
         InsightKind.SITTINGS_LEFT, .75 * confidence(own.size, 4), R.string.insight_left_eyebrow,
-        Phrase.count(R.plurals.insight_left_title, left, shortTitle(book.title)), Phrase(R.string.insight_left_note, Phrase.Time(rest.coerceAtLeast(60))),
-        Figure.Steps(left), book.id,
+        Phrase(R.string.insight_value, shortTitle(book.title)),
+        Phrase.count(R.plurals.insight_time_left, left, Phrase.Time(minutes * 60L)),
+        Figure.Finish(book.progress.fraction, sessions), book.id,
     )
 }

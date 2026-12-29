@@ -29,7 +29,7 @@ internal val FirstPages by lazy {
     ) {
         glow(Color(0xFFFFE9C4), .6f, Offset(330f, 96f), 120f)
         cloud(Offset(232f, 32f), 42f, Color(0xFFFFFFFF), .55f)
-        cloud(Offset(344f, 84f), 30f, Color(0xFFFFF1E4), .6f)
+        cloud(Offset(337f, 84f), 31f, Color(0xFFFFF1E4), .6f)
         drawPath(far, fade(94f, 124f, Color(0xFF9A8FBC), Color(0xFFC79FB4)))
         drawPath(middle, fade(110f, 146f, Color(0xFF6A6BA0), Color(0xFF8576A2)))
         drawPath(near, fade(132f, 160f, Color(0xFF3B4778), Color(0xFF2D3763)))
@@ -141,13 +141,13 @@ internal val EarlyBird by lazy {
 
 /** Far below the surface, where a whale passes and nothing else happens. */
 internal val DeepDiver by lazy {
-    val whale = shape("M216 92 C222 70 252 58 284 62 C306 65 322 76 334 78 C338 70 340 62 350 58 C350 66 348 72 346 77 C352 78 358 80 362 86 C352 87 344 88 337 86 C324 98 300 112 266 112 C240 112 220 106 216 92 Z")
+    val whale = shape("M216 92 C221 68 248 59 275 63 C298 66 317 81 329 75 C328 65 331 56 341 51 C342 59 342 65 339 70 Q347 67 353 70 Q348 80 335 81 C321 101 294 114 266 112 C241 112 220 106 216 92 Z")
     val belly = shape("M217 95 C236 100 270 101 300 90 C286 105 262 112 250 112 C234 110 221 104 217 95 Z")
     val floor = land("150 Q60 140 130 146 T250 143 T360 138")
     PersonaArt(
         eyebrow = Color(0xFFB9F3F5),
         ink = Color(0xFFF3FEFF),
-        sky = listOf(0f to Color(0xFF3FA9B8), .22f to Color(0xFF1F7C97), .6f to Color(0xFF0F4569), 1f to Color(0xFF08243F)),
+        sky = listOf(0f to Color(0xFF3D939A), .22f to Color(0xFF1F7C97), .6f to Color(0xFF0F4569), 1f to Color(0xFF08243F)),
         shade = Color(0xFF062034),
     ) {
         for ((x, wide, alpha) in listOf(Triple(196f, 16f, .16f), Triple(232f, 26f, .24f), Triple(276f, 18f, .2f), Triple(314f, 30f, .22f), Triple(350f, 14f, .14f)))
@@ -161,7 +161,7 @@ internal val DeepDiver by lazy {
         listOf(205f to 44f, 215f to 38f, 222f to 47f, 231f to 41f, 239f to 34f, 246f to 45f, 212f to 53f, 229f to 53f).forEach { (x, y) ->
             drawPath(shape("M$x $y q5 -3 9 0 l3 -2 l0 4 l-3 -2 q-4 3 -9 0 Z"), Color(0xFFCFF7F4), .62f)
         }
-        drawPath(whale, fade(58f, 114f, Color(0xFF4C8FB0), Color(0xFF1B4C73)))
+        drawPath(whale, fade(58f, 114f, Color(0xFF7BC0C5), Color(0xFF265574)))
         drawPath(belly, Brush.verticalGradient(listOf(Color(0xFFCDEBF0), Color(0xFF7FB6CB)), 92f, 112f), .9f)
         clipPath(belly) {
             for (line in 0..5) drawPath(shape("M214 ${98 + line * 3} Q250 ${106 + line * 3} 300 ${92 + line * 3.4f}"), Color(0xFF4F8CA8), .6f, Stroke(.7f))
@@ -247,9 +247,8 @@ internal val ManyWorlds by lazy {
             drawArc(Color(0xFFB0607A), 0f, 180f, false, oval.first + Offset(5f, 1.4f), Size(70f, 13f), .5f, Stroke(1f))
         }
         world(Offset(231f, 70f), 13f, Color(0xFF9FE3DC), Color(0xFF2E6E8E))
-        world(Offset(345f, 28f), 8f, Color(0xFFD9C4FF), Color(0xFF6A4CA6))
+        world(Offset(335f, 99f), 8f, Color(0xFFECA68F), Color(0xFF8E2F61))
         world(Offset(258f, 28f), 5f, Color(0xFFFFE7EF), Color(0xFFC77597))
-        world(Offset(334f, 100f), 10f, Color(0xFFFF9FA8), Color(0xFF8E2F61))
 
         drawPath(dunes, fade(112f, 154f, Color(0xFF6A2D69), Color(0xFF3A1B4C)))
         drawPath(front, fade(136f, 160f, Color(0xFF2B1540), Color(0xFF170C28)))
@@ -344,16 +343,15 @@ internal val AnytimeReader by lazy {
     ) {
         glow(Color(0xFFFFFBE0), .5f, Offset(340f, 18f), 110f)
         cloud(Offset(226f, 28f), 40f, Color(0xFFFFFFFF), .8f)
-        cloud(Offset(342f, 72f), 34f, Color(0xFFFFFFFF), .75f)
+        cloud(Offset(339f, 77f), 33f, Color(0xFFFFFFFF), .75f)
         drawPath(far, fade(78f, 118f, Color(0xFF7DB0B4), Color(0xFFA9CFBE)))
         drawPath(middle, fade(104f, 146f, Color(0xFF6BAA83), Color(0xFF3F8468)))
         // A river that takes its time.
         drawPath(shape("M330 109 C312 114 322 119 304 122 C280 126 296 134 262 140 L292 143 C312 135 302 129 318 125 C334 120 326 115 336 109 Z"), Color(0xFFD5F3F0), .85f)
         drawPath(near, fade(128f, 160f, Color(0xFF2F7058), Color(0xFF174438)))
         listOf(214f to 14f, 224f to 19f, 233f to 13f, 342f to 20f, 352f to 27f).forEach { (x, height) -> pine(x, 140f, height, Color(0xFF1C5243)) }
-        balloon(Offset(292f, 48f), 1f, listOf(Color(0xFFF26B4E), Color(0xFFFFE3A8)))
-        balloon(Offset(218f, 62f), .3f, listOf(Color(0xFF5B62B8), Color(0xFFF4E7FF)))
-        balloon(Offset(346f, 34f), .22f, listOf(Color(0xFFF0B13F), Color(0xFFFFF6DC)))
+        balloon(Offset(292f, 48f), 1f, listOf(Color(0xFFD75739), Color(0xFFFFE3A8)))
+        balloon(Offset(242f, 78f), .27f, listOf(Color(0xFF5B62B8), Color(0xFFF4E7FF)))
         drawPath(shape("M238 40 q3 -3.4 5.4 0 q2.4 -3.4 5.4 0 M250 50 q2.4 -2.8 4.4 0 q2 -2.8 4.4 0"), Color(0xFF23505C), .7f, Stroke(1f, cap = StrokeCap.Round))
     }
 }

@@ -49,8 +49,10 @@
     <string name="style_anytime_note">No fixed hour, about %1$s at a time</string>
 
     <string name="insight_hour_eyebrow">YOUR HOUR</string>
-    <string name="insight_hour_title">This is your reading hour</string>
-    <string name="insight_hour_note">%1$d of your last %2$d sittings began between %3$s and %4$s</string>
+    <string name="insight_hour_title">When you start reading</string>
+    <string name="insight_time_range">%1$s–%2$s</string>
+    <string name="insight_shelf_scale">Each spine represents about %1$d books</string>
+    <string name="insight_hour_note">%1$d of your last %2$d sittings began in this hour</string>
     <string name="insight_midnight_eyebrow">AFTER MIDNIGHT</string>
     <plurals name="insight_midnight_title">
         <item quantity="one">%1$d night past midnight</item>
@@ -88,12 +90,11 @@
     <string name="insight_speed_title">You read %1$d words a minute</string>
     <string name="insight_speed_note">Measured over %1$s words</string>
     <string name="insight_book_speed_eyebrow">SLOWEST READ</string>
-    <string name="insight_book_speed_title">You read %1$s the slowest</string>
+    <string name="insight_book_speed_title">You read %1$s at your slowest pace</string>
     <string name="insight_book_speed_note">%1$s× slower than %2$s</string>
     <string name="insight_hour_speed_eyebrow">FASTEST TIME OF DAY</string>
     <string name="insight_hour_speed_title">%1$d%% faster %2$s</string>
     <string name="insight_hour_speed_note">Compared within the same books</string>
-    <string name="insight_warm_eyebrow">WARMING UP</string>
     <string name="insight_warm_faster">After five minutes you read %1$d%% faster</string>
     <string name="insight_warm_slower">After five minutes you read %1$d%% slower</string>
     <string name="insight_warm_first">First 5 min</string>
@@ -102,11 +103,11 @@
     <string name="insight_end_faster">You speed up in the last fifth of a book</string>
     <string name="insight_end_slower">You slow down in the last fifth of a book</string>
     <plurals name="insight_end_note">
-        <item quantity="one">Pace through %1$d finished book</item>
-        <item quantity="other">Pace through %1$d finished books</item>
+        <item quantity="one">Reading speed across %1$d finished book</item>
+        <item quantity="other">Reading speed across %1$d finished books</item>
     </plurals>
-    <string name="insight_end_down">faster</string>
-    <string name="insight_end_up">slower</string>
+    <string name="insight_faster">faster</string>
+    <string name="insight_slower">slower</string>
     <string name="insight_chapter_eyebrow">THE SLOWEST CHAPTER</string>
     <string name="insight_chapter_title">You stayed longer in “%1$s”</string>
     <string name="insight_chapter_note">%1$s× slower than the rest of %2$s</string>
@@ -133,18 +134,10 @@
     <string name="insight_once_many">%1$d books in a usual week</string>
     <string name="insight_quick_eyebrow">QUICKEST BOOK</string>
     <string name="insight_long_eyebrow">LONGEST WITH YOU</string>
-    <plurals name="insight_quick_title">
-        <item quantity="one">%2$s in %1$d day</item>
-        <item quantity="other">%2$s in %1$d days</item>
-    </plurals>
-    <plurals name="insight_long_title">
-        <item quantity="one">%1$d day with %2$s</item>
-        <item quantity="other">%1$d days with %2$s</item>
-    </plurals>
-    <plurals name="insight_quick_note">
-        <item quantity="one">Your books usually take %1$d day</item>
-        <item quantity="other">Your books usually take %1$d days</item>
-    </plurals>
+    <string name="insight_this_book">This book</string>
+    <string name="insight_usual">Usually</string>
+    <string name="insight_first_page">Start</string>
+    <string name="insight_last_page">End</string>
     <string name="insight_between_eyebrow">BETWEEN BOOKS</string>
     <string name="insight_between_same">You start the next book the same day</string>
     <plurals name="insight_between_title">
@@ -156,7 +149,7 @@
         <item quantity="other">After %1$d finished books</item>
     </plurals>
     <string name="insight_drop_eyebrow">BOOKS PUT ASIDE</string>
-    <string name="insight_drop_title">You put books aside around %1$d%%</string>
+    <string name="insight_drop_title">Where you usually stopped</string>
     <plurals name="insight_drop_note">
         <item quantity="one">From %1$d abandoned book</item>
         <item quantity="other">From %1$d abandoned books</item>
@@ -165,7 +158,7 @@
     <string name="insight_author_title">%1$d books by %2$s</string>
     <string name="insight_author_note">More than by anyone else in your log</string>
     <string name="insight_marks_eyebrow">WHEN YOU HIGHLIGHT</string>
-    <string name="insight_marks_title">You highlight most %1$s</string>
+    <string name="insight_marks_title">You highlight more often %1$s</string>
     <string name="insight_marks_marks">of your highlights</string>
     <string name="insight_marks_note">%1$d%% of your reading time is then</string>
     <string name="insight_marked_eyebrow">MOST HIGHLIGHTED</string>
@@ -188,13 +181,13 @@
     <string name="insight_memory_note">%1$s, %2$s</string>
     <string name="insight_return_eyebrow">BACK AGAIN</string>
     <string name="insight_return_title">You came back to %1$s</string>
-    <string name="insight_return_note">Since %1$s, %2$s of reading</string>
+    <string name="insight_return_note">%2$s of reading since %1$s</string>
     <string name="insight_near_eyebrow">ALMOST THERE</string>
     <string name="insight_near_title">%1$d%% left of %2$s</string>
     <string name="insight_near_note">About %1$s at your pace · last read %2$s</string>
 
-    <string name="insight_shift_eyebrow">A NEW HOUR</string>
-    <string name="insight_shift_title">Your reading hour has moved</string>
+    <string name="insight_shift_eyebrow">READING HABITS</string>
+    <string name="insight_shift_title">Your usual start time changed</string>
     <string name="insight_record_eyebrow">NEW RECORD</string>
     <string name="insight_record_title">Your longest day of reading</string>
     <string name="insight_last_eyebrow">LAST TIME</string>
@@ -204,12 +197,14 @@
     <string name="insight_off_title">%1$s went faster after %2$d%%</string>
     <string name="insight_off_first">First %1$d%%</string>
     <string name="insight_off_rest">The rest</string>
-    <string name="insight_left_eyebrow">TO THE END</string>
-    <plurals name="insight_left_title">
-        <item quantity="one">About %1$d more sitting with %2$s</item>
-        <item quantity="other">About %1$d more sittings with %2$s</item>
+    <string name="insight_left_eyebrow">AT YOUR PACE</string>
+    <plurals name="insight_time_left">
+        <item quantity="one">One more session</item>
+        <item quantity="other">%2$s left · about %1$d sessions</item>
     </plurals>
-    <string name="insight_left_note">%1$s left at your pace</string>
+    <string name="insight_read_percent">%1$d%% read</string>
+    <string name="insight_minutes_unit">min</string>
+    <string name="insight_usual_session">Usually %1$s per session</string>
     <string name="insight_dialogue_eyebrow">DIALOGUE</string>
     <string name="insight_dialogue_faster">You read dialogue %1$d%% faster</string>
     <string name="insight_dialogue_slower">You read dialogue %1$d%% slower</string>

@@ -16,11 +16,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,15 +129,17 @@ internal fun ReadingPortrait(stats: ReadingStats, today: LocalDate) {
 private val PersonaHeight = 164.dp
 
 @Composable
-internal fun PersonaCard(known: StyleOfReader) {
+internal fun PersonaCard(known: StyleOfReader) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val stacked = maxWidth < 315.dp || LocalDensity.current.fontScale > 1.22f
+    val tail = if (stacked) minOf(maxWidth * .41f, 152.dp) else 16.dp
     val art = remember(known.style) { PersonaArt.of(known.style) }
     Column(
         Modifier
             .fillMaxWidth()
             .heightIn(min = PersonaHeight)
             .clip(RoundedCornerShape(24.dp))
-            .then(remember(art) { art.background() })
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .then(remember(art, stacked) { art.background(stacked) })
+            .padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = tail),
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
         Text(
@@ -149,12 +153,12 @@ internal fun PersonaCard(known: StyleOfReader) {
         Text(
             stringResource(known.style.title),
             fontFamily = FontFamily.Serif,
-            fontSize = 32.sp,
+            fontSize = 30.sp,
             lineHeight = 34.sp,
             letterSpacing = (-0.9).sp,
             fontWeight = FontWeight.Medium,
             color = art.ink,
-            modifier = Modifier.fillMaxWidth(0.66f),
+            modifier = Modifier.fillMaxWidth(if (stacked) 1f else .63f),
         )
         Text(
             known.note.text(),
@@ -162,8 +166,7 @@ internal fun PersonaCard(known: StyleOfReader) {
             lineHeight = 17.sp,
             fontWeight = FontWeight.Medium,
             color = art.ink,
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth(.58f).padding(top = 2.dp),
+            modifier = Modifier.fillMaxWidth(if (stacked) 1f else .58f).padding(top = 2.dp),
         )
     }
 }
@@ -192,7 +195,7 @@ internal fun WeekdayPattern(stats: ReadingStats, today: LocalDate) {
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -202,8 +205,6 @@ internal fun WeekdayPattern(stats: ReadingStats, today: LocalDate) {
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     stringResource(R.string.stats_avg_short, shortWeekdayDuration(peak / 4L)),
@@ -216,7 +217,7 @@ internal fun WeekdayPattern(stats: ReadingStats, today: LocalDate) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 totals.forEachIndexed { index, seconds ->
                     val day = DayOfWeek.of(index + 1)
@@ -224,7 +225,7 @@ internal fun WeekdayPattern(stats: ReadingStats, today: LocalDate) {
                     val avgSeconds = seconds / 4L
                     val isBest = index == bestIdx
                     val description = day.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + readingTime(avgSeconds)
-                    val barFraction = if (seconds > 0L) (seconds.toFloat() / peak).coerceIn(0.16f, 1f) else 0f
+                    val barFraction = if (seconds > 0L) (seconds.toFloat() / peak).coerceIn(.045f, 1f) else 0f
                     val barColor = if (isBest) {
                         colors.primary
                     } else {
@@ -239,16 +240,18 @@ internal fun WeekdayPattern(stats: ReadingStats, today: LocalDate) {
                     ) {
                         Text(
                             shortWeekdayDuration(avgSeconds),
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            textAlign = TextAlign.Center,
                             fontWeight = FontWeight.SemiBold,
                             color = if (seconds > 0L) colors.onSurface else colors.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         )
                         Box(
                             Modifier
                                 .width(24.dp)
-                                .height(62.dp)
+                                .height(72.dp)
                                 .clip(CircleShape)
                                 .background(colors.cardInsetSurface),
                             contentAlignment = Alignment.BottomCenter,
@@ -298,6 +301,7 @@ internal fun HourlyPattern(
             ) {
                 Text(
                     stringResource(R.string.fr_rhythm),
+                    Modifier.weight(1f).padding(end = 8.dp),
                     fontSize = 17.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -318,7 +322,7 @@ internal fun HourlyPattern(
             ) {
                 rhythm.hours.forEachIndexed { hour, seconds ->
                     val frac = seconds.toFloat() / peak
-                    val barHeight = if (seconds > 0L) (52f * frac).coerceAtLeast(7f).dp else 4.dp
+                    val barHeight = if (seconds > 0L) (52f * frac).coerceAtLeast(3f).dp else 3.dp
                     val barColor = when {
                         hour == peakHour -> colors.primary
                         frac >= 0.55f -> lerp(colors.cardInsetSurface, colors.primary, 0.72f)
@@ -335,22 +339,30 @@ internal fun HourlyPattern(
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                for (hour in listOf("00", "06", "12", "18", "23")) {
+            // Each label is centred on its own bar. Only the two outside labels hug the edge.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val step = (maxWidth + 3.dp) / 24
+                for (hour in listOf(0, 6, 12, 18, 23)) {
+                    val center = step * (hour + .5f) - 1.5.dp
+                    val x = (center - 12.dp).coerceIn(0.dp, (maxWidth - 24.dp).coerceAtLeast(0.dp))
                     Text(
-                        hour,
+                        hour.toString().padStart(2, '0'),
+                        modifier = Modifier.offset(x = x).width(24.dp),
                         color = colors.onSurfaceVariant,
                         fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
                         fontWeight = FontWeight.Medium,
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     )
                 }
             }
             if (daySplit != null && (daySplit.weekday != null || daySplit.weekend != null)) {
-                Row(
+                if (LocalDensity.current.fontScale > 1.25f) {
+                    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                        RhythmWindowTile(stringResource(R.string.fr_weekdays), daySplit.weekday, Modifier.fillMaxWidth())
+                        RhythmWindowTile(stringResource(R.string.fr_weekend), daySplit.weekend, Modifier.fillMaxWidth())
+                    }
+                } else Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
@@ -427,7 +439,7 @@ private fun RhythmWindowTile(
             lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             color = colors.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
         )

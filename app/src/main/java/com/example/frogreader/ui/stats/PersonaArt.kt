@@ -2,10 +2,8 @@ package com.example.frogreader.ui.stats
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -18,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.random.Random
 
 /**
@@ -39,23 +38,29 @@ internal class PersonaArt(
      * The artboard sits in the bottom right corner. Horizons continue past its left
      * edge, so a wide card shows more landscape instead of an enlarged crop.
      */
-    fun background(): Modifier = Modifier.drawWithCache {
-        val fit = size.height / Artboard.height
-        val scale = maxOf(fit, minOf(size.width / Artboard.width, fit * MaxZoom))
+    fun background(stacked: Boolean): Modifier = Modifier.drawWithCache {
+        val mirrored = layoutDirection == LayoutDirection.Rtl
+        val scale = minOf(size.height / Artboard.height, size.width / Artboard.width, 1.22f * density)
+        val y = size.height - Artboard.height * scale
         val picture = obtainGraphicsLayer().apply {
             record {
-                drawRect(Brush.verticalGradient(*sky.toTypedArray()))
-                clipRect {
-                    withTransform({
-                        translate(size.width - Artboard.width * scale, size.height - Artboard.height * scale)
-                        scale(scale, scale, Offset.Zero)
-                    }) { scene() }
+                drawRect(Brush.verticalGradient(*sky.toTypedArray(), startY = y))
+                withTransform({ if (mirrored) scale(-1f, 1f, center) }) {
+                    clipRect {
+                        withTransform({
+                            translate(size.width - Artboard.width * scale, y)
+                            scale(scale, scale, Offset.Zero)
+                        }) { scene() }
+                    }
+                    drawRect(
+                        Brush.horizontalGradient(
+                            0f to shade.copy(alpha = .91f), .42f to shade.copy(alpha = .79f),
+                            .59f to shade.copy(alpha = .55f), .76f to shade.copy(alpha = 0f),
+                        ),
+                    )
+                    if (stacked) drawRect(fade(y, y + 55 * scale, shade, shade.copy(alpha = 0f)))
                 }
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to shade.copy(alpha = .78f), .38f to shade.copy(alpha = .5f), .72f to shade.copy(alpha = 0f),
-                    ),
-                )
+                printGrain()
             }
         }
         onDrawBehind { drawLayer(picture) }
@@ -63,7 +68,6 @@ internal class PersonaArt(
 
     companion object {
         internal val Artboard = Size(360f, 160f)
-        private const val MaxZoom = 1.25f
 
         fun of(style: ReadingStyle): PersonaArt = when (style) {
             ReadingStyle.FIRST_PAGES -> FirstPages
@@ -136,7 +140,7 @@ private val OneMoreChapter by lazy {
 
 private val WeekendVoyager by lazy {
     val sea = 106f
-    val sun = Offset(292f, sea - 6f)
+    val sun = Offset(302f, sea - 6f)
     val farCoast = land("106 L0 101 Q50 92 96 99 T176 106 L360 106", bottom = sea)
     val headland = shape("M360 $sea L322 $sea Q332 100 340 98 T360 88 Z")
     val mainsail = shape("M246 66 Q266 84 271 107 L246 107 Z")
@@ -195,9 +199,9 @@ private val WeekendVoyager by lazy {
 }
 
 private val SprintReader by lazy {
-    val sun = Offset(318f, 60f)
+    val sun = Offset(303f, 54f)
     val shore = 98f
-    val peaks = land("80 L24 72 L50 84 L78 66 L100 78 L128 62 L152 76 L178 64 L204 78 L230 58 L252 72 L276 56 L300 70 L326 54 L360 72")
+    val peaks = land("80 L24 72 L50 84 L80 73 L123 61 L152 75 L176 68 L202 72 L234 54 L252 65 L273 62 L295 74 L310 71 L337 56 L360 65")
     val ridge = land("98 Q50 84 104 92 T214 87 T300 92 T360 84")
     val near = land("152 Q70 144 150 153 T270 157 T360 152")
     // Each hop of the stone is shorter and lower than the one before.
@@ -301,23 +305,19 @@ internal fun DrawScope.sparkle(at: Offset, reach: Float, color: Color) {
     drawCircle(color, reach * .26f, at)
 }
 
-/** A heap of round tops on a flat base, fading a little towards it. */
+/** A bank of clouds with a low trailing edge. */
 internal fun DrawScope.cloud(center: Offset, width: Float, color: Color, alpha: Float) {
-    val tall = width * .36f
-    val left = center.x - width / 2f
-    val base = center.y + tall / 2f
-    val body = Path().apply {
-        addRoundRect(RoundRect(Rect(left, base - width * .17f, left + width, base), CornerRadius(width * .085f)))
-        for ((x, radius) in listOf(.27f to .13f, .5f to .19f, .73f to .14f))
-            addOval(Rect(Offset(left + width * x, base - width * .15f), width * radius))
-    }
-    clipRect(bottom = base) {
-        drawPath(body, Brush.verticalGradient(listOf(color, color.copy(alpha = color.alpha * .55f)), base - tall, base), alpha)
+    withTransform({
+        translate(center.x - width * .5f, center.y)
+        scale(width / 60f, width / 60f, Offset.Zero)
+    }) {
+        drawPath(shape("M0 6 Q3 2 13 2 C15 -2 19 -3 23 -2 C28 -11 40 -10 43 0 Q51 -1 53 4 L60 6 Z"), color, alpha)
+        drawLine(color, Offset(7f, 8.6f), Offset(28f, 8.6f), .95f, StrokeCap.Round, alpha = alpha * .68f)
     }
 }
 
 internal fun DrawScope.pine(x: Float, base: Float, height: Float, color: Color) {
-    val half = height * .24f
+    val half = height * .21f
     val tree = Path().apply {
         moveTo(x, base - height)
         for (tier in 1..4) {

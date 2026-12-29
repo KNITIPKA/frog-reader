@@ -87,15 +87,19 @@ internal enum class Frame {
 /** The picture of a card. Each shows its own thing, so that a card is recognised before it is read. */
 @Immutable
 internal sealed class Figure(val frame: Frame) {
+    val hasScene: Boolean
+        get() = this is Sky || this is DayAndNight || this is OneGo || this is Peaks ||
+            this is Race || this is LeftAt || this is Return
+
     /** The sky at these minutes of the day. With two of them the first came before, or lost. */
     data class Sky(val views: List<View>, val moved: Boolean = false) : Figure(Frame.WIDE) {
         data class View(val minute: Int, val value: Phrase, val label: Phrase? = null)
     }
-    /** A star for every night. */
+    /** A star for each night while they fit. */
     data class Nights(val count: Int) : Figure(Frame.SMALL)
     data class DayAndNight(val dayBook: String, val nightBook: String) : Figure(Frame.WIDE)
     data class TwoPages(val day: AppTheme, val night: AppTheme) : Figure(Frame.SMALL)
-    /** Watch faces filled for as long as it took. */
+    /** Elapsed minutes on a stopwatch. */
     data class Watch(val seconds: Long) : Figure(Frame.SMALL)
     data class Watches(val before: Amount, val now: Amount) : Figure(Frame.WIDE)
     /** The book under the sky of one sitting, from its first minute of the day. */
@@ -115,9 +119,9 @@ internal sealed class Figure(val frame: Frame) {
     }
     data class SaidAndTold(val said: Amount, val told: Amount) : Figure(Frame.WIDE)
     data class Tongues(val first: Amount, val second: Amount) : Figure(Frame.WIDE)
-    data class Flames(val first: Amount, val later: Amount) : Figure(Frame.WIDE)
-    /** Down for a quicker end, up for a slower one. */
-    data class Slope(val down: Boolean, val times: Phrase) : Figure(Frame.WIDE)
+    data class Paces(val first: Amount, val later: Amount) : Figure(Frame.WIDE)
+    /** Relative reading speed measured separately for each fifth of the same books. */
+    data class Fifths(val speeds: List<Double>, val faster: Boolean, val times: Phrase) : Figure(Frame.WIDE)
     data class ChapterPage(val title: String) : Figure(Frame.SIDE)
     /** A whole shelf, for more books than fit into a corner. */
     data class LongShelf(val books: Int) : Figure(Frame.WIDE)
@@ -136,8 +140,8 @@ internal sealed class Figure(val frame: Frame) {
     data class Return(val days: Phrase) : Figure(Frame.WIDE)
     /** Two parts of one book and how long each took. */
     data class Stretches(val first: Amount, val rest: Amount) : Figure(Frame.WIDE)
-    /** The book and a numbered step for every sitting left. */
-    data class Steps(val left: Int) : Figure(Frame.WIDE)
+    /** Actual progress and the estimated minutes in each remaining sitting. */
+    data class Finish(val progress: Float, val minutes: List<Int>) : Figure(Frame.SIDE)
 
     /** A number with its name, and how large it is beside the other one. */
     data class Amount(val label: Phrase, val value: Phrase, val size: Double)

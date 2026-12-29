@@ -10,17 +10,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
-import com.example.frogreader.ui.stats.cloud
 import com.example.frogreader.ui.stats.fade
 import com.example.frogreader.ui.stats.glow
 import com.example.frogreader.ui.stats.pine
+import com.example.frogreader.ui.stats.reflection
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -29,7 +28,7 @@ import kotlin.random.Random
 /* More large scenes, each around one thing that happened. In dp, the same in every theme. */
 
 /** How far above the lower edge the book of a sitting stands. */
-internal const val SittingFloor = 22f
+internal const val SittingFloor = 18f
 
 /** The sky from the first minute of a sitting to the last, and the way the sun or the moon went meanwhile. */
 internal fun DrawScope.skyOfSitting(w: Float, h: Float, from: Int, minutes: Int) {
@@ -46,108 +45,80 @@ internal fun DrawScope.skyOfSitting(w: Float, h: Float, from: Int, minutes: Int)
     }
     fun sunny(part: Float) = hour(part) in 5.5f..20f
     val random = Random(from)
-    repeat(80) {
+    repeat(55) {
         val part = random.nextFloat()
         val at = Offset(w * part, random.nextFloat() * (ground - 10))
-        val radius = .5f + random.nextFloat() * .9f
-        if (!sunny(part)) drawCircle(Color.White, radius, at, .35f + random.nextFloat() * .55f)
-    }
-    fun way(part: Float): Offset {
-        val side = 2 * part - 1
-        return Offset(w * (.11f + .78f * part), 30 + 62 * side * side)
-    }
-    if (sunny(0f) && sunny(1f)) {
-        cloud(Offset(w * .27f, 96f), 40f, Color.White, .75f)
-        cloud(Offset(w * .74f, 104f), 32f, Color.White, .6f)
-    }
-    val arc = Path().apply { for (step in 0..40) way(step / 40f).let { if (step == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-    drawPath(arc, Brush.horizontalGradient(listOf(Color(0x40FFF6D8), Color(0xE6FFF6D8)), w * .11f, w * .89f), style = Stroke(2.4f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f, 7f))))
-    // Where it was every half an hour, brighter and brighter up to the end.
-    val steps = (minutes / 30).coerceIn(2, 8)
-    for (step in 0..steps) {
-        val part = step / steps.toFloat()
-        val at = way(part)
-        val last = step == steps
-        val seen = if (last) 1f else .3f + .35f * part
-        if (last) glow(if (sunny(part)) Color(0xFFFFEDB0) else Color(0xFFFFF2CF), .9f, at, 70f)
-        if (sunny(part)) drawCircle(if (last) Brush.verticalGradient(listOf(Color(0xFFFFF3BE), Color(0xFFFFC95C)), at.y - 19, at.y + 19) else Brush.verticalGradient(listOf(Color(0xFFFFFBEA), Color(0xFFFFF0B8)), at.y - 13, at.y + 13), if (last) 19f else 13f, at, seen)
-        else crescent(at, if (last) 19f else 13f, Color(0xFFFFF0C9).copy(alpha = seen))
+        if (!sunny(part)) drawCircle(PhotoPaper, .5f + random.nextFloat() * .55f, at, .55f)
     }
     val before = skyTone(hour(0f))
     val after = skyTone(hour(1f))
     fun ground(depth: Float) = Triple(lerp(before.low, before.land, depth), lerp(skyTone(hour(.5f)).low, skyTone(hour(.5f)).land, depth), lerp(after.low, after.land, depth))
-    ground(.55f).let { (day, dusk, night) -> ridge(w, h, ground - 6, 15f, .15f, day, dusk, night) }
-    ground(.8f).let { (day, dusk, night) -> ridge(w, h, ground + 2, 8f, .6f, day, dusk, night) }
-    for ((x, height) in listOf(.19f to 20f, .225f to 29f, .262f to 17f)) pine(w * x, ground + 12, height, lerp(before.land, Color.Black, .22f))
-    for ((x, height) in listOf(.76f to 18f, .797f to 26f)) pine(w * x, ground + 12, height, lerp(after.land, Color.Black, .22f))
-    fun near(land: Color) = lerp(land, Color.Black, .18f)
-    ridge(w, h, ground + 10, 4f, .35f, near(before.land), near(skyTone(hour(.5f)).land), near(after.land))
+    ground(.45f).let { (day, dusk, night) -> ridge(w, h, ground - 34, 13f, .15f, day, dusk, night) }
+    ground(.68f).let { (day, dusk, night) -> ridge(w, h, ground - 22, 6f, .64f, day, dusk, night) }
+    val water = ground - 15
+    val (left, middle, right) = ground(.5f)
+    drawRect(Brush.horizontalGradient(listOf(left, middle, right), 0f, w), Offset(0f, water), Size(w, h - water))
+    reflection(w * .86f, water, 18f, PhotoPaper)
+    fun near(land: Color) = lerp(land, Color.Black, .28f)
+    ridge(w, h, ground + 2, 5f, .35f, near(before.land), near(skyTone(hour(.5f)).land), near(after.land))
+    for (edge in listOf(0f, w)) {
+        val tone = near(if (edge == 0f) before.land else after.land)
+        for ((x, tall) in listOf(2f to 51f, 11f to 35f, 18f to 21f)) pine(if (edge == 0f) x else w - x, ground + 8, tall, tone)
+    }
+
+    // An unbroken arc between two times. Only the endpoints represent actual readings.
+    fun way(t: Float) = Offset(w * (.14f + .72f * t), 19 + 40 * (2 * t - 1) * (2 * t - 1))
+    val arc = Path().apply {
+        val a = way(0f)
+        val b = way(1f)
+        moveTo(a.x, a.y)
+        quadraticTo(w / 2, -21f, b.x, b.y)
+    }
+    drawPath(arc, Color(0xFFFFF3D4), style = Stroke(1.4f))
+    val mid = way(.5f)
+    drawPath(polygon(mid.x - 3, mid.y - 4, mid.x + 5, mid.y, mid.x - 3, mid.y + 4), PhotoPaper)
+    for (part in listOf(0f, 1f)) {
+        val at = way(part)
+        val light = Color(0xFFFFEDB1)
+        if (sunny(part)) drawCircle(light, 12f, at) else crescent(at, 13f, PhotoPaper)
+    }
 }
 
-/** Where the lanes of the race are. */
-internal const val FarLane = 112f
-internal const val NearLane = 172f
-internal val TrackPlate = Color(0xFF3A211E)
-
-/** A running track on a clear morning, with the finish on the right. */
+/** Two straight lanes viewed from above. The books share a starting line and scale. */
 internal fun DrawScope.runningTrack(w: Float, h: Float) {
-    val edge = 86f
-    drawRect(fade(0f, edge, Color(0xFF2F86C6), Color(0xFFCDEAF0)), size = Size(w, edge + 4))
-    glow(Color(0xFFFFF3C4), .8f, Offset(w * .16f, 30f), 74f)
-    drawCircle(Color(0xFFFFF0B8), 15f, Offset(w * .16f, 30f))
-    cloud(Offset(w * .43f, 24f), 44f, Color.White, .9f)
-    cloud(Offset(w * .3f, 46f), 26f, Color.White, .7f)
-    ridge(w, h, 66f, 11f, .1f, Color(0xFF7FB6A4), Color(0xFF7FB6A4), Color(0xFF6FA79B))
-    ridge(w, h, 77f, 5f, .5f, Color(0xFF3F8F63), Color(0xFF3F8F63), Color(0xFF368058))
-    for ((x, height) in listOf(.05f to 24f, .09f to 17f, .52f to 16f, .56f to 23f, .6f to 15f)) pine(w * x, 84f, height, Color(0xFF23603F))
-    drawRect(fade(edge, h, Color(0xFFA9452F), Color(0xFF8A3022)), Offset(0f, edge), Size(w, h - edge))
-    for ((y, width) in listOf(edge + 2 to 2f, 122f to 2.6f, h - 5 to 3.4f)) drawRect(Color(0xFFFFEFE2), Offset(0f, y), Size(w, width), alpha = .9f)
-
-    // The finish line gets wider towards us.
-    val rows = 8
-    fun x(column: Int, y: Float) = w - 46 + (y - edge) * .16f + column * (6.5f + (y - edge) * .035f)
-    for (row in 0 until rows) for (column in 0..2) {
-        val top = edge + (h - edge) * row / rows
-        val low = edge + (h - edge) * (row + 1) / rows
-        drawPath(polygon(x(column, top), top, x(column + 1, top), top, x(column + 1, low), low, x(column, low), low), if ((row + column) % 2 == 0) Color(0xFFFFFAF2) else Color(0xFF2A1A18))
+    val stripe = Color(0xFFFFE7BA)
+    drawRect(Color(0xFF874135), size = Size(w, h))
+    drawRect(Color(0xFF733737), Offset(0f, h / 2), Size(w, h / 2))
+    val finish = w - 22
+    for (y in listOf(5f, h / 2, h - 5f))
+        drawLine(stripe, Offset(0f, y), Offset(w, y), 1.2f, alpha = .74f)
+    val cell = h / 30
+    for (row in 0..29) for (column in 0..1) {
+        drawRect(if ((row + column) % 2 == 0) stripe else Color(0xFF39202C),
+            Offset(finish + column * cell, row * cell), Size(cell + .1f, cell + .1f))
     }
-    val pole = Offset(w - 34, edge + 3)
-    drawLine(Color(0xFF3B2A2A), pole, pole - Offset(0f, 66f), 2.6f, StrokeCap.Round)
-    val side = 6f
-    for (row in 0..2) for (column in 0..4) {
-        // The cloth waves a little.
-        val sway = sin((column + 1) * 1.2f) * 1.6f
-        drawRect(if ((row + column) % 2 == 0) Color(0xFFFFFAF2) else Color(0xFF2A1A18), Offset(pole.x - 1 - (column + 1) * side, pole.y - 65 + row * side + sway), Size(side + .3f, side + .3f))
-    }
-}
-
-/** The air behind somebody fast. */
-internal fun DrawScope.rush(right: Float, foot: Float) {
-    for ((up, length, alpha) in listOf(Triple(52f, 34f, .75f), Triple(40f, 52f, .9f), Triple(28f, 26f, .7f)))
-        drawLine(Brush.horizontalGradient(listOf(Color(0x00FFFFFF), Color.White), right - length, right), Offset(right - length, foot - up), Offset(right, foot - up), 3f, StrokeCap.Round, alpha = alpha)
-    for ((x, up, radius) in listOf(Triple(2f, 2f, 5f), Triple(-7f, 4f, 4f), Triple(-15f, 2f, 2.8f))) drawCircle(Color(0xFFF0C3A8), radius, Offset(right + x, foot - up), .75f)
 }
 
 /** Where a thing at the front of the shelf stands, up from the lower edge. */
 internal const val ShelfFront = 24f
 
 /** The middle of the book on the shelf, from the start of the scene. */
-internal fun shelfBook(w: Float): Float = maxOf(w * .5f, 172f)
+internal fun shelfBook(w: Float): Float = maxOf(w * .49f, 134f)
 
 /** The calendar on the shelf, by its left and top edge, and its size. */
-internal val ShelfCalendar = Rect(20f, 62f, 116f, 166f)
+internal val ShelfCalendar = Rect(15f, 70f, 87f, 150f)
 internal val CalendarInk = Color(0xFF3A2430)
 
 /** A bookcase nobody touched for long: spines under dust, a web in the corner. The book itself stands in front of them. */
 internal fun DrawScope.longOnShelf(w: Float, h: Float) {
-    val board = h - 42
-    val side = w - 12
+    val board = h - 39
+    val side = w - 8
     drawRect(fade(0f, board, Color(0xFF2B1F2E), Color(0xFF513746)), size = Size(w, board + 5))
     val book = shelfBook(w)
-    glow(Color(0xFFFFCB8A), .6f, Offset(book, board - 48), 130f)
+    glow(Color(0xFFFFCB8A), .32f, Offset(book, board - 48), 130f)
 
     // The neighbours, from the side of the bookcase inwards.
-    val tones = listOf(0xFF5E6F8C, 0xFF8A5560, 0xFF5B7A6C, 0xFF9A7A4E, 0xFF6C5A86, 0xFF7F4B4B, 0xFF4F7283, 0xFF8C6A78).map { Color(it) }
+    val tones = listOf(0xFF4B6869, 0xFF904F44, 0xFFB58855, 0xFF455459, 0xFF705163, 0xFF995249, 0xFF496460, 0xFF9C754E).map { Color(it) }
     val widths = listOf(21f, 15f, 25f, 18f, 14f, 23f, 17f, 20f)
     val heights = listOf(94f, 82f, 101f, 88f, 97f, 78f, 92f, 85f)
     var right = side - 3
@@ -157,9 +128,11 @@ internal fun DrawScope.longOnShelf(w: Float, h: Float) {
         val top = board + 5 - heights[index % heights.size]
         val tone = tones[index % tones.size]
         val left = right - width
-        drawRoundRect(Brush.horizontalGradient(listOf(lerp(tone, Color.Black, .35f), tone, lerp(tone, Color.Black, .45f)), left, right), Offset(left, top), Size(width - 1, board + 5 - top), CornerRadius(2f))
-        for (band in listOf(10f, 15f, heights[index % heights.size] - 14)) drawRect(Color(0xFFEBCF9B), Offset(left, top + band), Size(width - 1, 1.6f), alpha = .55f)
-        drawRoundRect(Color(0xFFD9CFCB), Offset(left - .5f, top - 2f), Size(width, 3.4f), CornerRadius(1.7f), alpha = .75f)
+        drawRoundRect(tone, Offset(left, top), Size(width - 1, board + 5 - top), CornerRadius(2f))
+        drawRect(Color.Black, Offset(left, top), Size(width * .21f, board + 5 - top), alpha = .17f)
+        val bands = if (index % 2 == 0) listOf(7f, 10f, 60f, 63f) else listOf(15f, 57f)
+        for (band in bands) drawRect(Color(0xFFEBCF9B), Offset(left, top + band), Size(width - 1, 1.6f), alpha = .55f)
+        drawRoundRect(Color(0xFFD9CFCB), Offset(left - .5f, top - 2f), Size(width, 2f), CornerRadius(1f), alpha = .55f)
         right = left
         index++
     }
@@ -176,7 +149,7 @@ internal fun DrawScope.longOnShelf(w: Float, h: Float) {
     val corner = Offset(side, 10f)
     val thread = Color(0xFFF1E6E6)
     val angles = listOf(0f, 17f, 36f, 55f, 73f, 90f)
-    val reach = listOf(76f, 68f, 62f, 58f, 54f, 58f)
+    val reach = listOf(63f, 47f, 44f, 42f, 41f, 46f)
     fun onWeb(ray: Int, part: Float) = (angles[ray] * PI.toFloat() / 180).let { corner + Offset(-cos(it), sin(it)) * (reach[ray] * part) }
     for (ray in angles.indices) drawLine(thread, corner, onWeb(ray, 1f), .9f, alpha = .7f)
     for (part in listOf(.26f, .46f, .68f, .9f)) for (ray in 0 until angles.lastIndex) {
@@ -185,17 +158,6 @@ internal fun DrawScope.longOnShelf(w: Float, h: Float) {
         val sag = ((from + to) / 2f).let { it + (corner - it) * .14f }
         drawPath(Path().apply { moveTo(from.x, from.y); quadraticTo(sag.x, sag.y, to.x, to.y) }, thread, .65f, Stroke(.9f))
     }
-    // Its owner.
-    val spider = Offset(side - 88, 34f)
-    drawLine(thread, Offset(spider.x, 10f), spider, .8f, alpha = .7f)
-    for (leg in listOf(-1.5f, -.5f, .5f, 1.5f)) for (way in listOf(-1f, 1f)) {
-        val knee = spider + Offset(way * 6f, leg * 3f - 2.5f)
-        drawLine(Color(0xFF170F1A), spider + Offset(0f, leg), knee, 1.1f, StrokeCap.Round)
-        drawLine(Color(0xFF170F1A), knee, knee + Offset(way * 2.4f, 4f), 1.1f, StrokeCap.Round)
-    }
-    drawCircle(Color(0xFF170F1A), 3.8f, spider + Offset(0f, 1.6f))
-    drawCircle(Color(0xFF170F1A), 2.4f, spider - Offset(0f, 2.6f))
-
     // Dust in the air.
     val random = Random(8)
     repeat(22) { drawCircle(Color(0xFFFFE6C2), .6f + random.nextFloat() * .8f, Offset(book + (random.nextFloat() - .5f) * 190, 20 + random.nextFloat() * (board - 30)), .25f + random.nextFloat() * .4f) }
@@ -207,94 +169,65 @@ internal fun DrawScope.longOnShelf(w: Float, h: Float) {
     drawRoundRect(Color(0xFFFFF7E8), page.topLeft, Size(page.width, page.height - 2), CornerRadius(5f))
     val head = Path().apply { addRoundRect(RoundRect(Rect(page.left, page.top, page.right, page.top + 24), CornerRadius(5f), CornerRadius(5f), CornerRadius.Zero, CornerRadius.Zero)) }
     drawPath(head, fade(page.top, page.top + 24, Color(0xFFE8605C), Color(0xFFC93F4B)))
-    for (x in listOf(page.left + 24, page.right - 24)) {
+    for (x in listOf(page.left + 16, page.right - 16)) {
         drawCircle(Color(0xFF7E2632), 3.6f, Offset(x, page.top + 13))
         drawLine(Color(0xFFE9DFD8), Offset(x, page.top - 5), Offset(x, page.top + 12), 3.4f, StrokeCap.Round)
     }
 }
 
-/** A book left on the table in the evening, with a ribbon at [part] of it. Book and mug are to one scale, about 8 dp to a centimeter. */
+/** The read pages lie above the ribbon. Its edge and the adjacent percentage share a baseline. */
+internal fun stopHeight(part: Float) = 44f + 54f * part
+
 internal fun DrawScope.leftOnTable(w: Float, h: Float, part: Float) {
-    val table = h - 46
-    drawRect(fade(0f, table, Color(0xFF241F4A), Color(0xFF4B3B73)), size = Size(w, table))
-
-    // The window on the far wall.
-    val pane = Rect(30f, -8f, 142f, table - 50)
-    drawRect(Color(0xFF17132F), pane.topLeft - Offset(5f, 5f), Size(pane.width + 10, pane.height + 10))
-    drawRect(fade(0f, pane.bottom, Color(0xFF101A45), Color(0xFF4A57A0)), pane.topLeft, pane.size)
-    val random = Random(4)
-    repeat(20) { drawCircle(Color.White, .5f + random.nextFloat() * .7f, Offset(pane.left + 4 + random.nextFloat() * (pane.width - 8), 4 + random.nextFloat() * (pane.bottom - 24)), .8f) }
-    crescent(Offset(pane.left + 28, 26f), 11f, Color(0xFFFFF0C9))
-    drawRect(Color(0xFF17132F), Offset(pane.center.x - 2, 0f), Size(4f, pane.bottom))
-    drawRoundRect(Color(0xFF66548F), Offset(pane.left - 12, pane.bottom + 4), Size(pane.width + 24, 6f), CornerRadius(2f))
-
-    // The lamp over the table, and what it lights.
-    val lamp = Offset(w - 100, 40f)
-    glow(Color(0xFFFFC978), .8f, lamp, 170f)
-    drawPath(polygon(lamp.x - 42, lamp.y, lamp.x + 42, lamp.y, lamp.x + 118, table + 4, lamp.x - 118, table + 4), fade(lamp.y, table, Color(0x33FFE3A6), Color(0x0AFFE3A6)))
-    drawRect(fade(table, h, Color(0xFF96604B), Color(0xFF52312E)), Offset(0f, table), Size(w, h - table))
-    drawRect(Color(0xFFE0A574), Offset(0f, table), Size(w, 1.8f), alpha = .8f)
-    drawOval(Color(0xFFFFD08A), Offset(lamp.x - 122, table + 6), Size(244f, 32f), alpha = .22f)
-    drawLine(Color(0xFF17132F), Offset(lamp.x, 0f), Offset(lamp.x, 14f), 2f)
-    drawOval(Color(0xFFFFF3CF), Offset(lamp.x - 13, lamp.y - 9), Size(26f, 18f))
-    val shade = Path().apply {
-        moveTo(lamp.x - 9, 12f)
-        lineTo(lamp.x + 9, 12f)
-        cubicTo(lamp.x + 14, 24f, lamp.x + 40, 24f, lamp.x + 44, lamp.y)
-        lineTo(lamp.x - 44, lamp.y)
-        cubicTo(lamp.x - 40, 24f, lamp.x - 14, 24f, lamp.x - 9, 12f)
-        close()
+    val desk = Color(0xFF382D44)
+    val cloth = Color(0xFF965069)
+    val gold = Color(0xFFF4C581)
+    val left = w * .065f
+    val right = w * .60f
+    val depth = (right - left) * .19f
+    val stop = stopHeight(part)
+    drawRect(fade(0f, h, Color(0xFF57435C), desk), size = Size(w, h))
+    // The top of the cloth binding in perspective. The two hairlines follow its edges.
+    drawPath(polygon(left, 100f, right, 100f, right + depth, 113f, left + depth, 113f), Color.Black, .27f)
+    drawPath(polygon(left, 40f, left + depth, 14f, right + depth, 14f, right, 40f), cloth)
+    for (d in listOf(0f, 2.5f)) {
+        val start = left + 13 + d
+        val end = right - 10 - d
+        val back = depth * (.82f - d / 26)
+        val front = depth * (.18f + d / 26)
+        drawPath(polygon(start + front, 35 - d, start + back, 19 + d, end + back, 19 + d, end + front, 35 - d),
+            gold, alpha = .77f, style = Stroke(.65f))
     }
-    drawPath(shade, fade(12f, lamp.y, Color(0xFFB9743F), Color(0xFFE9A657)))
-
-    // A mug of an ordinary size.
-    val mug = Offset(w - 68, table + 20)
-    drawOval(Color.Black, mug + Offset(-36f, -6f), Size(78f, 12f), alpha = .26f)
-    drawOval(Color(0xFF4F7FA8), mug + Offset(18f, -58f), Size(30f, 36f), style = Stroke(7f))
-    val body = Path().apply {
-        moveTo(mug.x - 30, mug.y - 70)
-        lineTo(mug.x - 28, mug.y - 9)
-        cubicTo(mug.x - 27, mug.y + 3, mug.x + 27, mug.y + 3, mug.x + 28, mug.y - 9)
-        lineTo(mug.x + 30, mug.y - 70)
-        close()
+    val center = (left + right + depth) / 2
+    drawPath(polygon(center, 24f, center + 12, 27f, center, 30f, center - 12, 27f), gold)
+    drawPath(polygon(right, 40f, right + depth, 14f, right + depth, 78f, right, 104f), Color(0xFF4F243E))
+    drawPath(polygon(right - 4, 44f, right + depth - 4, 18f, right + depth - 4, 72f, right - 4, 98f), Color(0xFFC69473))
+    val cover = RoundRect(Rect(left, 39f, right, 104f), CornerRadius(8f), CornerRadius(1f), CornerRadius(1f), CornerRadius(8f))
+    drawPath(Path().apply { addRoundRect(cover) }, Color(0xFF713249))
+    val pages = Rect(left + 8, 44f, right - 4, 98f)
+    drawRect(Color(0xFFFBE8BE), pages.topLeft, pages.size)
+    drawRect(Color(0xFFDCAA71), pages.topLeft, Size(pages.width, stop - pages.top))
+    repeat(20) { index ->
+        val y = pages.top + 2.5f * (index + 1)
+        drawLine(PhotoInk, Offset(pages.left, y), Offset(pages.right, y), .55f, alpha = .36f)
+        drawLine(PhotoInk, Offset(pages.right, y), Offset(pages.right + depth, y - 26), .55f, alpha = .32f)
     }
-    drawPath(body, Brush.horizontalGradient(listOf(Color(0xFF8FC0DE), Color(0xFF6A9DC4), Color(0xFF41698F)), mug.x - 30, mug.x + 30))
-    drawOval(Color(0xFFB9DCEE), mug + Offset(-30f, -77f), Size(60f, 14f))
-    drawOval(Color(0xFF4A2C28), mug + Offset(-26f, -74.5f), Size(52f, 9.5f))
-
-    val foot = table + 26
-    val left = 24f
-    val right = minOf(w - 122, left + 214)
-    val tall = 50f
-    drawOval(Color.Black, Offset(left - 5, foot - 5), Size(right - left + 12, 11f), alpha = .32f)
-    drawPath(
-        Path().apply { addRoundRect(RoundRect(Rect(left, foot - tall, right, foot), CornerRadius(9f), CornerRadius(2f), CornerRadius(2f), CornerRadius(9f))) },
-        fade(foot - tall, foot, Color(0xFFC05C80), Color(0xFF7C3158)),
-    )
-    val pages = Rect(left + 8, foot - tall + 4.5f, right - 4, foot - 4.5f)
-    val stop = pages.top + pages.height * part.coerceIn(.08f, .92f)
-    drawRect(Color(0xFFFFF5DF), pages.topLeft, pages.size)
-    // What was read is a little worn.
-    drawRect(Color(0xFFDDB07A), pages.topLeft, Size(pages.width, stop - pages.top))
-    var y = pages.top + 2.4f
-    while (y < pages.bottom - 1) {
-        drawLine(Color(0xFF9A7350), Offset(pages.left, y), Offset(pages.right, y), .5f, alpha = .38f)
-        y += 2.4f
-    }
-    drawRect(Brush.horizontalGradient(listOf(Color(0x662B1433), Color(0x002B1433)), pages.left, pages.left + 22), pages.topLeft, pages.size)
-    // The ribbon comes out where reading stopped and hangs over the pages below.
-    val at = left + (right - left) * .74f
-    drawRect(Color(0xFFD63B48), Offset(pages.left, stop - .8f), Size(pages.width, 1.6f))
-    drawPath(polygon(at - 5, stop - .8f, at + 5, stop - .8f, at + 5, foot + 12, at, foot + 7.5f, at - 5, foot + 12), fade(stop, foot + 12, Color(0xFFF26A62), Color(0xFFC22F42)))
+    drawRect(Brush.horizontalGradient(listOf(Color(0x663C1E33), Color(0x003C1E33)), pages.left, pages.left + 21), pages.topLeft, pages.size)
+    val tab = left + pages.width * .7f
+    drawRect(LeafRed, Offset(pages.left, stop - 1), Size(pages.width, 2f))
+    drawPath(polygon(tab - 8, stop - 1, tab + 8, stop - 1, tab + 8, 119f, tab, 112f, tab - 8, 119f), Color(0xFFCA4345))
+    drawLine(gold, Offset(tab - 5, stop), Offset(tab - 5, 111f), .8f, alpha = .74f)
+    drawLine(PhotoPaper, Offset(pages.right, stop), Offset(w * .724f, stop), 1.25f)
+    drawCircle(PhotoPaper, 3f, Offset(pages.right, stop))
 }
 
 /** Two mountains in the first light. The higher one is the record, with a flag on it. */
 internal fun DrawScope.summits(w: Float, h: Float, before: Float) {
-    drawRect(Brush.verticalGradient(0f to Color(0xFF2C4F96), .5f to Color(0xFF8C9BD0), .85f to Color(0xFFFFC79E), startY = 0f, endY = h), size = Size(w, h))
-    val top = Offset(w * .71f, 40f)
+    drawRect(Brush.verticalGradient(0f to Color(0xFF42587C), .5f to Color(0xFFE49276), .85f to Color(0xFFFFC79E), startY = 0f, endY = h), size = Size(w, h))
+    val top = Offset(w * .74f, 50f)
     val sun = Offset(w * .47f, h * .47f)
-    glow(Color(0xFFFFE9BE), .95f, sun, 110f)
-    drawCircle(Color(0xFFFFF1CC), 24f, sun)
+    glow(Color(0xFFFFE9BE), .3f, sun, 88f)
+    drawCircle(Color(0xFFFFF1CC), 19f, sun)
     ridge(w, h, h * .62f, 17f, .05f, Color(0xFFA9A4CE), Color(0xFFC9AEC4), Color(0xFF9C9CCB))
 
     fun mountain(peak: Offset, half: Float, lit: Color, shade: Color) {
@@ -313,8 +246,6 @@ internal fun DrawScope.summits(w: Float, h: Float, before: Float) {
     val low = h - (h - top.y) * before.coerceIn(.42f, .9f)
     mountain(Offset(w * .24f, low), w * .36f, Color(0xFF9A86B4), Color(0xFF59588F))
     mountain(top, w * .46f, Color(0xFFB97F97), Color(0xFF4A4A86))
-    cloud(Offset(w * .47f, h * .6f), 54f, Color(0xFFFFEEE4), .75f)
-    cloud(Offset(w * .93f, h * .5f), 44f, Color(0xFFFFEEE4), .7f)
     drawRect(fade(h - 74, h - 8, Color(0x00151A3D), Color(0xE6151A3D)), Offset(0f, h - 74), Size(w, 74f))
     for ((x, height) in listOf(.02f to 26f, .06f to 18f, .455f to 20f, .49f to 28f, .525f to 17f, .95f to 20f, .985f to 28f)) pine(w * x, h + 2, height, Color(0xFF0E1230))
 
