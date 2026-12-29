@@ -7,7 +7,7 @@
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
 [![Download](https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4)
-[![Support](https://img.shields.io/badge/Support-Frog%20Reader-ff5a5f?style=for-the-badge)](https://send.monobank.ua/jar/25FVZDGSDN)
+[![Donate](https://img.shields.io/badge/Donate-Monobank-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://send.monobank.ua/jar/25FVZDGSDN)
 [![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
@@ -93,9 +93,9 @@ Engine internals, benchmarks, and release signing are documented in [rust/README
 
 ---
 
-## Support the Project
+## Support Development
 
-Frog Reader is free and open source. If you enjoy it, you can [support its development](https://send.monobank.ua/jar/25FVZDGSDN) through a monobank jar, with Google Pay, Apple Pay or a bank card. Thank you!
+Enjoying your reading? You can [chip in](https://send.monobank.ua/jar/25FVZDGSDN) with Google Pay, Apple Pay or a bank card. Every bit helps the app grow. Thank you! 🐸
 
 ---
 
