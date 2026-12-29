@@ -60,7 +60,7 @@ its contact shadow. During settling to the flat sheet, also straighten the
 crease continuously. An interior-height grab otherwise leaves a finite corner
 beyond its diagonal crease until the renderer's endpoint reset.
 
-Taps and volume-key turns take 340 ms with a quintic curve that starts and ends
+Unhurried taps and volume-key turns take 340 ms with a quintic curve that starts and ends
 at zero velocity and acceleration. Settling after UP uses a separate continuation:
 project the speed the grip had under the finger onto its straight settling path,
 retain velocity towards the selected endpoint, and brake to rest without
@@ -83,6 +83,13 @@ appears immediately when a vertical movement crosses touch slop. The exact DOWN
 height remains the anchor, and established drags follow the pointer without a
 temporal filter. The thickness reserved at the spine limit also grows smoothly
 rather than introducing a sharp change as the cylinder reaches its contact radius.
+
+Quick tapping has no room for that. `ReaderTurnPace` measures the time between turns
+asked for by taps and volume keys: under 500 ms the turn is shortened to fit before the
+next touch and sets off at once (`PageCurlMotion.hurriedSpec`), and after two gaps in a
+row under 200 ms the pages change without any animation until a gap reaches 300 ms. A
+sheet still in the air is finished first, so only one turns at a time. Slide and Stack
+follow the same rule.
 
 ## Rendering and resource bounds
 

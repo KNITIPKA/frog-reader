@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.reader
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -579,13 +580,19 @@ private fun ReaderContent(
     val bookEnd = remember(ready.sourceGeneration) { ReaderBookEnd() }
     val mainActivity = activity as? MainActivity
     DisposableEffect(mainActivity, bookEnd) {
-        val handler: (Boolean) -> Boolean = handler@{ forward ->
+        var lastTurn = 0L
+        val handler: (Boolean, Boolean) -> Boolean = handler@{ forward, held ->
             if (!viewModel.appSettings.value.volumeKeyPaging) return@handler false
             if (bookEnd.typing) return@handler false
             // There is nothing after the last page, and a key that turned pages must not change the volume now.
             if (viewModel.completionVisible.value && forward) return@handler true
             if (searchVisible) return@handler false // search overlay is up
             if (linkedDocumentId != null) return@handler false // never turn the hidden main book
+            val now = SystemClock.uptimeMillis()
+            if (held && viewModel.settings.value.readingMode == ReadingMode.PAGES &&
+                now - lastTurn < ReaderTurnPace.HELD_KEY_GAP
+            ) return@handler true
+            lastTurn = now
             turnEvents.tryEmit(forward)
         }
         mainActivity?.volumeKeyHandler = handler

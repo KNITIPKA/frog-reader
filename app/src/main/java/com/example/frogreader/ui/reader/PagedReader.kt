@@ -192,6 +192,7 @@ internal fun PagedReader(
     val exactPageIndex by viewModel.exactPageIndex.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val turnPace = remember { ReaderTurnPace() }
     val landed = LocalBookArrival.current.landed
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -938,17 +939,21 @@ internal fun PagedReader(
                 displayedIndex.intValue = pages[page].firstItemIndex
                 onSeekPositionConsumed(position)
             }
-            LaunchedEffect(pagerState, pageTurnSpec, sourceCoordinatesMatch) {
+            val tapTurns = remember(pagerState, pageTurnSpec) {
+                ReaderTapTurns(pagerState, scope, turnPace) { page, hurriedMillis ->
+                    pagerState.turnAtPace(
+                        page, if (noAnimation) 0 else hurriedMillis, pageTurnSpec, curlTouch.session.takeIf { sheetPages },
+                    )
+                }
+            }
+            LaunchedEffect(tapTurns, sourceCoordinatesMatch) {
                 turnEvents.collect { forward ->
                     if (!sourceCoordinatesMatch) return@collect
                     instantPagePosition.value = null
-                    curlTouch.reset(pagerState.currentPage)
-                    val delta = if (forward) 1 else -1
-                    pagerState.turnReaderPage(
-                        pageWindow.clampPagerPage(pagerState.currentPage + delta),
-                        animation = settings.pageTurnAnimation,
-                        animationSpec = pageTurnSpec,
-                    )
+                    // A sheet let go by the finger has arrived; one still held goes back to its place.
+                    val arrived = curlTouch.gesture != null && curlTouch.completePendingTurn(pagerState)
+                    if (!arrived && !pagerState.isScrollInProgress) curlTouch.reset(pagerState.currentPage)
+                    tapTurns.turn(if (forward) 1 else -1)
                 }
             }
 
@@ -989,9 +994,6 @@ internal fun PagedReader(
                 }
             }
 
-            val tapTurns = remember(pagerState, pageTurnSpec) {
-                ReaderTapTurns(pagerState, scope) { pagerState.turnReaderPage(it, settings.pageTurnAnimation, pageTurnSpec) }
-            }
             val latestToggleChrome by rememberUpdatedState(onToggleChrome)
             fun tapDelta(zone: ReaderTapZone): Int = if (zone == ReaderTapZone.CENTER) 0 else {
                 ReaderProgression.horizontalTapDelta(leftEdge = zone == ReaderTapZone.LEFT, ready.pageProgression)
@@ -1034,7 +1036,7 @@ internal fun PagedReader(
                         Modifier
                     } else Modifier.tapsOnMovingPages(pagerState, tapTurns) { zone, heading ->
                         if (zone == ReaderTapZone.CENTER) latestToggleChrome()
-                        tapTurns.goTo(pageWindow.clampPagerPage(heading + tapDelta(zone)), caught = true)
+                        tapTurns.turn(tapDelta(zone), from = heading, caught = true)
                     })
                     .readerGestures(
                         enabled = sourceCoordinatesMatch && !completionVisible,

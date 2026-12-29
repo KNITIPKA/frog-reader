@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
 
     /** Set by the reader while it is on screen; returns true when consumed. */
     @Volatile
-    var volumeKeyHandler: ((forward: Boolean) -> Boolean)? = null
+    var volumeKeyHandler: ((forward: Boolean, held: Boolean) -> Boolean)? = null
     private var volumeKeyDownConsumed = false
 
     /** Read by the splash screen every frame until the app has something to show. */
@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
             val consumed = volumeKeyHandler
-                ?.invoke(keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) == true
+                ?.invoke(keyCode == KeyEvent.KEYCODE_VOLUME_DOWN, (event?.repeatCount ?: 0) > 0) == true
             volumeKeyDownConsumed = consumed
             if (consumed) return true
         }

@@ -5,6 +5,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.spring
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -17,8 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.frogreader.ui.reader.ReaderTapTurns
 import com.example.frogreader.ui.reader.ReaderTapZone
+import com.example.frogreader.ui.reader.ReaderTurnPace
+import com.example.frogreader.ui.reader.PageCurlSession
+import com.example.frogreader.ui.reader.PageCurlTouch
+import com.example.frogreader.ui.reader.pageCurlGestures
+import com.example.frogreader.ui.reader.cascadePageTurnSpec
 import com.example.frogreader.ui.reader.readerTapZone
 import com.example.frogreader.ui.reader.tapsOnMovingPages
+import com.example.frogreader.ui.reader.turnAtPace
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,8 +42,55 @@ class ReaderTapTurnsTest {
     private val pager = PagerState(currentPage = 5) { 12 }
     private lateinit var view: View
     private var middleTaps = 0
+    private var session: PageCurlSession? = null
+    private var curl: PageCurlTouch? = null
 
-    @Test fun `every tap turns a page at any pace`() = reader {
+    @Test fun `every tap turns a page at any pace`() = turnsAtAnyPace()
+
+    @Test fun `every tap turns a sheet at any pace`() {
+        session = PageCurlSession()
+        turnsAtAnyPace()
+    }
+
+    @Test fun `every tap turns a curling sheet at any pace`() {
+        curl = PageCurlTouch().also { session = it.session }
+        turnsAtAnyPace()
+    }
+
+    @Test fun `racing pages are never behind the finger`() {
+        for (sheets in listOf(null, PageCurlSession())) {
+            session = sheets
+            val from = 5
+            reader {
+                // Eight taps a second.
+                repeat(6) { count ->
+                    tap(.95f)
+                    if (count >= 2) {
+                        assertEquals("tap ${count + 1}", from + count + 1, pager.currentPage)
+                        assertEquals("tap ${count + 1}", 0f, pager.currentPageOffsetFraction, 0f)
+                    }
+                    advance(24)
+                }
+                rest()
+                assertEquals(11, pager.currentPage)
+                repeat(6) { tap(.05f); advance(24) }
+                rest()
+                assertEquals(from, pager.currentPage)
+            }
+        }
+    }
+
+    @Test fun `a quick turn arrives before the next tap`() {
+        session = PageCurlSession()
+        reader {
+            repeat(4) { count ->
+                tap(.95f); advance(176)
+                if (count > 0) assertEquals("tap ${count + 1}", 6f + count, pager.currentPage + pager.currentPageOffsetFraction, .01f)
+            }
+        }
+    }
+
+    private fun turnsAtAnyPace() = reader {
         for (gap in listOf(0L, 40L, 120L, 240L, 360L)) {
             repeat(4) { tap(.95f); advance(gap) }
             rest()
@@ -75,7 +129,10 @@ class ReaderTapTurnsTest {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
             val scope = rememberCoroutineScope()
-            val turns = remember { ReaderTapTurns(pager, scope) { pager.animateScrollToPage(it) } }
+            val turns = remember { ReaderTapTurns(pager, scope, ReaderTurnPace()) { page, hurried ->
+                val sheets = session
+                pager.turnAtPace(page, hurried, if (sheets == null) spring() else cascadePageTurnSpec(), sheets)
+            } }
             fun delta(zone: ReaderTapZone): Int {
                 if (zone == ReaderTapZone.CENTER) middleTaps++
                 return zone.ordinal - ReaderTapZone.CENTER.ordinal
@@ -83,10 +140,14 @@ class ReaderTapTurnsTest {
             HorizontalPager(
                 pager,
                 Modifier.fillMaxSize()
-                    .tapsOnMovingPages(pager, turns) { zone, heading ->
-                        turns.goTo((heading + delta(zone)).coerceIn(0, 11), caught = true)
-                    }
+                    .then(
+                        curl?.let { Modifier.pageCurlGestures(it, pager, rtl = false) }
+                            ?: Modifier.tapsOnMovingPages(pager, turns) { zone, heading ->
+                                turns.turn(delta(zone), from = heading, caught = true)
+                            },
+                    )
                     .pointerInput(Unit) { detectTapGestures { turns.turn(delta(readerTapZone(it.x, size.width.toFloat()))) } },
+                userScrollEnabled = curl == null,
             ) { Box(Modifier.fillMaxSize()) }
         }
         view = activity.window.decorView

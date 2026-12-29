@@ -13,11 +13,15 @@ internal object PageCurlMotion {
     const val TURN_DURATION_MILLIS = 340
 
     private val restingEasing = continuationEasing(0f)
+    private val hurriedEasing = continuationEasing(2.5f)
 
     fun turnSpec(durationMillis: Int = TURN_DURATION_MILLIS) = tween<Float>(
         durationMillis = durationMillis,
         easing = restingEasing,
     )
+
+    /** A turn between two quick taps sets off at once: there is no time for a gentle start, only for a soft end. */
+    fun hurriedSpec(durationMillis: Int) = tween<Float>(durationMillis = durationMillis, easing = hurriedEasing)
 
     fun settleSpec(from: Float, to: Float, progressVelocity: Float): TweenSpec<Float> {
         val distance = abs(to - from)

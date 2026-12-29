@@ -808,7 +808,7 @@ internal fun PdfReadingSurface(
     val keysEnabled by rememberUpdatedState(app.volumeKeyPaging && interactionsEnabled && restored && (singlePage || (ready && viewportInitialized)) && rawSelection == null && !noteOpen)
     val currentTurnPage by rememberUpdatedState(::turnPage)
     DisposableEffect(mainActivity) {
-        val handler: (Boolean) -> Boolean = handler@{ forward ->
+        val handler: (Boolean, Boolean) -> Boolean = handler@{ forward, _ ->
             if (!keysEnabled) return@handler false
             currentTurnPage(if (forward) 1 else -1)
             true

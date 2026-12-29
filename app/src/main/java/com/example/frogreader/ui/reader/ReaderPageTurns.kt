@@ -30,13 +30,15 @@ internal suspend fun PagerState.turnReaderPage(
 }
 
 /**
- * Turns asked for by taps. A turn takes about a third of a second and a quick finger does not wait for it, so the
- * next tap counts from the page the last one was going to, not from the one still leaving the screen.
+ * Turns asked for by taps and volume keys. A turn takes about a third of a second and a quick finger does not wait for
+ * it, so the next tap counts from the page the last one was going to, not from the one still leaving the screen.
+ * [turnTo] gets the page and the time [pace] has for it.
  */
 internal class ReaderTapTurns(
     private val pager: PagerState,
     private val scope: CoroutineScope,
-    private val turnTo: suspend (page: Int) -> Unit,
+    private val pace: ReaderTurnPace,
+    private val turnTo: suspend (page: Int, hurriedMillis: Int?) -> Unit,
 ) {
     private var job: Job? = null
     private var goal: Int? = null
@@ -44,17 +46,20 @@ internal class ReaderTapTurns(
     /** The page the pager is on its way to, or the one it rests on. */
     val heading: Int get() = goal ?: if (pager.isScrollInProgress) pager.targetPage else pager.currentPage
 
-    fun turn(delta: Int) = goTo((heading + delta).coerceIn(0, pager.pageCount - 1))
-
-    /** [caught]: the touch has stopped the pages, and they first settle by themselves for a frame. */
-    fun goTo(page: Int, caught: Boolean = false) {
+    /**
+     * [caught]: the touch has stopped the pages on their way to [from], and they first settle by themselves for a frame.
+     * No [delta] lets them arrive there.
+     */
+    fun turn(delta: Int, from: Int = heading, caught: Boolean = false) {
+        val page = (from + delta).coerceIn(0, pager.pageCount - 1)
+        val hurriedMillis = if (delta == 0) null else pace.nextTurnMillis()
         goal = page
         val before = job
         job = scope.launch {
             before?.cancel()
             try {
                 if (caught) withFrameNanos { }
-                turnTo(page)
+                turnTo(page, hurriedMillis)
             } finally {
                 if (job === coroutineContext[Job]) goal = null
             }
