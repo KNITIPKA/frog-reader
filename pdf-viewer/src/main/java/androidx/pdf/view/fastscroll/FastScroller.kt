@@ -24,6 +24,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Range
+import android.util.StateSet
+import android.view.animation.PathInterpolator
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import androidx.core.animation.doOnEnd
@@ -58,8 +60,14 @@ public class FastScroller(
         get() = hasThumb && fastScrollDrawer.alpha != FastScrollDrawer.GONE_ALPHA
     internal var isDragging = false
         set(value) {
-            if (value && !field) grabbedTrack = thumbTrack
+            if (value && !field) {
+                grabbedTrack = thumbTrack
+                returnAnimator?.cancel()
+                returning = 0f
+            } else if (!value && field) returnToPage()
             field = value
+            // A stateful thumb can show that it is held.
+            fastScrollDrawer.thumbDrawable?.state = if (value) HELD_STATE else StateSet.NOTHING
         }
 
     private var hideValueAnimator: ValueAnimator? = null
@@ -121,17 +129,51 @@ public class FastScroller(
             fastScrollY = fastScrollY.coerceIn(thumbTrack)
         } else {
             val fraction = scrollY.coerceIn(0, maxScrollY).toDouble() / maxScrollY
-            fastScrollY = scrollCalculator.computeThumbPosition(fraction, thumbTrack)
+            val place = scrollCalculator.computeThumbPosition(fraction, thumbTrack)
+            fastScrollY = (place + (releasedY - place) * returning).roundToInt().coerceIn(thumbTrack)
         }
 
+        (fastScrollDrawer.thumbDrawable as? FastScrollThumb)
+            ?.setRoom(above = fastScrollY - thumbTrack.first, below = thumbTrack.last - fastScrollY)
         fastScrollDrawer.draw(canvas, xOffset = viewWidth, yOffset = fastScrollY, visiblePages)
     }
 
-    /** Moves the thumb and returns its fraction along the track, independent of page layout. */
-    internal fun moveThumb(scrollY: Float): Double? {
+    private val scrubber = FastScrollScrubber(fastScrollDrawer.context.resources.displayMetrics.density)
+
+    internal fun startScrubbing(scrollY: Int, maxScrollY: Int, pageCount: Int, eventTime: Long) {
+        // From the page itself, not from the thumb: a pixel of the thumb can be more than a page.
+        val fraction = if (maxScrollY > 0) scrollY.toDouble() / maxScrollY else 0.0
+        scrubber.start(fraction, pageCount, fastScrollY.toFloat(), eventTime)
+    }
+
+    /**
+     * Keeps the thumb under the finger and returns the place in the document. The two part when the
+     * finger is slow, see [FastScrollScrubber]; let go, the thumb returns to the place of the page.
+     */
+    internal fun moveThumb(thumbY: Float, eventTime: Long): Double? {
         if (!hasThumb) return null
-        fastScrollY = scrollY.roundToInt().coerceIn(thumbTrack)
-        return scrollCalculator.scrollFraction(fastScrollY, thumbTrack)
+        fastScrollY = thumbY.roundToInt().coerceIn(thumbTrack)
+        return scrubber.move(thumbY, eventTime, thumbTrack)
+    }
+
+    private var returnAnimator: ValueAnimator? = null
+
+    /** 1 where the thumb was let go, 0 at the place of the page. */
+    private var returning = 0f
+    private var releasedY = 0
+
+    private fun returnToPage() {
+        releasedY = fastScrollY
+        returning = 1f
+        returnAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = RETURN_DURATION_MILLIS
+            interpolator = PathInterpolator(.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                returning = it.animatedValue as Float
+                fastScrollDrawer.thumbDrawable?.invalidateSelf()
+            }
+            start()
+        }
     }
 
     public fun show(onAnimationEnd: () -> Unit) {
@@ -208,13 +250,23 @@ public class FastScroller(
      * @return True if the touch event is within the bounds of the scrubber, false otherwise.
      */
     internal fun isPointOnThumb(x: Float, y: Float, viewWidth: Int): Boolean {
+        return getTouchArea(viewWidth, touchArea) && x > touchArea.left &&
+            y >= touchArea.top && y <= touchArea.bottom
+    }
+
+    private val touchArea = Rect()
+
+    /** Where the thumb can be taken: a little more than its bounds. False when there is no thumb to take. */
+    internal fun getTouchArea(viewWidth: Int, out: Rect): Boolean {
         if (!hasVisibleThumb) return false
-        val thumbX =
-            viewWidth - (fastScrollDrawer.thumbWidthPx.toFloat() + fastScrollDrawer.thumbMarginEnd)
-        val thumbYRange =
-            fastScrollY.toFloat()..(fastScrollY.toFloat() +
-                    fastScrollDrawer.thumbHeightPx.toFloat())
-        return x > thumbX && y in thumbYRange
+        val reach = (TOUCH_REACH_DP * fastScrollDrawer.context.resources.displayMetrics.density).roundToInt()
+        out.set(
+            viewWidth - (fastScrollDrawer.thumbWidthPx + fastScrollDrawer.thumbMarginEnd),
+            fastScrollY - reach,
+            viewWidth,
+            fastScrollY + fastScrollDrawer.thumbHeightPx + reach,
+        )
+        return true
     }
 
     /**
@@ -264,7 +316,10 @@ public class FastScroller(
     }
 
     public companion object {
+        private const val TOUCH_REACH_DP = 12
+        private const val RETURN_DURATION_MILLIS = 320L
+        private val HELD_STATE = intArrayOf(android.R.attr.state_pressed)
         public const val HIDE_ANIMATION_DURATION_MILLIS: Long = 200L
-        public const val HIDE_DELAY_MS: Long = 1300L
+        public const val HIDE_DELAY_MS: Long = 1800L
     }
 }

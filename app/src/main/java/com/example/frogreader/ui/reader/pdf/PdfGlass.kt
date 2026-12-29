@@ -3,7 +3,6 @@ package com.example.frogreader.ui.reader.pdf
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +47,7 @@ import com.example.frogreader.ui.theme.texturedBackground
 import kotlin.math.ceil
 
 private const val MinimumContrast = 4.6f
+private const val DenseOpacity = 0.90f
 
 /** Holds the displayed PDF draw commands shared by the reader overlays. */
 internal class PdfChromeBackdrop(val page: GraphicsLayer) {
@@ -112,14 +112,13 @@ internal class PdfToolbarColors(colors: ReaderColors, val appearance: PdfToolbar
             colors.chrome.copy(alpha = upper)
         }
     }
-    private fun supportsInk(foreground: Color): Boolean {
-        if (appearance == PdfToolbarAppearance.SOLID) return contrastRatio(foreground, tint) >= 4.5f
-        val luminance = foreground.luminance()
-        return if (lightInk) (luminance + 0.05f) / (minimumContrastLuminance + 0.05f) >= 4.5f
-            else (minimumContrastLuminance + 0.05f) / (luminance + 0.05f) >= 4.5f
-    }
+    /** The ground of an open panel and of search: the page barely shows through it. */
+    val dense = tint.copy(alpha = maxOf(tint.alpha, DenseOpacity))
 
-    val selectedInk = lerp(ink, colors.accent, 0.5f).takeIf(::supportsInk) ?: ink
+    // Accents and quiet text of the bottom bar stand on that ground only: nothing is selected there without its panel.
+    private fun supportsInk(foreground: Color) = contrastRatio(foreground, behindInk(dense)) >= 4.5f
+
+    val selectedInk = listOf(colors.accent, lerp(ink, colors.accent, 0.5f)).firstOrNull(::supportsInk) ?: ink
     val edge = ink.copy(alpha = 0.18f)
     val shadow = colors.shadow
     val panelColors = colors.copy(
@@ -127,28 +126,30 @@ internal class PdfToolbarColors(colors: ReaderColors, val appearance: PdfToolbar
         onChromeVariant = colors.onChromeVariant.takeIf(::supportsInk) ?: ink,
         accent = colors.accent.takeIf(::supportsInk) ?: ink,
     )
+    /** The header never gets a dense ground: where the page shows through, everything on it is in full ink. */
+    val headerColors = if (appearance == PdfToolbarAppearance.SOLID) panelColors else panelColors.copy(accent = ink, onChromeVariant = ink)
     val counterTint = lerp(colors.controlStrong.compositeOver(colors.chrome), colors.accent, 0.18f)
         .copy(alpha = if (appearance == PdfToolbarAppearance.SOLID) 1f else 0.85f)
     private val counterBacking = behindInk(tint)
     val counterInk = readableReaderForeground(ink, counterTint.compositeOver(counterBacking))
 }
 
+/** [density] is read while drawing: 0 lets the page through, 1 is the nearly solid ground of an open panel. */
 @Composable
 internal fun Modifier.pdfChromeSurface(
     colors: PdfToolbarColors,
     backdrop: PdfChromeBackdrop?,
-    dense: Boolean = false,
+    density: () -> Float = { 0f },
     shape: Shape = RectangleShape,
     topEdge: Boolean = false,
     bottomEdge: Boolean = false,
 ): Modifier {
     val surface = when (colors.appearance) {
         PdfToolbarAppearance.CLEAR -> {
-            val fill = if (dense) colors.tint.copy(alpha = maxOf(colors.tint.alpha, 0.90f)) else colors.tint
-            val effect = if (!dense && backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val effect = if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 remember(colors) { pdfClearContrastEffect(colors) }
             } else null
-            pdfBackdropFill(backdrop.takeIf { effect != null }, fill, shape = shape, contrastEffect = effect)
+            pdfBackdropFill(backdrop.takeIf { effect != null }, colors.tint, colors.dense, density, shape = shape, contrastEffect = effect)
         }
         PdfToolbarAppearance.SOLID -> clip(shape).texturedBackground(colors.tint)
     }
@@ -211,10 +212,12 @@ internal fun Modifier.pdfChromeSurface(
 private fun Modifier.pdfBackdropFill(
     backdrop: PdfChromeBackdrop?,
     tint: Color,
+    dense: Color,
+    density: () -> Float,
     shape: Shape = RectangleShape,
     contrastEffect: RenderEffect? = null,
 ): Modifier {
-    if (backdrop == null) return clip(shape).background(tint)
+    if (backdrop == null) return clip(shape).drawBehind { drawRect(lerp(tint, dense, density().coerceIn(0f, 1f))) }
 
     val cropLayer = rememberGraphicsLayer()
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -231,19 +234,24 @@ private fun Modifier.pdfBackdropFill(
                 ceil(size.height).toInt(),
             )
             onDrawBehind {
+                val covered = density().coerceIn(0f, 1f)
                 val source = backdrop.coordinates
                 val target = coordinates
                 if (layoutPosition == null || source?.isAttached != true || target?.isAttached != true ||
                     backdrop.page.isReleased || backdrop.page.size == IntSize.Zero ||
                     !drawContext.canvas.nativeCanvas.isHardwareAccelerated
                 ) {
-                    drawOutline(outline, tint)
+                    drawOutline(outline, lerp(tint, dense, covered))
                     return@onDrawBehind
                 }
+                // The clear look fades over the dense one: the bar follows its panel instead of switching after it.
+                if (covered > 0f) drawOutline(outline, dense)
+                if (covered >= 1f) return@onDrawBehind
                 val origin = target.localPositionOf(source, Offset.Zero)
                 cropLayer.record(crop) {
                     translate(origin.x, origin.y) { drawLayer(backdrop.page) }
                 }
+                cropLayer.alpha = 1f - covered
                 drawLayer(cropLayer)
             }
         }

@@ -3,19 +3,17 @@ package com.example.frogreader.ui.reader.pdf
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
@@ -25,13 +23,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.Toc
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,17 +34,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
@@ -62,29 +56,25 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hintText
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
 import com.example.frogreader.data.model.PdfToolbarAppearance
 import com.example.frogreader.data.model.ReaderChromeStyle
 import com.example.frogreader.ui.components.FrogSegmentedControl
-import com.example.frogreader.ui.components.frogIcon
+import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.reader.ReaderBookHeader
+import com.example.frogreader.ui.reader.ReaderBookmarkMark
 import com.example.frogreader.ui.reader.ReaderColors
 import com.example.frogreader.ui.reader.ReaderPanelHandle
 import com.example.frogreader.ui.reader.ReaderPanelHandleHeight
@@ -111,14 +101,14 @@ private fun PdfChromePanel(
     colors: PdfToolbarColors,
     backdrop: PdfChromeBackdrop?,
     modifier: Modifier = Modifier,
-    dense: Boolean = false,
+    density: () -> Float = { 0f },
     shape: Shape = RectangleShape,
     topEdge: Boolean = false,
     bottomEdge: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Surface(
-        modifier = modifier.pdfChromeSurface(colors, backdrop, dense, shape, topEdge, bottomEdge),
+        modifier = modifier.pdfChromeSurface(colors, backdrop, density, shape, topEdge, bottomEdge),
         color = Color.Transparent,
         contentColor = colors.ink,
         content = content,
@@ -171,12 +161,12 @@ internal fun PdfBookHeader(
         ReaderBookHeader(
             title = title,
             author = author,
-            colors = toolbarColors.panelColors.copy(control = Color.Transparent),
+            colors = toolbarColors.headerColors.copy(control = Color.Transparent),
             onBack = onBack,
             onSearch = onBookmark,
             chromeStyle = ReaderChromeStyle.REGULAR,
             modifier = Modifier.windowInsetsPadding(safeInsets),
-            actionIcon = frogIcon(if (bookmarked) R.drawable.ic_fr_bookmark_check else R.drawable.ic_fr_bookmark),
+            actionMark = { ReaderBookmarkMark(bookmarked, it, 22.dp) },
             actionDescription = stringResource(
                 if (bookmarked) R.string.pdf_bookmark_page_remove else R.string.pdf_bookmark_page,
             ),
@@ -306,6 +296,9 @@ internal fun PdfBottomBar(
         derivedStateOf { panelMotion.isOpen && panelMotion.targetHeight >= fullPx - 1f }
     }
     val handleRevealPx = with(density) { 48.dp.toPx() }
+    // The ground of the bar thickens with the first of the panel and clears with the last of it.
+    val denseOverPx = with(density) { 120.dp.toPx() }
+    val searchDensity = animateFloatAsState(if (searchVisible) 1f else 0f, FrogMotion.fade(.004f), label = "pdfSearchDensity")
     val handleFullPx = with(density) { ReaderPanelHandleHeight.roundToPx() }
     Column(
         modifier
@@ -365,7 +358,7 @@ internal fun PdfBottomBar(
                             barChromePx = measuredChromePx
                         }
                     },
-                dense = panelMounted || searchVisible,
+                density = { maxOf(searchDensity.value, panelHeight.value / denseOverPx).coerceIn(0f, 1f) },
                 shape = RectangleShape,
                 topEdge = true,
                 bottomEdge = false,
@@ -416,6 +409,15 @@ internal fun PdfBottomBar(
                                 Modifier
                                     .fillMaxWidth()
                                     .clipToBounds()
+                                    // Drawn, not laid out: it leaves with the panel and the bar does not step by its height.
+                                    .drawWithContent {
+                                        drawContent()
+                                        val line = 0.5.dp.toPx()
+                                        drawRect(
+                                            toolbarColors.edge, Offset(0f, size.height - line), Size(size.width, line),
+                                            alpha = (panelHeight.value / denseOverPx).coerceIn(0f, 1f),
+                                        )
+                                    }
                                     .layout { measurable, constraints ->
                                         val visiblePx = panelHeight.value.roundToInt().coerceIn(0, constraints.maxHeight)
                                         val targetPx = panelMotion.targetHeight.roundToInt().coerceIn(0, constraints.maxHeight)
@@ -449,7 +451,6 @@ internal fun PdfBottomBar(
                                         .then(if (expandOnSwipe) Modifier.nestedScroll(panelNestedScroll) else Modifier),
                                 ) { panelContent(panel, toolbarColors.panelColors) }
                             }
-                            HorizontalDivider(thickness = 0.5.dp, color = toolbarColors.edge)
                         }
                     }
                     AnimatedContent(
@@ -477,110 +478,37 @@ internal fun PdfBottomBar(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val action = Modifier.weight(1f)
-                                PdfBarItem(
-                                    Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.pdf_panel_contents), toolbarColors,
+                                PdfBarButton(
+                                    PdfBarIcon.CONTENTS, stringResource(R.string.pdf_panel_contents), toolbarColors,
                                     panelOpen && panel == PdfBarPanel.CONTENTS, { toggle(PdfBarPanel.CONTENTS) }, action,
                                 )
-                                PdfBarItem(
-                                    Icons.Rounded.BookmarkBorder, stringResource(R.string.pdf_panel_saved), toolbarColors,
+                                PdfBarButton(
+                                    PdfBarIcon.SAVED, stringResource(R.string.pdf_panel_saved), toolbarColors,
                                     panelOpen && panel == PdfBarPanel.SAVED, { toggle(PdfBarPanel.SAVED) }, action,
                                 )
                                 PdfPageIndicator(page, pageCount, toolbarColors, {
                                     if (panelOpen) panelMotion.animateTo(0f)
                                     onPageIndicator()
                                 }, action, scrubbing = false)
-                                PdfBarItem(
-                                    Icons.Rounded.Search, stringResource(R.string.pdf_panel_search), toolbarColors, false, {
+                                PdfBarButton(
+                                    PdfBarIcon.SEARCH, stringResource(R.string.pdf_panel_search), toolbarColors, false, {
                                         if (panelOpen) panelMotion.animateTo(0f)
                                         onSearch()
                                     }, action,
                                 )
-                                PdfBarItem(
-                                    Icons.Rounded.Settings, stringResource(R.string.pdf_panel_settings), toolbarColors,
+                                PdfBarButton(
+                                    PdfBarIcon.SETTINGS, stringResource(R.string.pdf_panel_settings), toolbarColors,
                                     panelOpen && panel == PdfBarPanel.SETTINGS, { toggle(PdfBarPanel.SETTINGS) }, action,
+                                    // The gear is geared to its panel, under the finger too.
+                                    turn = {
+                                        if (panel != PdfBarPanel.SETTINGS) 0f
+                                        else (panelHeight.value / halfPx.coerceAtLeast(1f)).coerceIn(0f, 1f) * 180f
+                                    },
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PdfBarItem(
-    icon: ImageVector,
-    label: String,
-    colors: PdfToolbarColors,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
-    val ink = if (selected) colors.selectedInk else colors.ink
-    Column(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.selected = selected }
-            .padding(horizontal = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = ink)
-        Text(
-            label,
-            color = ink,
-            style = MaterialTheme.typography.labelMedium,
-            lineHeight = 1.12.em,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-        )
-    }
-}
-
-/** Current page over the total; opens the bottom field in page mode. */
-@Composable
-private fun PdfPageIndicator(
-    page: Int,
-    pageCount: Int,
-    colors: PdfToolbarColors,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    scrubbing: Boolean = false,
-) {
-    val description = stringResource(if (scrubbing) R.string.pdf_scrub_page_count else R.string.pdf_page_indicator, page + 1, pageCount)
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Surface(
-            onClick = onClick,
-            enabled = !scrubbing,
-            color = colors.counterTint,
-            contentColor = colors.counterInk,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.size(52.dp, 64.dp)
-                .semantics(mergeDescendants = true) { contentDescription = description },
-        ) {
-            Column(
-                Modifier.padding(horizontal = 4.dp, vertical = 4.dp).clearAndSetSemantics {},
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    "${page + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    lineHeight = 1.08.em, color = colors.counterInk, maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 20.sp, stepSize = 0.5.sp),
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                HorizontalDivider(Modifier.padding(vertical = 3.dp).width(26.dp), thickness = 1.dp,
-                    color = colors.counterInk.copy(alpha = 0.55f))
-                Text(
-                    "$pageCount", style = MaterialTheme.typography.labelMedium,
-                    lineHeight = 1.08.em, color = colors.counterInk, maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
-                    modifier = Modifier.weight(0.8f, fill = false),
-                )
             }
         }
     }

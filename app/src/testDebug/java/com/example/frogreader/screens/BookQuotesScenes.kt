@@ -27,6 +27,7 @@ import com.example.frogreader.ui.reader.QuoteNoteDraft
 import com.example.frogreader.ui.reader.QuoteNoteEditor
 import com.example.frogreader.ui.reader.QuoteNoteViewer
 import com.example.frogreader.ui.reader.ReaderSettingsDrawerPreview
+import com.example.frogreader.ui.reader.pdf.PdfPanelTab
 import com.example.frogreader.ui.reader.pdf.PdfSavedPanel
 import com.example.frogreader.ui.reader.readerColors
 import com.example.frogreader.ui.theme.FrogReaderTheme
@@ -117,12 +118,12 @@ internal fun AppDriver.bookQuotes(theme: AppTheme) {
     val pdf = Book("pdf", "Paper", format = BookFormat.PDF, addedAtMillis = 0, fileName = "a.pdf", quotes = All.mapIndexed { page, quote ->
         quote.copy(chapterIndex = -1, startItem = -1, documentLocation = DocumentLocation.Pdf(page, 0f, 0f, 1f)) },
         bookmarks = listOf(0, 4, 17).map { Bookmark("b$it", -1, -1, "", 1, documentLocation = DocumentLocation.Pdf(it, 0f, 0f, 1f)) })
-    listOf("highlights", "notes", "bookmarks").forEachIndexed { index, name ->
+    for ((name, tab) in listOf("highlights" to PdfPanelTab.HIGHLIGHTS, "notes" to PdfPanelTab.NOTES, "bookmarks" to PdfPanelTab.BOOKMARKS)) {
         show {
             key(name) { Reading(theme) {
                 val colors = readerColors(theme, MaterialTheme.colorScheme)
                 Surface(Modifier.fillMaxSize(), color = colors.chrome, contentColor = colors.onChrome) {
-                    Box(Modifier.padding(top = 40.dp)) { PdfSavedPanel(pdf, 20, 0, colors, {}, {}, {}, {}, {}, initialTab = index) }
+                    Box(Modifier.padding(top = 40.dp)) { PdfSavedPanel(pdf, 20, 0, colors, {}, {}, {}, {}, {}, initialTab = tab) }
                 }
             } }
         }

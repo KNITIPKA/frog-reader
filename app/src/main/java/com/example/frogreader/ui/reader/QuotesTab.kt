@@ -79,11 +79,28 @@ internal fun QuotesTab(
     newestFirst: Boolean,
     onNewestFirst: (Boolean) -> Unit,
     actions: QuoteActions,
+) = QuoteList(
+    book, book?.quotes.orEmpty(), colors, newestFirst, onNewestFirst, actions,
+    placeOf = { quote -> ready.chapterTitles.getOrNull(quote.chapterIndex)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.reader_chapter_n, quote.chapterIndex + 1) },
+    // A quote whose words are no longer in this file has nowhere to go, but keeps everything else.
+    canOpen = { it.startItem >= 0 },
+) { EmptyQuotesAndBookmarks(Modifier, "", R.drawable.ic_fr_quote, R.string.quotes_bookmarks_empty_book_quotes, R.string.reader_quotes_empty) {} }
+
+/** Saved passages as tiles under a filter by color and their order. Shared by books and PDF. */
+@Composable
+internal fun QuoteList(
+    book: Book?,
+    quotes: List<Quote>,
+    colors: ReaderColors,
+    newestFirst: Boolean,
+    onNewestFirst: (Boolean) -> Unit,
+    actions: QuoteActions,
+    placeOf: @Composable (Quote) -> String,
+    canOpen: (Quote) -> Boolean,
+    countText: Int = R.plurals.quotes_bookmarks_quotes_count,
+    empty: @Composable () -> Unit,
 ) {
-    val quotes = book?.quotes.orEmpty()
-    if (book == null || quotes.isEmpty()) return LazyColumn(Modifier.fillMaxSize()) {
-        item { EmptyQuotesAndBookmarks(Modifier, "", R.drawable.ic_fr_quote, R.string.quotes_bookmarks_empty_book_quotes, R.string.reader_quotes_empty) {} }
-    }
+    if (book == null || quotes.isEmpty()) return LazyColumn(Modifier.fillMaxSize()) { item { empty() } }
     val haptics = LocalFrogHaptics.current
     var chosen by rememberSaveable(book.id) { mutableStateOf<QuoteColor?>(null) }
     val filter = activeQuoteFilter(chosen, quotes)
@@ -93,8 +110,6 @@ internal fun QuotesTab(
     val moving = rememberMoving(shown.map { it.id })
     // The quote itself is looked up, so a removed one closes its panel.
     var menuFor by rememberSaveable(book.id) { mutableStateOf<String?>(null) }
-    @Composable fun Quote.chapterName() = ready.chapterTitles.getOrNull(chapterIndex)?.takeIf { it.isNotBlank() }
-        ?: stringResource(R.string.reader_chapter_n, chapterIndex + 1)
 
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp),
@@ -105,17 +120,16 @@ internal fun QuotesTab(
             Row(Modifier.padding(start = 6.dp, end = 2.dp, top = 9.dp, bottom = 7.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 val inUse = quoteFilterColors(quotes)
                 if (inUse.isEmpty()) Text(
-                    pluralText(R.plurals.quotes_bookmarks_quotes_count, quotes.size, quotes.size), Modifier.weight(1f).padding(start = 4.dp),
+                    pluralText(countText, quotes.size, quotes.size), Modifier.weight(1f).padding(start = 4.dp),
                     fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onChromeVariant,
                 ) else QuoteFilter(inUse, filter, colors, Modifier.weight(1f)) { haptics.tick(); chosen = it }
                 if (quotes.size > 1) PassageOrder(newestFirst, onNewestFirst, Modifier.padding(start = 8.dp), labelled = inUse.isEmpty(), color = colors.control)
             }
         }
         itemsIndexed(shown, key = { _, quote -> "quote:${quote.id}" }, contentType = { _, _ -> "quote" }) { index, quote ->
-            // A quote whose words are no longer in this file has nowhere to go, but keeps everything else.
-            val anchored = quote.startItem >= 0
+            val anchored = canOpen(quote)
             QuoteCard(
-                quote, quote.chapterName(), rowShape(index == 0, index == shown.lastIndex, PanelCorner), busy = false,
+                quote, placeOf(quote), rowShape(index == 0, index == shown.lastIndex, PanelCorner), busy = false,
                 onNote = { actions.onNote(quote) }, onMore = { menuFor = quote.id }, modifier = itemMotion(moving),
                 color = colors.tile,
                 problem = if (anchored) null else stringResource(R.string.quotes_bookmarks_unlinked_quote),
@@ -126,7 +140,7 @@ internal fun QuotesTab(
     quotes.firstOrNull { it.id == menuFor }?.let { quote ->
         SavedPassageSheet(book, quote, null, busy = false, onOpen = null, onEditThoughts = { actions.onNote(quote) },
             onRecolor = { actions.onRecolor(quote, it) }, onRemove = { actions.onRemove(quote) }, onDismiss = { menuFor = null },
-            placeName = quote.chapterName(), onCopy = { actions.onCopy(quote) })
+            placeName = placeOf(quote), onCopy = { actions.onCopy(quote) })
     }
 }
 

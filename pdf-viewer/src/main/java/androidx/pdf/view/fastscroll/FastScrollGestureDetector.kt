@@ -61,7 +61,8 @@ internal class FastScrollGestureDetector(
                 grabOffsetY = event.y - offsetY - fastScroller.fastScrollY
                 lastY = event.y
                 trackingFastScrollGesture = true
-                gestureHandler.onFastScrollStart()
+                fastScroller.fastScrollDrawer.thumbDrawable?.setHotspot(event.x, event.y - offsetY)
+                gestureHandler.onFastScrollStart(event.eventTime)
                 return true
             }
         }
@@ -71,7 +72,7 @@ internal class FastScrollGestureDetector(
                     event.actionMasked == MotionEvent.ACTION_UP) && event.y != lastY
             ) {
                 lastY = event.y
-                gestureHandler.onFastScrollDetected(event.y - grabOffsetY)
+                gestureHandler.onFastScrollDetected(event.y - grabOffsetY, event.eventTime)
             }
             if (event.actionMasked == MotionEvent.ACTION_UP ||
                 event.actionMasked == MotionEvent.ACTION_CANCEL
@@ -94,7 +95,7 @@ internal class FastScrollGestureDetector(
     /** An interface for receiving notifications about fast scroll gestures. */
     interface FastScrollGestureHandler {
         /** Callback when the user starts interacting with the fast scroller */
-        fun onFastScrollStart() = Unit
+        fun onFastScrollStart(eventTime: Long) = Unit
 
         /** Callback when the user stops interacting with the fast scroller */
         fun onFastScrollEnd() = Unit
@@ -105,6 +106,6 @@ internal class FastScrollGestureDetector(
          * @param eventY The vertical scroll position in pixels indicated by the fast scroll
          *   gesture.
          */
-        fun onFastScrollDetected(eventY: Float)
+        fun onFastScrollDetected(eventY: Float, eventTime: Long)
     }
 }

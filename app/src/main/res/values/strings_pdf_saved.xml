@@ -2,6 +2,16 @@
 <resources>
     <string name="pdf_saved_highlights">Highlights</string>
     <string name="pdf_saved_notes">Notes</string>
-    <string name="pdf_saved_highlights_empty">Select text in the PDF and tap Highlight to save it here.</string>
-    <string name="pdf_saved_notes_empty">Select text in the PDF and tap Add note to save your thoughts here.</string>
+    <string name="pdf_saved_highlights_empty">No highlights in this PDF yet</string>
+    <string name="pdf_saved_highlights_hint">Press and hold text while reading, then tap a color.</string>
+    <string name="pdf_saved_notes_empty">No notes in this PDF yet</string>
+    <string name="pdf_saved_notes_hint">Press and hold text while reading, then tap Note to save your thoughts with it.</string>
+    <plurals name="pdf_saved_highlights_count">
+        <item quantity="one">%1$d highlight</item>
+        <item quantity="other">%1$d highlights</item>
+    </plurals>
+    <plurals name="pdf_saved_notes_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
 </resources>

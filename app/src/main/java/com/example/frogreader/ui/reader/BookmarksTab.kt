@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.frogreader.R
@@ -142,6 +144,21 @@ internal fun BookmarksTab(saved: List<Bookmark>, colors: ReaderColors, bookmarks
     }
 }
 
+/** The ribbon of the page being read: goes in with a drop, comes out with a tug upwards. */
+@Composable
+internal fun ReaderBookmarkMark(bookmarked: Boolean, tint: Color, size: Dp) {
+    val on = animateFloatAsState(if (bookmarked) 1f else 0f, FrogMotion.quick(.004f), label = "bookmarkMark")
+    val drop = remember { Animatable(0f, .005f) }
+    var known by remember { mutableStateOf(bookmarked) }
+    LaunchedEffect(bookmarked) {
+        if (known == bookmarked) return@LaunchedEffect
+        known = bookmarked
+        drop.animateTo(if (bookmarked) 1f else -.6f, FrogMotion.makeWay)
+        drop.animateTo(0f, FrogMotion.pop())
+    }
+    ReaderGlyphIcon(ReaderBookmarkGlyph, tint, size, on = { on.value }, push = { drop.value })
+}
+
 /** Puts a ribbon into the page being read, or takes it out. The ribbon on the tile does the same. */
 @Composable
 internal fun BookmarkHere(bookmarked: Boolean, colors: ReaderColors, modifier: Modifier = Modifier, onToggle: () -> Unit) {
@@ -149,16 +166,6 @@ internal fun BookmarkHere(bookmarked: Boolean, colors: ReaderColors, modifier: M
     val pressed by source.collectIsPressedAsState()
     val rest = contentsRowBackground(colors, current = bookmarked, group = false)
     val fill by animateColorAsState(if (pressed) lerp(rest, colors.accent, .14f) else rest, FrogMotion.fade(), label = "bookmarkHere")
-    val on = animateFloatAsState(if (bookmarked) 1f else 0f, FrogMotion.quick(.004f), label = "bookmarkHereOn")
-    val drop = remember { Animatable(0f, .005f) }
-    var known by remember { mutableStateOf(bookmarked) }
-    LaunchedEffect(bookmarked) {
-        if (known == bookmarked) return@LaunchedEffect
-        known = bookmarked
-        // In with a drop, out with a tug upwards.
-        drop.animateTo(if (bookmarked) 1f else -.6f, FrogMotion.makeWay)
-        drop.animateTo(0f, FrogMotion.pop())
-    }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(PanelCorner)).drawBehind { drawRect(fill) }
             .toggleable(bookmarked, source, null, role = Role.Switch) { onToggle() }
@@ -169,7 +176,7 @@ internal fun BookmarkHere(bookmarked: Boolean, colors: ReaderColors, modifier: M
             Modifier.size(32.dp).background(if (bookmarked) colors.accent else colors.chip, RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            ReaderGlyphIcon(ReaderBookmarkGlyph, if (bookmarked) colors.onAccent else colors.onChip, 18.dp, on = { on.value }, push = { drop.value })
+            ReaderBookmarkMark(bookmarked, if (bookmarked) colors.onAccent else colors.onChip, 18.dp)
         }
         Swapping(bookmarked, Modifier.weight(1f)) {
             Text(stringResource(if (it) R.string.reader_bookmark_remove_here else R.string.reader_bookmark_here), style = PanelText, color = colors.onChrome)
