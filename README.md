@@ -23,11 +23,11 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 </div>
 
 <p align="center">
-  <img src="assets/banners/frogreader-dark.webp" alt="Frog Reader in the Midnight theme: library grid, library list, reader settings and profile" width="100%" />
+  <img src="assets/banners/frogreader-dark.webp" alt="Frog Reader in the Midnight theme: library grid, reader settings, library list and profile" width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/banners/frogreader-light.webp" alt="Frog Reader in the Light theme: Reading Queue, text selection, Statistics and Reading Log" width="100%" />
+  <img src="assets/banners/frogreader-light.webp" alt="Frog Reader in the Light theme: text selection, Reading Queue, Statistics and Reading Log" width="100%" />
 </p>
 
 ---
