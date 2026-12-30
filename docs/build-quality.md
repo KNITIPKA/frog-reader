@@ -25,7 +25,7 @@ values, ranges, callbacks and reader coordinate conversion.
 - Memory-pressure signals retained for Android 8–13 use a narrowly scoped
   deprecation suppression and a version guard. Android 14 stopped delivering
   those signals; see the [platform callback documentation](https://developer.android.com/reference/android/content/ComponentCallbacks2).
-- Newer manifest and widget attributes have explicit tools API annotations;
+- Newer manifest attributes have explicit tools API annotations;
   their existing older-Android sizing and language defaults remain available.
 - Camera hardware and autofocus are explicitly optional, matching the gallery
   fallback for book covers. The compiled manifest no longer implies a required

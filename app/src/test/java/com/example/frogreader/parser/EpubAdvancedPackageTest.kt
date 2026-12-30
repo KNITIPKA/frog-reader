@@ -481,4 +481,27 @@ class EpubAdvancedPackageTest {
 
     private fun ncx(title: String, target: String): String =
         """<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><navLabel><text>$title</text></navLabel><content src="$target"/></navPoint></navMap></ncx>"""
+
+    @Test
+    fun `a book locked by its shop is refused, one with only mangled fonts is not`() {
+        fun locked(name: String, path: String, algorithm: String, chapter: String = "\u0007\u0002k<html>"): File = tempFolder.newFile(name).also { file ->
+            ZipOutputStream(file.outputStream()).use { zip ->
+                mapOf(
+                    "META-INF/container.xml" to """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""",
+                    "content.opf" to """<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0"><metadata><dc:title>Shop</dc:title></metadata><manifest><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch"/></spine></package>""",
+                    "ch.xhtml" to chapter,
+                    "META-INF/encryption.xml" to """<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="$algorithm"/><enc:CipherData><enc:CipherReference URI="$path"/></enc:CipherData></enc:EncryptedData></encryption>""",
+                ).forEach { (entry, text) ->
+                    zip.putNextEntry(ZipEntry(entry))
+                    zip.write(text.toByteArray())
+                }
+            }
+        }
+        val refused = runCatching { EpubParser.parseMetadata(locked("shop.epub", "ch.xhtml", "http://www.w3.org/2001/04/xmlenc#aes256-cbc")) }
+        assertEquals("ProtectedBookException", refused.exceptionOrNull()?.javaClass?.simpleName)
+        assertEquals("Shop", EpubParser.parseMetadata(locked("font.epub", "font.otf", "http://www.idpf.org/2008/embedding")).title)
+        // Freed of its lock by a program that left the list behind.
+        val freed = locked("freed.epub", "ch.xhtml", "http://www.w3.org/2001/04/xmlenc#aes256-cbc", "\uFEFF\n<html><body><p>Text</p></body></html>")
+        assertEquals("Shop", EpubParser.parseMetadata(freed).title)
+    }
 }

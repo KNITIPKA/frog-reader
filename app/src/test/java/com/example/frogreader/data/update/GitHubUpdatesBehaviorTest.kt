@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -178,6 +179,35 @@ class GitHubUpdatesBehaviorTest {
         val restarted = createUpdates(apkBytes = bytes, offer = offer, noBackupDir = sharedDir)
         restarted.awaitInitialized()
         assertEquals(UpdateTransfer.Idle, restarted.state.value.transfer)
+    }
+
+    @Test fun fullDiskIsReportedAsStorage() = runTest(mainDispatcher) {
+        val bytes = "apk-full".encodeToByteArray()
+        val offer = fakeOffer(bytes, versionCode = 19)
+        val updates = createUpdates(bytes, offer, downloadAction = { _, _, _ -> throw IOException("write failed: ENOSPC") })
+        updates.awaitInitialized()
+        updates.download(offer)
+        updates.downloadInService(onProgress = { _, _ -> })
+        assertEquals(UpdateTransfer.Failed(offer, UpdateFailure.STORAGE), updates.state.value.transfer)
+    }
+
+    @Test fun cancelIsSeenAtOnceWhileTheNetworkStalls() = runTest(mainDispatcher) {
+        val bytes = "apk-stall".encodeToByteArray()
+        val offer = fakeOffer(bytes, versionCode = 19)
+        lateinit var updates: GitHubUpdates
+        var afterCancel: UpdateTransfer? = null
+        updates = createUpdates(bytes, offer, downloadAction = { _, _, onProgress ->
+            // Still inside a read that does not notice the cancellation.
+            updates.cancelDownload()
+            afterCancel = updates.state.value.transfer
+            runCatching { onProgress(1L) }
+            throw IOException("connection dropped")
+        })
+        updates.awaitInitialized()
+        updates.download(offer)
+        launch { updates.downloadInService(onProgress = { _, _ -> }) }.join()
+        assertEquals(UpdateTransfer.Idle, afterCancel)
+        assertEquals(UpdateTransfer.Idle, updates.state.value.transfer)
     }
 
     @Test fun interruptedDownloadRecordIsSurfacedOnceThenClearedOnNextRestart() = runTest(mainDispatcher) {

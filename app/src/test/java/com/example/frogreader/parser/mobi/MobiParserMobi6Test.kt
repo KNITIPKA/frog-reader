@@ -461,4 +461,21 @@ class MobiParserMobi6Test {
             0.001f,
         )
     }
+
+    @Test(timeout = 30_000)
+    fun `styles that never end are read once`() {
+        for (piece in listOf("<style>", "<style ", "@media ")) {
+            val file = tempFolder.newFile("style-${piece.hashCode()}.mobi")
+            val repeated = piece.repeat(300_000)
+            val html = if (piece.startsWith("@")) "<style>$repeated</style><p>Text</p>" else "<p>Text</p>$repeated"
+            MobiBuilder.buildMobi6(target = file, html = "<html><body>$html</body></html>", compress = false)
+            MobiParser.parseContent(file, tempFolder.newFolder())
+        }
+    }
+
+    @Test
+    fun `style blocks are found like before`() {
+        val text = "<STYLE type='a'>p{}</Style><styles>no</styles><style>b{}</style><style>open"
+        assertEquals(listOf(" type='a'" to "p{}", "" to "b{}"), MobiParser.styleBlocks(text).map { it.first to text.substring(it.second) })
+    }
 }

@@ -61,6 +61,7 @@ import com.example.frogreader.data.model.BackupManifest
 import com.example.frogreader.data.model.BackupMode
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.Unfolding
+import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.motion.FrogMotion
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.theme.cardSurface
@@ -80,6 +81,7 @@ internal fun BackupSettingsPage(
     val folder by viewModel.folder.collectAsStateWithLifecycle()
     val frequency by viewModel.frequency.collectAsStateWithLifecycle()
     val lastBackupAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
     val librarySummary by viewModel.librarySummary.collectAsStateWithLifecycle()
     val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
     val snapshotsLoading by viewModel.snapshotsLoading.collectAsStateWithLifecycle()
@@ -112,6 +114,18 @@ internal fun BackupSettingsPage(
         title = stringResource(R.string.settings_backup_title),
         onBack = onBack,
     ) {
+        val lastProblem = rememberLast(problem)
+        Unfolding(problem != null) {
+            if (lastProblem != null) Column {
+                BackupProblemCard(
+                    problem = lastProblem.reason,
+                    enabled = controlsEnabled,
+                    onChooseFolder = { pickFolder.launch(null) },
+                    onRetry = { viewModel.exportToFolder(BackupMode.DATA) },
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+        }
         BackupHero(
             state = state,
             lastBackupAt = lastBackupAt,

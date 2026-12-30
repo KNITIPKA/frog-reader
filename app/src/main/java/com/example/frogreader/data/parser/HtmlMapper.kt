@@ -1080,12 +1080,18 @@ class HtmlMapper(
      */
     private fun addBlankLine(nodes: List<Node>) {
         var breaks = 0
-        fun stands(node: Node): Boolean = when {
-            node is TextNode -> node.wholeText.any { it == '\u00A0' || it == '\u3000' || it == '\u2003' }
-            node is Element && node.normalName() == "br" -> { breaks++; true }
-            else -> node.childNodes().count(::stands) > 0
+        var stands = false
+        nodes.forEach { root ->
+            // Not recursive: empty tags can be nested deeper than the stack allows.
+            root.traverse { node, _ ->
+                when {
+                    node is TextNode ->
+                        stands = stands || node.wholeText.any { it == '\u00A0' || it == '\u3000' || it == '\u2003' }
+                    node is Element && node.normalName() == "br" -> { breaks++; stands = true }
+                }
+            }
         }
-        if (nodes.count(::stands) > 0) blankLines.merge(out.size, breaks.coerceAtLeast(1), Int::plus)
+        if (stands) blankLines.merge(out.size, breaks.coerceAtLeast(1), Int::plus)
     }
 
     /**
@@ -1326,7 +1332,7 @@ class HtmlMapper(
         val childCount = element.childNodeSize()
         for (i in 0 until childCount) {
             val child = element.childNode(i)
-            if (child is Element && (isNestedListTag(child) || markdownMermaidSource(child) != null)) continue
+            if (child is Element && standsOnItsOwn(child)) continue
             appendInline(
                 child,
                 builder,
@@ -1362,6 +1368,8 @@ class HtmlMapper(
                 break
             }
         }
+        // Text goes around it at its own place, further down in the list.
+        if (floatElement?.let { isShownBelow(it, element, depth) } == true) floatImage = null
         val hasText = !builder.isBlank
         if (hasText) {
             var block = if (anonymous) {
@@ -1414,12 +1422,15 @@ class HtmlMapper(
             if (image !== floatElement &&
                 (!hasText || isBlockLikeMedia(image) || path != null && path !in inlineRefs)
             ) {
-                emitImage(src, image)
+                if (!isShownBelow(image, element, depth)) emitImage(src, image)
+                else if (takesAPlace(src, image)) keepPlace()
             }
         }
         forEachSvg(element) { svg ->
             val path = resolveSvg(svg)
-            if (!hasText || path !in inlineRefs) path?.let { out += ContentElement.Image(it) }
+            if (path != null && (!hasText || path !in inlineRefs)) {
+                if (isShownBelow(svg, element, depth)) keepPlace() else out += ContentElement.Image(path)
+            }
         }
         val hasNestedList = preindexOf(element)?.let { pre ->
             if (treePreindexValid()) pre.hasSubtree(RustChapterMarkup.SUBTREE_HAS_NESTED_LIST) else true
@@ -1427,7 +1438,7 @@ class HtmlMapper(
         if (hasNestedList || markdownMermaid) {
             var nested = element.firstElementChild()
             while (nested != null) {
-                if (depth < maxStructureDepth && (isNestedListTag(nested) || markdownMermaidSource(nested) != null)) {
+                if (depth < maxStructureDepth && standsOnItsOwn(nested)) {
                     walkElement(nested, quote, depth + 1)
                 }
                 nested = nested.nextElementSibling()
@@ -2227,6 +2238,32 @@ class HtmlMapper(
             spaceBeforeSpecified = computed?.marginTopSpecified == true,
             spaceAfterSpecified = computed?.marginBottomSpecified == true,
         )
+    }
+
+    /** Whether [child] is a block of its own and not a part of the text of the element around it. */
+    private fun standsOnItsOwn(child: Element) = isNestedListTag(child) || markdownMermaidSource(child) != null
+
+    /** Whether the picture [node] of [element] belongs to a list or block inside it, which shows it itself. */
+    private fun isShownBelow(node: Element, element: Element, depth: Int): Boolean {
+        if (depth >= maxStructureDepth) return false
+        var child = node
+        while (true) {
+            val parent = child.parent() ?: return false
+            if (parent === element) return standsOnItsOwn(child)
+            child = parent
+        }
+    }
+
+    /** Whether [emitImage] would add an element for this picture. */
+    private fun takesAPlace(src: String, node: Element): Boolean =
+        css?.computed(node)?.hidden != true && (src.isNotEmpty() && resolveImage(src) != null || imageAlt(node) != null)
+
+    /**
+     * Fills the place of a picture that earlier versions showed once more here. Saved places,
+     * quotes and bookmarks count elements, so without it they would all move.
+     */
+    private fun keepPlace() {
+        out += ContentElement.Spacer(0f)
     }
 
     private fun imageAlt(node: Element): String? =

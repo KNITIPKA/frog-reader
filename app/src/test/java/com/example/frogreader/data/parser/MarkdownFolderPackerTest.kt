@@ -150,4 +150,20 @@ class MarkdownFolderPackerTest {
             destination = out,
         )
     }
+
+    @Test
+    fun updatingFailsInsteadOfDroppingANoteThatCannotBeRead() = runTest {
+        val lost = PackableMarkdownEntry("b.md", 3L, openInput = { throw java.io.IOException("offline") })
+        val notes = listOf(entry("a.md", "one"), lost)
+        val file = File.createTempFile("vault", ".mdzip")
+        try {
+            val update = runCatching { MarkdownFolderPacker.packEntries(notes, false, file, present = setOf("a.md", "b.md")) }
+            assertTrue(update.exceptionOrNull()?.message.orEmpty().contains("b.md"))
+            // Nobody misses a note that was never there.
+            MarkdownFolderPacker.packEntries(notes, false, file, present = setOf("a.md"))
+            MarkdownFolderPacker.packEntries(notes, false, file)
+        } finally {
+            file.delete()
+        }
+    }
 }

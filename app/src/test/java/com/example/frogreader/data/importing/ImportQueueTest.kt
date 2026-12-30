@@ -9,6 +9,8 @@ import com.example.frogreader.data.StoreFixture
 import com.example.frogreader.testfixtures.testWorkspace
 import java.io.File
 import java.io.InputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -106,6 +108,45 @@ class ImportQueueTest {
         queue.state.first { it == null }
         assertNothingStaged()
         assertEquals("written to the disk, not only shown", names.toSet(), Repository().books.value.map { it.title }.toSet())
+    }
+
+    private fun archive(name: String, vararg entries: Pair<String, ByteArray>) = File(picked, name).apply {
+        ZipOutputStream(outputStream()).use { zip ->
+            entries.forEach { (path, bytes) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    @Test
+    fun `every book of an archive is added`() = queueTest { queue ->
+        val books = listOf("One", "Two", "Three").map { "Lem/$it.fb2" to file(it).readBytes() }
+        val zip = archive("Lem.zip", *books.toTypedArray(), "__MACOSX/Lem/._One.fb2" to ByteArray(40), "Lem/Bad.fb2" to ByteArray(40))
+        queue.offer(Uri.fromFile(zip))
+
+        val report = queue.reports.first() as ImportReport.Many
+
+        assertEquals(3, report.added)
+        assertEquals(listOf("Bad.fb2"), report.failures.map { it.fileName })
+        assertEquals(listOf("One", "Two", "Three"), titles())
+        queue.state.first { it == null }
+        assertNothingStaged()
+        repository.books.value.forEach { assertTrue(repository.bookFileFor(it)!!.length() < zip.length()) }
+
+        queue.add(listOf(item(zip, onlyIfNew = true), item(file("Four"))))
+        val again = queue.reports.first() as ImportReport.Many
+        assertEquals("the library has the other three", listOf(1, 3), listOf(again.added, again.known))
+    }
+
+    @Test
+    fun `an archive with one book is still offered by itself`() = queueTest { queue ->
+        val zip = archive("One.fb2.zip", "One.fb2" to file("One").readBytes(), "._One.fb2" to ByteArray(40), "readme.txt" to ByteArray(9))
+        queue.offer(Uri.fromFile(zip))
+        assertEquals("One", queue.offered.first { it != null }!!.title)
+        queue.answerOffer(true)
+        assertEquals(ImportReport.Added("One"), queue.reports.first())
     }
 
     @Test

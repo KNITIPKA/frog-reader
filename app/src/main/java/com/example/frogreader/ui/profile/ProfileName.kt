@@ -211,7 +211,8 @@ internal fun ProfileName(
                     )
                     // Persist valid edits through the view model, independently
                     // of keyboard dismissal, tab changes, or composition lifetime.
-                    if (limited.isNotBlank()) save(limited)
+                    // An emptied name is the default one again.
+                    save(limited)
                 },
                 textStyle = textStyle,
                 cursorBrush = SolidColor(foreground),

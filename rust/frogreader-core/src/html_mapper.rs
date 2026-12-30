@@ -54,6 +54,9 @@ use std::sync::Arc;
 
 // --------------------------------------------------------------------------- Constants
 
+/// Pictures inside a drawing are embedded in its text, once for every reference to them.
+const MAX_SVG_BYTES: usize = 32 * 1024 * 1024;
+const MAX_IDS_IN_NOTE: usize = 64;
 pub(crate) const DEFAULT_HTML_STRUCTURE_DEPTH: usize = 256;
 pub(crate) const DEFAULT_MAX_GENERATED_RUN_CHARS: usize = 4 * 1024;
 pub(crate) const DEFAULT_MAX_GENERATED_TOTAL_CHARS: usize = 1024 * 1024;
@@ -986,6 +989,11 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                                     desc_ids.push(id.to_owned());
                                 }
                             });
+                            // Not one note but a page of them: each id would keep a copy of them all. The
+                            // links to them find the text that stands at the id itself.
+                            if desc_ids.len() > MAX_IDS_IN_NOTE {
+                                desc_ids.clear();
+                            }
                             for id in desc_ids {
                                 self.note_documents
                                     .entry(id)
@@ -2219,9 +2227,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
         let mut child = self.doc.nodes[element].first_child;
         while let Some(c) = child {
             let next = self.doc.nodes[c].next_sibling;
-            let skip_nested = self.doc.is_element(c)
-                && (self.has_tag(c, TAG_NESTED_LIST)
-                    || (tag == "li" && self.is_markdown_li_nested_block(c)));
+            let skip_nested = self.doc.is_element(c) && self.stands_on_its_own_in(c, &tag);
             if !skip_nested {
                 self.append_inline(c, &mut builder, preformatted, 0, suppressed_node, None)?;
             }
@@ -2268,6 +2274,10 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 float_element = Some(img);
                 break;
             }
+        }
+        // Text goes around it at its own place, further down in the list.
+        if float_element.is_some_and(|img| self.is_shown_below(img, element, &tag, depth)) {
+            float_image = None;
         }
 
         let has_text = !builder.is_blank();
@@ -2348,12 +2358,21 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                     || self.is_block_like_media(img)
                     || path.as_ref().is_some_and(|p| !inline_refs.contains(p)))
             {
-                self.emit_image(src, Some(img));
+                if !self.is_shown_below(img, element, &tag, depth) {
+                    self.emit_image(src, Some(img));
+                } else if self.takes_a_place(src, img) {
+                    self.keep_place();
+                }
             }
         }
         for svg in self.collect_svgs(element) {
             if let Some(path) = self.resolve_svg(svg) {
-                if !has_text || !inline_refs.contains(&path) {
+                if has_text && inline_refs.contains(&path) {
+                    continue;
+                }
+                if self.is_shown_below(svg, element, &tag, depth) {
+                    self.keep_place();
+                } else {
                     self.out
                         .push(FrbContentElement::Image(Box::new(FrbImageElement::new(
                             path,
@@ -2366,10 +2385,7 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
             let mut nested = self.doc.first_element_child(element);
             while let Some(n) = nested {
                 let next = self.doc.next_element_sibling(n);
-                if (self.has_tag(n, TAG_NESTED_LIST)
-                    || (tag == "li" && self.is_markdown_li_nested_block(n)))
-                    && depth < self.options.max_structure_depth
-                {
+                if self.stands_on_its_own_in(n, &tag) && depth < self.options.max_structure_depth {
                     self.walk_element(n, quote, depth + 1)?;
                 }
                 nested = next;
@@ -3517,7 +3533,8 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                         "href"
                     };
                     let raw_ref = self.doc.attr_or_empty(node_id, attr_name);
-                    if !raw_ref.is_empty()
+                    if out.len() < MAX_SVG_BYTES
+                        && !raw_ref.is_empty()
                         && !raw_ref
                             .get(..5)
                             .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
@@ -3672,6 +3689,42 @@ impl<'doc, 'css, 'cb, 'opt> HtmlMapper<'doc, 'css, 'cb, 'opt> {
                 blank_lines_before: 0.0,
                 starts_file: false,
             })));
+    }
+
+    /// Whether `child` of a `tag` element is a block of its own and not a part of the element's text.
+    fn stands_on_its_own_in(&self, child: usize, tag: &str) -> bool {
+        self.has_tag(child, TAG_NESTED_LIST)
+            || (tag == "li" && self.is_markdown_li_nested_block(child))
+    }
+
+    /// Whether the picture `node` of `element` belongs to a list or block inside it, which shows it itself.
+    fn is_shown_below(&self, node: usize, element: usize, tag: &str, depth: usize) -> bool {
+        if depth >= self.options.max_structure_depth {
+            return false;
+        }
+        let mut child = node;
+        while let Some(parent) = self.doc.nodes[child].parent {
+            if parent == element {
+                return self.stands_on_its_own_in(child, tag);
+            }
+            child = parent;
+        }
+        false
+    }
+
+    /// Whether [`Self::emit_image`] would add an element for this picture.
+    fn takes_a_place(&mut self, src: &str, node_id: usize) -> bool {
+        if self.css_computed(node_id).is_some_and(|c| c.hidden) {
+            return false;
+        }
+        !src.is_empty() && self.callbacks.resolve_image(src).is_some()
+            || self.image_alt(node_id).is_some()
+    }
+
+    /// Fills the place of a picture that earlier versions showed once more here. Saved places,
+    /// quotes and bookmarks count elements, so without it they would all move.
+    fn keep_place(&mut self) {
+        self.out.push(FrbContentElement::Spacer { height_em: 0.0 });
     }
 
     fn emit_missing_image_alt(&mut self, alt: Option<String>) {
@@ -7386,6 +7439,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_of_notes_marked_as_one_note_is_not_copied_for_each_of_them() {
+        let notes: String = (0..2_000)
+            .map(|n| format!("<p><a id=\"n{n}\"></a>Note {n}</p>"))
+            .collect();
+        let doc = chapter_markup::parse(&format!("<div class=\"footnote\">{notes}</div>"), false)
+            .unwrap();
+        let body = doc.preindex.body_node.unwrap();
+        let mut cb = TestCallbacks { allow_images: true };
+        let mapped =
+            map_document_with_provider(&doc, body, None, &mut cb, &MapOptions::default()).unwrap();
+        assert_eq!(mapped.elements.len(), 2_000);
+        let held: usize = mapped
+            .note_documents
+            .values()
+            .map(|note| note.elements.len())
+            .sum();
+        assert!(held <= 4_000, "{held}");
+        assert!(mapped.anchors.contains_key("n1999"));
+    }
+
+    #[test]
     fn maps_utf16_surrogate_offsets_and_inline_styles() {
         let mapped = map_html(
             "<p>🐸 <b>bold</b> and <i>שלום</i> <a href=\"#target\">link</a> <a href=\"https://example.com\">web</a></p>",
@@ -8205,6 +8279,63 @@ mod tests {
             e,
             FrbContentElement::Heading { styled_text, level: 2, .. } if styled_text.text == "Sub Title"
         )));
+    }
+
+    /// Pictures and kept places, as one letter for each element of the page.
+    fn outline(mapped: &MappedBody) -> String {
+        let letter = |element: &FrbContentElement| match element {
+            FrbContentElement::Image(_) => 'I',
+            FrbContentElement::Spacer { height_em } if *height_em == 0.0 => '_',
+            FrbContentElement::Paragraph { .. } => 'p',
+            _ => '?',
+        };
+        mapped.elements.iter().map(letter).collect()
+    }
+
+    #[test]
+    fn a_picture_in_a_nested_list_is_shown_once_and_nothing_after_it_moves() {
+        let outline_of = |html: &str| outline(&map_html(html, true).unwrap());
+        let nested =
+            "<ul><li>Step<ul><li>Detail <img src=\"a.png\"/></li></ul></li></ul><p>After</p>";
+        assert_eq!(outline_of(nested), "p_pp");
+        let deeper = "<ul><li>A<ul><li>B<ul><li>C <img src=\"a.png\"/></li></ul></li></ul></li></ul><p>After</p>";
+        assert_eq!(outline_of(deeper), "p_p_pp");
+        let alone = "<ul><li>Step<ul><li><img src=\"a.png\"/></li></ul></li></ul>";
+        assert_eq!(outline_of(alone), "p_p");
+        // A picture of the outer item itself, and one in a part of its text, stay.
+        assert_eq!(
+            outline_of("<ul><li>Step <img src=\"a.png\"/></li></ul>"),
+            "p"
+        );
+        let own = map_css(
+            "img { width: 100% }",
+            "<ul><li>Step <span><img src=\"a.png\"/></span><ul><li>Detail</li></ul></li></ul>",
+        );
+        assert_eq!(outline(&own), "pIp");
+        let wide = map_css(
+            "img { width: 100% }",
+            "<ul><li>Step<ul><li>Detail <img src=\"a.png\"/></li></ul></li></ul>",
+        );
+        assert_eq!(outline(&wide), "p_pI");
+    }
+
+    #[test]
+    fn a_floating_picture_stands_beside_its_own_item_only() {
+        let mapped = map_css(
+            "img { float: left; width: 30% }",
+            "<ul><li>Step<ul><li>Detail <img src=\"a.png\"/></li></ul></li></ul>",
+        );
+        let floats: Vec<bool> = mapped
+            .elements
+            .iter()
+            .filter_map(|element| match element {
+                FrbContentElement::Paragraph { block, .. } => {
+                    Some(block.as_ref().is_some_and(|b| b.float_image.is_some()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(floats, [false, true]);
     }
 
     fn map_css(css: &str, html: &str) -> MappedBody {

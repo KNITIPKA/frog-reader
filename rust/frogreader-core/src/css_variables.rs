@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 const MAX_REPLACEMENTS: usize = 9;
-// A single expansion cannot exceed the declaration wire's size limit.
-const MAX_VALUE_BYTES: usize = 16 * 1024 * 1024;
+// Every element keeps its own scope, so what one variable can grow to counts once per element.
+const MAX_VALUE_BYTES: usize = 16 * 1024;
 const MAX_REWRITE_BYTES: usize = 32 * 1024 * 1024;
 
 pub(crate) type Scope = Vec<(String, String)>;
@@ -136,6 +136,15 @@ mod tests {
             .iter()
             .map(|&(name, value)| (name.into(), value.into()))
             .collect()
+    }
+
+    #[test]
+    fn a_variable_that_doubles_stops_growing() {
+        let mut parent = scope(&[("--x", "abcdefgh")]);
+        for _ in 0..40 {
+            parent = resolve(parent, scope(&[("--x", "var(--x)var(--x)")]), &[]).0;
+            assert!(parent[0].1.len() <= MAX_VALUE_BYTES);
+        }
     }
 
     #[test]

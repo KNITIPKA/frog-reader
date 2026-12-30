@@ -1,6 +1,6 @@
 //! Panic-contained JNI bindings for M4.1 (TXT/MD) and M4.2 (FB2 streaming).
 
-use crate::{call_jni, fb2_stream, text_book};
+use crate::{call_jni, fb2_stream, on_deep_stack, text_book};
 use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
@@ -154,7 +154,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(path) = read_jstring(env, &source_path)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, crate::txt::parse_wire(Path::new(&path)))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| crate::txt::parse_wire(Path::new(&path))),
+        )
     })
 }
 
@@ -182,7 +185,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_rende
         let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::render_markdown_html_wire(&bytes))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| text_book::render_markdown_html_wire(&bytes)),
+        )
     })
 }
 
@@ -196,7 +202,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::parse_markdown_title_wire(&bytes))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| text_book::parse_markdown_title_wire(&bytes)),
+        )
     })
 }
 
@@ -210,7 +219,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::parse_markdown_markup_wire(&bytes))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| text_book::parse_markdown_markup_wire(&bytes)),
+        )
     })
 }
 
@@ -224,7 +236,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::parse_markdown_content_wire(&bytes))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| text_book::parse_markdown_content_wire(&bytes)),
+        )
     })
 }
 
@@ -238,7 +253,10 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(bytes) = read_bounded_bytes(env, &input, text_book::MAX_TEXT_BYTES)? else {
             return Ok(ptr::null_mut());
         };
-        return_optional_bytes(env, text_book::parse_markdown_bundle_note_wire(&bytes))
+        return_optional_bytes(
+            env,
+            on_deep_stack(|| text_book::parse_markdown_bundle_note_wire(&bytes)),
+        )
     })
 }
 
@@ -262,11 +280,9 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_write
         let Some(path_str) = read_jstring(env, &dest_path)? else {
             return Ok(text_book::MD_FRB_STATUS_ERR);
         };
-        Ok(text_book::write_md_frb(
-            &bytes,
-            Path::new(&path_str),
-            &metadata,
-        ))
+        Ok(on_deep_stack(|| {
+            text_book::write_md_frb(&bytes, Path::new(&path_str), &metadata)
+        }))
     })
 }
 
@@ -292,12 +308,14 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_write
             return Ok(JNI_FALSE);
         };
         let language = read_jstring(env, &language)?;
-        let written = crate::txt::write_frb(
-            Path::new(&source),
-            Path::new(&dest),
-            &metadata,
-            language.as_deref(),
-        );
+        let written = on_deep_stack(|| {
+            crate::txt::write_frb(
+                Path::new(&source),
+                Path::new(&dest),
+                &metadata,
+                language.as_deref(),
+            )
+        });
         Ok(if written.is_ok() { JNI_TRUE } else { JNI_FALSE })
     })
 }
@@ -719,8 +737,9 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let bytes = env
             .convert_byte_array(&input)
             .map_err(|error| error.to_string())?;
-        let wire =
-            fb2_stream::body::parse_fb2_content_wire(&bytes, Path::new(&images_dir_str), limits);
+        let wire = on_deep_stack(|| {
+            fb2_stream::body::parse_fb2_content_wire(&bytes, Path::new(&images_dir_str), limits)
+        });
         return_optional_bytes(env, Some(wire))
     })
 }
@@ -743,11 +762,13 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
         let Some(images_dir_str) = read_jstring(env, &images_dir)? else {
             return Ok(ptr::null_mut());
         };
-        let wire = fb2_stream::body::parse_fb2_content_file_wire(
-            Path::new(&source_str),
-            Path::new(&images_dir_str),
-            limits,
-        );
+        let wire = on_deep_stack(|| {
+            fb2_stream::body::parse_fb2_content_file_wire(
+                Path::new(&source_str),
+                Path::new(&images_dir_str),
+                limits,
+            )
+        });
         return_optional_bytes(env, Some(wire))
     })
 }
@@ -780,13 +801,15 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_write
         else {
             return Ok(ptr::null_mut());
         };
-        let wire = fb2_stream::body::write_fb2_frb_file_wire(
-            Path::new(&source_str),
-            Path::new(&images_dir_str),
-            Path::new(&dest_str),
-            &metadata,
-            limits,
-        );
+        let wire = on_deep_stack(|| {
+            fb2_stream::body::write_fb2_frb_file_wire(
+                Path::new(&source_str),
+                Path::new(&images_dir_str),
+                Path::new(&dest_str),
+                &metadata,
+                limits,
+            )
+        });
         return_optional_bytes(env, Some(wire))
     })
 }
@@ -834,12 +857,14 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_parse
             env.get_int_array_region(&section_indices, 0, &mut indices)
                 .map_err(|error| error.to_string())?;
         }
-        let wire = fb2_stream::body::parse_fb2_targeted_sections_wire(
-            &bytes,
-            &indices,
-            Path::new(&images_dir_str),
-            limits,
-        );
+        let wire = on_deep_stack(|| {
+            fb2_stream::body::parse_fb2_targeted_sections_wire(
+                &bytes,
+                &indices,
+                Path::new(&images_dir_str),
+                limits,
+            )
+        });
         return_optional_bytes(env, Some(wire))
     })
 }
@@ -885,12 +910,14 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_start
         let bytes = env
             .convert_byte_array(&input)
             .map_err(|error| error.to_string())?;
-        match fb2_stream::body::start_fb2_preview_parse(
-            &bytes,
-            PathBuf::from(images_dir_str),
-            limits,
-            preview_element_index,
-        ) {
+        match on_deep_stack(|| {
+            fb2_stream::body::start_fb2_preview_parse(
+                &bytes,
+                PathBuf::from(images_dir_str),
+                limits,
+                preview_element_index,
+            )
+        }) {
             fb2_stream::body::PreviewStartOutcome::FinishedWire(wire) => {
                 return_optional_bytes(env, Some(wire))
             }
@@ -937,7 +964,7 @@ pub extern "system" fn Java_com_example_frogreader_engine_RustFb2TxtNative_finis
         let Some(pending) = pending else {
             return Ok(ptr::null_mut());
         };
-        let wire = pending.finish_wire();
+        let wire = on_deep_stack(|| pending.finish_wire());
         return_optional_bytes(env, Some(wire))
     })
 }

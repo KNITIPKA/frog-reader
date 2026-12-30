@@ -15,11 +15,11 @@ import com.example.frogreader.data.parser.MarkdownBundleArchive
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.RustEpubArchive
 import com.example.frogreader.data.parser.TextBookParser
-import com.example.frogreader.data.parser.isSafeArchivePath
 import com.example.frogreader.data.parser.mobi.ChannelPdbSource
 import com.example.frogreader.data.parser.mobi.MobiParser
 import com.example.frogreader.data.parser.mobi.PdbFile
 import java.io.Closeable
+import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -76,13 +76,31 @@ internal class PickedFile private constructor(private val descriptor: ParcelFile
         return TextBookParser.inferFormat(name, mimeType)?.let { text(it, limits) }
     }
 
+    /** The FB2 books in an archive that holds several. Empty for everything else, an EPUB included. */
+    fun booksInside(): List<String> {
+        val header = BookParsers.readPrefix(stream(), 2)
+        if (header.size < 2 || header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) return emptyList()
+        return RustEpubArchive.open(descriptor.fd, ReaderResourceLimits.DEFAULT).use { zip ->
+            if (zip.getEntry("META-INF/container.xml") != null) return emptyList()
+            zip.entries.filter { BookParsers.isFb2Entry(it.name, it.isDirectory) }.map { it.name }.distinct()
+                .takeIf { it.size > 1 }.orEmpty()
+        }
+    }
+
+    /** Copies the book that [booksInside] calls [name] into [target]. */
+    fun unpack(name: String, target: File) {
+        val limits = ReaderResourceLimits.DEFAULT
+        RustEpubArchive.open(descriptor.fd, limits).use { zip ->
+            val entry = zip.getEntry(name) ?: throw IOException("The archive has changed")
+            zip.copyRequired(entry, target, limits.maxFb2Bytes, "zipped FB2 document")
+        }
+    }
+
     private fun archive(zip: RustEpubArchive, limits: ReaderResourceLimits): InPlaceBook? {
         if (zip.getEntry("META-INF/container.xml") != null) {
             return InPlaceBook(BookFormat.EPUB, EpubParser.parseMetadata(zip, limits))
         }
-        val fb2 = zip.entries.firstOrNull {
-            !it.isDirectory && isSafeArchivePath(it.name) && it.name.endsWith(".fb2", ignoreCase = true)
-        } ?: return null
+        val fb2 = zip.entries.firstOrNull { BookParsers.isFb2Entry(it.name, it.isDirectory) } ?: return null
         val document = zip.readRequired(fb2, limits.maxFb2Bytes, "zipped FB2 document")
         return InPlaceBook(BookFormat.FB2, Fb2Parser.parseMetadata { document.inputStream() })
     }

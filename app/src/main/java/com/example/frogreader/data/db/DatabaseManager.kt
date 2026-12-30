@@ -102,13 +102,7 @@ object DatabaseManager {
             } catch (e: LibraryIndexCorruptedException) {
                 throw e
             } catch (e: Exception) {
-                val msg = e.message.orEmpty()
-                if (msg.contains("not a database", ignoreCase = true) ||
-                    msg.contains("malformed", ignoreCase = true) ||
-                    msg.contains("corrupt", ignoreCase = true)
-                ) {
-                    throw LibraryIndexCorruptedException("SQLite database is corrupted: $msg", e)
-                }
+                if (saysDamaged(e.message)) throw LibraryIndexCorruptedException("SQLite database is corrupted: ${e.message}", e)
                 throw e
             }
         }
@@ -158,6 +152,10 @@ object DatabaseManager {
                     throw IOException("SQLite quick_check failed: $result")
                 }
             }
+            // The app creates neither. Room does not look at them, and one would act on the reader's data later.
+            conn.prepare("SELECT name FROM sqlite_master WHERE type IN ('trigger', 'view') LIMIT 1").use { stmt ->
+                if (stmt.step()) throw IOException("Backup database contains a foreign trigger or view.")
+            }
             conn.prepare("PRAGMA foreign_key_check").use { stmt ->
                 if (stmt.step()) {
                     val table = stmt.getText(0)
@@ -177,13 +175,19 @@ object DatabaseManager {
             // Trigger connection open & Room schema validation synchronously via driver check:
             kotlinx.coroutines.runBlocking {
                 tempRoom.bookDao().getAllBookIds()
+                DatabaseIntegrityChecks.requireReadableLibrary(tempRoom)
             }
         } finally {
             kotlinx.coroutines.runBlocking { finalizeStandaloneDatabase(tempRoom, stagedDbFile) }
         }
         driver.open(stagedDbFile.absolutePath).use { connection ->
             DatabaseIntegrityChecks.validateContent(connection)
-            DatabaseIntegrityChecks.validateSearchIndexes(connection)
+            if (!DatabaseIntegrityChecks.validateSearchIndexes(connection)) {
+                // Derived text only: another Android version folds some letters differently.
+                connection.execSQL("BEGIN IMMEDIATE")
+                DatabaseSearchTables.rebuild(connection)
+                connection.execSQL("COMMIT")
+            }
         }
         syncFile(stagedDbFile)
     }
@@ -220,14 +224,21 @@ object DatabaseManager {
             // Once the first rename happens, cancellation must not interrupt commit/rollback.
             withContext(NonCancellable) {
                 var installed = false
+                var damaged: Map<File, File> = emptyMap()
                 try {
                     handle.close()
                     recoverInterruptedRestore(dbFile)
                     if (dbFile.exists()) {
-                        // SQLite recovers any WAL and refuses DELETE mode while another connection
-                        // still uses it. Never discard a possibly uncheckpointed WAL.
-                        makeSelfContained(dbFile)
-                        atomicMove(dbFile, backupFile)
+                        try {
+                            // SQLite recovers any WAL and refuses DELETE mode while another connection
+                            // still uses it. Never discard a possibly uncheckpointed WAL.
+                            makeSelfContained(dbFile)
+                            atomicMove(dbFile, backupFile)
+                        } catch (failure: Exception) {
+                            if (!isDamaged(dbFile, failure)) throw failure
+                            // Nothing to roll back to. The damaged file is kept for whoever can still read it.
+                            damaged = setAsideDamaged(dbFile)
+                        }
                     }
                     atomicMove(incomingFile, dbFile)
                     installed = true
@@ -247,6 +258,7 @@ object DatabaseManager {
                             deleteSidecars(dbFile)
                             if (!dbFile.delete()) throw IOException("Could not remove uncommitted database.")
                         }
+                        damaged.forEach { (original, kept) -> atomicMove(kept, original) }
                     } catch (rollbackFailure: Throwable) {
                         // Preserve the rollback file for startup recovery, including if disk is full.
                         failure.addSuppressed(rollbackFailure)
@@ -353,6 +365,22 @@ object DatabaseManager {
         }
         requireNoHotSidecars(dbFile)
         syncFile(dbFile)
+    }
+
+    /** Whether [failure] says that the file itself is broken, and not that it is busy or that the disk is full. */
+    private fun isDamaged(dbFile: File, failure: Exception): Boolean = failure is LibraryIndexCorruptedException ||
+        saysDamaged(failure.message) || runCatching { validateExistingFileHeader(dbFile) }.exceptionOrNull() is LibraryIndexCorruptedException
+
+    internal fun saysDamaged(message: String?): Boolean =
+        listOf("not a database", "malformed", "corrupt").any { message.orEmpty().contains(it, ignoreCase = true) }
+
+    /** Renames the database with its journals. The result maps where each file was to where it is. */
+    private fun setAsideDamaged(dbFile: File): Map<File, File> {
+        val name = "${dbFile.name}.damaged-${System.currentTimeMillis()}"
+        return listOf("", "-wal", "-shm", "-journal").mapNotNull { suffix ->
+            val original = File("${dbFile.absolutePath}$suffix").takeIf(File::exists) ?: return@mapNotNull null
+            original to File(dbFile.parentFile, name + suffix).also { atomicMove(original, it) }
+        }.toMap()
     }
 
     private fun requireNoHotSidecars(dbFile: File) {

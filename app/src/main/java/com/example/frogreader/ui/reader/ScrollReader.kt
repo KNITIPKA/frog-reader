@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.model.ContentElement
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.ui.reader.selection.BookAnchor
 import com.example.frogreader.ui.reader.selection.QuoteHighlight
@@ -163,6 +164,8 @@ internal fun ScrollReader(
             userScrollActive.value = false
         }
     }
+    val tableScope = rememberCoroutineScope()
+    val longTables = remember(listState) { LongTables(listState, tableScope) { sliceStart } }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .collect { active -> userScrollActive.value = active }
@@ -511,6 +514,16 @@ internal fun ScrollReader(
                     val correction = caret.top - readingTopReferencePx
                     if (abs(correction) > 0.5f) listState.scrollBy(correction)
                     restored = true
+                } else {
+                    // The row may be one that is not drawn yet.
+                    (ready.items[sourceTarget].element as? ContentElement.Table)
+                        ?.let {
+                            longTables.settle(it)
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            longTables.rowTop(it, charOffset)
+                        }
+                        ?.let { listState.scrollToItem(localTarget, it) }
                 }
             }
             if (!restored) {
@@ -705,6 +718,7 @@ internal fun ScrollReader(
                     searchHighlight = searchHighlight,
                     highlights = highlights,
                     itemIndex = index,
+                    longTables = longTables,
                     publisherBoxes = readerItem.publisherBoxes,
                     publisherFloat = readerItem.publisherFloat,
                     floatRun = readerItem.floatRun,

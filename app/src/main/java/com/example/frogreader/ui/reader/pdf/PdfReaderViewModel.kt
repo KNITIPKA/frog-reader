@@ -59,7 +59,9 @@ internal class PdfReaderViewModel(
     private val settingsRepository: SettingsRepository,
     private val statsRepository: StatsRepository,
     private val bookId: String,
-    private val session: PdfDocumentSession = PdfDocumentSession(context),
+    private val session: PdfDocumentSession = PdfDocumentSession(context) {
+        repository.bookById(bookId)?.let(repository::bookFileFor)?.let(Uri::fromFile)
+    },
     nowMillis: () -> Long = SystemClock::elapsedRealtime,
     private val textAvailable: (() -> Boolean)? = null,
     private val outlineLoader: suspend (File, String?, String?, Int) -> PdfOutline = PdfOutlineRepository(context)::load,
@@ -178,7 +180,10 @@ internal class PdfReaderViewModel(
         _outline.value = PdfOutlineState.Loading
         outlineJob = viewModelScope.launch {
             try {
-                val result = outlineLoader(source.file, source.contentHash, source.password, source.pageCount)
+                // Every saved highlight makes a new file and removes the one opened here.
+                val now = repository.bookById(bookId)
+                val file = now?.let(repository::bookFileFor)
+                val result = outlineLoader(file ?: source.file, if (file == null) source.contentHash else now.contentHash, source.password, source.pageCount)
                 ensureActive()
                 if (outlineSource === source) _outline.value = PdfOutlineState.Ready(result)
             } catch (cancelled: CancellationException) {

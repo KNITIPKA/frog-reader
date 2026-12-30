@@ -1,12 +1,16 @@
 package com.example.frogreader.data.db
 
 import androidx.room3.withWriteTransaction
+import com.example.frogreader.data.ContentHash
 import com.example.frogreader.data.LibraryIndexCorruptedException
 import com.example.frogreader.data.backup.BackupFormatException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** In place of the fingerprint of highlights: some are in the file, but not known which. The next writing looks at every page. */
+private const val UNKNOWN_HIGHLIGHTS = "?"
 
 /**
  * Coordinates snapshot export (`VACUUM INTO` + portable custom font paths) and staged restore
@@ -187,6 +191,15 @@ object DatabaseBackupManager {
                 ?: current?.takeIf { booksDir != null && isPlainFileName(it) && File(booksDir, it).exists() }
         }
 
+        // Writing highlights or details into a book gives its file a new name, which an older backup does not know.
+        fun laterFile(id: String, old: String?): File? {
+            if (!reconcileFiles || old == null) return null
+            val extension = old.substringAfterLast('.', "")
+            return booksDir?.listFiles { file ->
+                file.isFile && file.name.startsWith("$id-edit-") && file.name.substringAfterLast('.', "") == extension
+            }?.maxByOrNull { it.lastModified() }
+        }
+
         fun resolveCoverFile(current: String?): String? {
             if (!reconcileFiles) return current
             val mapped = restoredCoverFiles[current] ?: current
@@ -203,7 +216,9 @@ object DatabaseBackupManager {
                 val allBooks = bookDao.getAllBooks()
                 var booksWithoutFile = 0
                 for (book in allBooks) {
-                    val nextFileName = resolveBookFile(book.id, book.fileName)
+                    val sameFile = resolveBookFile(book.id, book.fileName)
+                    val later = if (sameFile == null) laterFile(book.id, book.fileName) else null
+                    val nextFileName = sameFile ?: later?.name
                     if (nextFileName == null) booksWithoutFile++
                     val nextCover = resolveCoverFile(book.coverFileName)
                     val nextReaderSettingsJson = book.readerSettingsJson?.let { raw ->
@@ -216,6 +231,10 @@ object DatabaseBackupManager {
                         fileName = nextFileName,
                         coverFileName = nextCover,
                         readerSettingsJson = nextReaderSettingsJson,
+                        contentHash = if (later != null) ContentHash.of(later) else book.contentHash,
+                        sizeBytes = later?.length() ?: book.sizeBytes,
+                        // The highlights in that file are not those of the backup.
+                        pdfAnnotationFingerprint = if (later?.extension == "pdf") UNKNOWN_HIGHLIGHTS else book.pdfAnnotationFingerprint,
                     )
                     if (updated != book) {
                         bookDao.updateBookRaw(updated)
@@ -227,7 +246,7 @@ object DatabaseBackupManager {
                     val rawAtt = queue.privateAttachmentJson ?: continue
                     val att = DbJson.decodePrivateAttachment(rawAtt) ?: continue
                     val updatedAtt = att.copy(
-                        fileName = resolveBookFile(att.id, att.fileName),
+                        fileName = resolveBookFile(att.id, att.fileName) ?: laterFile(att.id, att.fileName)?.name,
                         coverFileName = resolveCoverFile(att.coverFileName),
                     )
                     if (updatedAtt != att) {

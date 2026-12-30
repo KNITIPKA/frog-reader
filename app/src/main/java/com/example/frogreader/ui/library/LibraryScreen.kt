@@ -156,6 +156,7 @@ internal fun LibraryScreen(
     updateBanner: (@Composable () -> Unit)? = null,
 ) {
     val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
     val readingQueue by viewModel.readingQueue.collectAsStateWithLifecycle()
@@ -809,7 +810,21 @@ internal fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(libraryColumnGap(columns)),
                     verticalArrangement = Arrangement.spacedBy(gridRowGap),
                 ) {
-                    if (entries.isEmpty()) {
+                    val trouble = problem
+                    if (entries.isEmpty() && trouble != null) {
+                        item(
+                            span = { GridItemSpan(maxLineSpan) },
+                            key = "library_problem",
+                            contentType = "library_problem",
+                        ) {
+                            LibraryTrouble(
+                                trouble,
+                                onRetry = viewModel::retryLoading,
+                                onOpenSettings = onOpenSettings,
+                                modifier = Modifier.animateItem(FrogMotion.fadeAlpha, FrogMotion.itemPlacement, FrogMotion.fadeAlpha).padding(top = 64.dp),
+                            )
+                        }
+                    } else if (entries.isEmpty()) {
                         if (isLoaded) {
                             item(
                                 span = { GridItemSpan(maxLineSpan) },

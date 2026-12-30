@@ -305,7 +305,7 @@ class DatabaseIntegrityTest {
         assertEquals(listOf("Paper", "Kept", 7, .16f, null), listOf(entry.title, entry.review, entry.ratingHalfStars, entry.progressFraction, entry.pageCount))
         inspect(root) { connection ->
             assertEquals(7L, connection.longValue("PRAGMA user_version"))
-            DatabaseIntegrityChecks.validateSearchIndexes(connection)
+            assertTrue(DatabaseIntegrityChecks.validateSearchIndexes(connection))
         }
     }
 
@@ -381,7 +381,7 @@ class DatabaseIntegrityTest {
             inspect(root) { connection ->
                 DatabaseIntegrityChecks.validateSearchIndexes(connection)
                 connection.execSQL(mutation)
-                assertTrue(mutation, runCatching { DatabaseIntegrityChecks.validateSearchIndexes(connection) }.isFailure)
+                assertFalse(mutation, runCatching { DatabaseIntegrityChecks.validateSearchIndexes(connection) }.getOrDefault(false))
                 assertEquals(1L, connection.longValue("SELECT count(*) FROM books WHERE id = 'preserved'"))
             }
         }

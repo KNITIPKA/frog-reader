@@ -42,7 +42,7 @@ internal class ImportItem(
 )
 
 internal sealed interface ImportSource {
-    data class File(val uri: Uri) : ImportSource
+    data class File(val uri: Uri, /** Which book of an archive with several. */ val inside: String? = null) : ImportSource
 
     data class Folder(
         val treeUri: Uri,
@@ -218,6 +218,9 @@ internal class ImportQueue(
             if (current === item) state.update { it?.copy(name = name) }
         }
 
+        /** An archive turned out to hold more than one book. */
+        fun grew(count: Int) = state.update { it?.copy(total = it.total + count) }
+
         fun settled(count: Int = 1) = state.update { it?.copy(done = (it.done + count).coerceAtMost(it.total)) }
     }
 
@@ -229,6 +232,9 @@ internal class ImportQueue(
             val item = request.items.single()
             reading(item)
             nameOf(item)?.let { named(item, it) }
+            val inside = unpacked(item)
+            // Several books cannot be looked at one by one: they are added like several picked files.
+            if (inside.size > 1) return this@ImportQueue.add(inside)
             val book = stage(item).also { staged = it }
             val duplicate = book.duplicateOf
             // While the user looks at the book, the slowest part of adding it gets done. A cover that cannot
@@ -259,14 +265,16 @@ internal class ImportQueue(
     // ----------------------------------------------------------- many books
 
     private suspend fun Lane.addAll(request: Request) {
-        val run = Run(this, request)
+        val items = request.items.flatMap { unpacked(it) }
+        grew(items.size - request.items.size)
+        val run = Run(this, Request(items, request.destination))
         try {
             run.addNewOnes()
             run.askAboutTheRest()
         } finally {
             withContext(NonCancellable) { run.held.toList().forEach { repository.discardImport(it) } }
             conflicts.reset()
-            run.report(alone = request.items.size == 1)?.let(_reports::trySend)
+            run.report(alone = items.size == 1)?.let(_reports::trySend)
         }
     }
 
@@ -493,8 +501,19 @@ internal class ImportQueue(
     private suspend fun nameOf(item: ImportItem): String? = item.name
         ?: (item.source as? ImportSource.File)?.let { withContext(Dispatchers.IO) { repository.displayNameFor(it.uri) } }
 
+    /** The books of an archive with several of them, or just [item]. */
+    private suspend fun unpacked(item: ImportItem): List<ImportItem> {
+        val source = item.source as? ImportSource.File ?: return listOf(item)
+        val name = runCatching { nameOf(item) }.getOrNull().orEmpty()
+        if (!name.endsWith(".zip", ignoreCase = true)) return listOf(item)
+        return repository.booksInside(source.uri).map {
+            ImportItem(source.copy(inside = it), it.substringAfterLast('/'), item.onlyIfNew)
+        }.ifEmpty { listOf(item) }
+    }
+
     private suspend fun stage(item: ImportItem): StagedImport = when (val source = item.source) {
-        is ImportSource.File -> repository.stageImport(source.uri)
+        is ImportSource.File ->
+            if (source.inside != null) repository.stageImport(source.uri, source.inside) else repository.stageImport(source.uri)
         is ImportSource.Folder -> repository.stageMarkdownFolder(
             treeUri = source.treeUri,
             folderDocId = source.documentId,

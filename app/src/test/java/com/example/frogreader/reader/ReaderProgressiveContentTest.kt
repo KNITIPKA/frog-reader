@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlin.time.Duration.Companion.seconds
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -165,6 +166,16 @@ class ReaderProgressiveContentTest {
         saved(3, -1)
         opened.releaseFull.complete(Unit)
         reader.state.first { it is ReaderState.Ready && it.contentComplete }
+    }
+
+    @Test fun `a second save does not forget the count of the first one still being written`() = runTest(dispatcher, timeout = 10.seconds) {
+        val opened = openPrefix()
+        opened.reader.saveProgress(5, 0, 3, chapterPagesLeft = 7)
+        opened.reader.saveProgress(5, 12, 3)
+        val saved = opened.repository.books.first { it.single().progress.scrollOffset == 12 }.single().progress
+        assertEquals(7, saved.pagesLeftInChapter)
+        opened.releaseFull.complete(Unit)
+        opened.reader.state.first { it is ReaderState.Ready && it.contentComplete }
     }
 
     @Test fun `pagination of a content prefix stays partial and never writes a book cache`() = runTest(dispatcher) {

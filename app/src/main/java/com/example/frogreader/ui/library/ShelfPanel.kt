@@ -125,6 +125,12 @@ internal fun ShelfPanel(
         if (renaming) runCatching { nameFocus.requestFocus() }
     }
 
+    // The folder may stay open for long: what was typed is saved at once.
+    val finishRename = {
+        renaming = false
+        if (name.trim() != entry.shelf.name) onRename(name)
+    }
+
     // Save on the way out, so a rename survives tapping the scrim.
     DisposableEffect(entry.shelf.id) {
         onDispose { if (currentName.trim() != savedName) commitRename(currentName) }
@@ -132,7 +138,7 @@ internal fun ShelfPanel(
 
     // Back peels the panel's own layers before the screen gets a turn.
     BackHandler(enabled = expanded && searchQuery != null) { searchQuery = null }
-    BackHandler(enabled = expanded && searchQuery == null && renaming) { renaming = false }
+    BackHandler(enabled = expanded && searchQuery == null && renaming) { finishRename() }
 
     val shown = remember(entry.books, searchQuery) {
         searchBooks(entry.books, searchQuery.orEmpty())
@@ -164,7 +170,7 @@ internal fun ShelfPanel(
                 onNameChange = { name = it },
                 renaming = renaming,
                 onStartRename = { renaming = true },
-                onRenamed = { renaming = false },
+                onRenamed = finishRename,
                 nameFocus = nameFocus,
                 nameHint = stringResource(R.string.shelf_name_hint),
                 unnamed = stringResource(R.string.shelf_unnamed),

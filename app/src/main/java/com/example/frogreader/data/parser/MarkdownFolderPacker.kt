@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
@@ -89,6 +90,7 @@ internal object MarkdownFolderPacker {
         folderDocId: String,
         includePdfs: Boolean,
         destination: File,
+        present: Set<String> = emptySet(),
         onProgress: ((packed: Int, total: Int) -> Unit)? = null,
     ): MarkdownFolderPackResult {
         val collected = collectDocumentTreeEntries(
@@ -96,11 +98,13 @@ internal object MarkdownFolderPacker {
             treeUri = treeUri,
             folderDocId = folderDocId,
             includePdfs = includePdfs,
+            present = present,
         )
         return packEntries(
             entries = collected,
             includePdfs = includePdfs,
             destination = destination,
+            present = present,
             onProgress = onProgress,
         )
     }
@@ -110,6 +114,7 @@ internal object MarkdownFolderPacker {
         treeUri: Uri,
         folderDocId: String,
         includePdfs: Boolean,
+        present: Set<String>,
     ): List<PackableMarkdownEntry> {
         val result = ArrayList<PackableMarkdownEntry>()
         val queue = ArrayDeque<Triple<String, String, Int>>()
@@ -130,8 +135,12 @@ internal object MarkdownFolderPacker {
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
             val subdirs = ArrayList<Triple<String, String, Int>>()
             val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
-                ?: if (depth == 0) throw SecurityException("Cannot read selected folder.") else continue
+                ?: if (depth == 0) throw SecurityException("Cannot read selected folder.")
+                else if (present.any { it.startsWith(Normalizer.normalize("$prefix/", Normalizer.Form.NFC)) }) throw unavailable(prefix)
+                else continue
             cursor.use { c ->
+                // A cloud folder may answer with what it has so far.
+                if (present.isNotEmpty() && c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true) throw unavailable(prefix)
                 val idCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -168,13 +177,19 @@ internal object MarkdownFolderPacker {
         return result
     }
 
+    private fun unavailable(path: String) =
+        IOException("Part of the folder can’t be read right now${if (path.isEmpty()) "" else ": $path"}. Nothing was changed.")
+
     /**
      * Pure packing routine (also directly unit-testable without Android SAF).
+     *
+     * [present] are the files the collection already has: an update that cannot read one of them must fail, not drop it.
      */
     suspend fun packEntries(
         entries: List<PackableMarkdownEntry>,
         includePdfs: Boolean,
         destination: File,
+        present: Set<String> = emptySet(),
         onProgress: ((packed: Int, total: Int) -> Unit)? = null,
     ): MarkdownFolderPackResult {
         val eligible = entries
@@ -275,6 +290,7 @@ internal object MarkdownFolderPacker {
                         // individual files (e.g. broken symlink), so open stream BEFORE putNextEntry.
                         val stream = runCatching { entry.openInput() }.getOrNull()
                         if (stream == null) {
+                            if (path in present) throw unavailable(path)
                             skippedUnreadable++
                             return@forEachIndexed
                         }
@@ -299,7 +315,7 @@ internal object MarkdownFolderPacker {
                             }
                         } catch (_: IOException) {
                             // If a file exceeded singleLimit mid-stream, abort packing cleanly.
-                            throw IOException("A file in the folder exceeded the size limit while packing: $path")
+                            throw IOException("A file in the folder is too large or can’t be read to its end: $path")
                         }
                     }
                 }

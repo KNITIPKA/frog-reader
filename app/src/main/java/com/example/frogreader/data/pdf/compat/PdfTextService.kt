@@ -1,5 +1,7 @@
 package com.example.frogreader.data.pdf.compat
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import android.app.Service
 import android.content.Intent
 import android.os.Bundle
@@ -26,6 +28,15 @@ class PdfTextService : Service() {
         Thread(action, "pdf-text-release")
     }
 
+    /** One native call cannot be interrupted, only the whole process. Its clients connect again. */
+    private val watch = ScheduledThreadPoolExecutor(1) { action -> Thread(action, "pdf-text-watch").apply { isDaemon = true } }
+        .apply { removeOnCancelPolicy = true }
+
+    private inline fun <T> watched(seconds: Long, work: () -> T): T {
+        val limit = watch.schedule({ Process.killProcess(Process.myPid()) }, seconds, TimeUnit.SECONDS)
+        try { return work() } finally { limit.cancel(false) }
+    }
+
     override fun onBind(intent: Intent): IBinder {
         val sessionId = requireNotNull(intent.dataString) { "Missing PDF text session" }
         return sessions.getOrPut(sessionId) { TextSession() }
@@ -40,7 +51,14 @@ class PdfTextService : Service() {
         sessions.values.forEach { it.close() }
         sessions.clear()
         cleanup.shutdown()
+        watch.shutdownNow()
         super.onDestroy()
+    }
+
+    private companion object {
+        /** Well past the limits the engine keeps by itself. */
+        const val REQUEST_SECONDS = 60L
+        const val ANNOTATION_SECONDS = 720L
     }
 
     private inner class TextSession : IPdfTextService.Stub() {
@@ -62,7 +80,7 @@ class PdfTextService : Service() {
                 if (source == null || owner == null) throw IOException("Missing PDF text source")
                 owner.linkToDeath(ownerDeath, 0)
                 this.owner = owner
-                val opened = PdfiumTextEngine(source, password, isCancelled = closed::get)
+                val opened = watched(REQUEST_SECONDS) { PdfiumTextEngine(source, password, isCancelled = closed::get) }
                 engine = opened
                 sourceTransferred = true
                 if (closed.get()) throw IOException("PDF text session is closed")
@@ -80,7 +98,8 @@ class PdfTextService : Service() {
             try {
                 if (closed.get()) throw IOException("PDF text session is closed")
                 val document = engine ?: throw IOException("PDF text document is not open")
-                document.request(request ?: throw IOException("Missing PDF text request"))
+                val question = request ?: throw IOException("Missing PDF text request")
+                watched(REQUEST_SECONDS) { document.request(question) }
             } catch (failure: Throwable) {
                 serviceError(failure)
             }
@@ -123,7 +142,7 @@ class PdfTextService : Service() {
                     result.toByteArray()
                 }
                 val payload = Json { ignoreUnknownKeys = true }.decodeFromString(PdfAnnotationPayload.serializer(), bytes.toString(Charsets.UTF_8))
-                document.writeAnnotations(target, payload)
+                watched(ANNOTATION_SECONDS) { document.writeAnnotations(target, payload) }
                 Bundle()
             } catch (failure: Throwable) {
                 serviceError(failure)

@@ -49,7 +49,7 @@ data class ReaderRoute(
 )
 
 @Serializable
-data object SettingsRoute
+data class SettingsRoute(/** Opens the Backup page at once. */ val backup: Boolean = false)
 
 @Serializable
 data object UpdatesRoute

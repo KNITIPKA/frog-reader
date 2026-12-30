@@ -1934,6 +1934,7 @@ struct EpubCssBudget {
     limits: EpubLimits,
     expanded_bytes: u64,
     expanded_sheets: usize,
+    entered_bytes: u64,
     expansion_operations: usize,
     accepted_resolvers: HashSet<String>,
     rejected_resolvers: HashSet<String>,
@@ -1946,6 +1947,7 @@ impl EpubCssBudget {
             limits,
             expanded_bytes: 0,
             expanded_sheets: 0,
+            entered_bytes: 0,
             expansion_operations: 0,
             accepted_resolvers: HashSet::new(),
             rejected_resolvers: HashSet::new(),
@@ -1953,8 +1955,11 @@ impl EpubCssBudget {
         }
     }
 
-    fn enter_sheet(&mut self) -> bool {
-        if self.expanded_sheets >= self.limits.max_epub_css_expanded_sheets
+    /// Counts a sheet before its text is copied: a sheet imported a thousand times is a thousand copies.
+    fn enter_sheet(&mut self, text: &str) -> bool {
+        self.entered_bytes = self.entered_bytes.saturating_add(text.len() as u64);
+        if self.entered_bytes > self.limits.max_epub_css_expanded_bytes
+            || self.expanded_sheets >= self.limits.max_epub_css_expanded_sheets
             || self.expansion_operations >= self.limits.max_epub_css_expansion_operations
         {
             self.was_limited = true;
@@ -2150,7 +2155,7 @@ impl SharedCssState {
             }
             let mut active_path: HashSet<String> = HashSet::new();
             let mut stack: Vec<Frame> = Vec::new();
-            if !active_path.contains(&root.key) && self.budget.enter_sheet() {
+            if !active_path.contains(&root.key) && self.budget.enter_sheet(&root.text) {
                 active_path.insert(root.key.clone());
                 stack.push(Frame {
                     source: root,
@@ -2162,6 +2167,9 @@ impl SharedCssState {
                     let path = frame.source.imports[frame.next_import].clone();
                     frame.next_import += 1;
                     let next_src = if let Some(s) = source_cache.get(&path) {
+                        if active_path.contains(&s.key) || !self.budget.enter_sheet(&s.text) {
+                            continue;
+                        }
                         Some(s.clone())
                     } else if missing_sources.contains(&path) {
                         None
@@ -2176,6 +2184,9 @@ impl SharedCssState {
                             base_dir,
                             imports,
                         };
+                        if !self.budget.enter_sheet(&src.text) {
+                            continue;
+                        }
                         source_cache.insert(path, src.clone());
                         Some(src)
                     } else {
@@ -2183,13 +2194,15 @@ impl SharedCssState {
                         None
                     };
                     if let Some(src) = next_src {
-                        if !active_path.contains(&src.key) && self.budget.enter_sheet() {
-                            active_path.insert(src.key.clone());
-                            stack.push(Frame {
-                                source: src,
-                                next_import: 0,
-                            });
+                        // A sheet that imports itself.
+                        if active_path.contains(&src.key) {
+                            continue;
                         }
+                        active_path.insert(src.key.clone());
+                        stack.push(Frame {
+                            source: src,
+                            next_import: 0,
+                        });
                     }
                     continue;
                 }
@@ -4490,6 +4503,23 @@ impl Drop for WorkerDropGuard<'_> {
     }
 }
 
+struct ConsumerDropGuard<'a> {
+    shared: &'a SlidingWindowShared,
+}
+
+impl Drop for ConsumerDropGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.consumer_aborted = true;
+        state.stop_dispatch = true;
+        self.shared.cvar.notify_all();
+    }
+}
+
 /// Runs all `prep.active_spine` items through a bounded sliding-window parallel pipeline
 /// (`workers = 2..=4`, max in-flight + buffered spine items `<= SLIDING_WINDOW_SIZE`)
 /// and commits outcomes strictly in order `0..total`, dropping each outcome before
@@ -4645,15 +4675,24 @@ where
                 }
             };
 
+            // If this thread stops early, for whatever reason, the workers must not wait for it.
+            let _consumer = ConsumerDropGuard { shared: shared_ref };
             let mut handles = Vec::with_capacity(num_workers);
-            handles.push(scope.spawn(move || {
+            if let Ok(first) = crate::spawn_deep(scope, move || {
                 run_worker(main_archive_ref);
-            }));
-            for mut w_archive in worker_archives {
-                handles.push(scope.spawn(move || {
-                    run_worker(&mut w_archive);
-                }));
+            }) {
+                handles.push(first);
             }
+            for mut w_archive in worker_archives {
+                // A phone short of threads reads the book with the ones it has.
+                let Ok(next) = crate::spawn_deep(scope, move || {
+                    run_worker(&mut w_archive);
+                }) else {
+                    break;
+                };
+                handles.push(next);
+            }
+            shared_ref.state.lock().unwrap().active_workers -= num_workers - handles.len();
 
             // Calling thread commits strictly in order 0..total as soon as each item is ready.
             let mut consumer_err: Option<NativeEpubOutcome> = None;

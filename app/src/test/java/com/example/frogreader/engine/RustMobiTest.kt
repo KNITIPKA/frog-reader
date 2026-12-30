@@ -8,7 +8,7 @@ import com.example.frogreader.data.parser.mobi.FilePdbSource
 import com.example.frogreader.data.parser.mobi.HuffCdicDecoder
 import com.example.frogreader.data.parser.mobi.Kf8Assembler
 import com.example.frogreader.data.parser.mobi.MobiDoc
-import com.example.frogreader.data.parser.mobi.MobiDrmException
+import com.example.frogreader.data.parser.ProtectedBookException
 import com.example.frogreader.data.parser.mobi.MobiFontRecord
 import com.example.frogreader.data.parser.mobi.MobiHeader
 import com.example.frogreader.data.parser.mobi.MobiIndex
@@ -200,10 +200,10 @@ class RustMobiTest {
         putBe32(badHeader, 20, 12)
         assertThrows(IOException::class.java) { MobiHeader.parse(badHeader) }
 
-        // DRM throws MobiDrmException via MobiDoc.open
+        // DRM throws ProtectedBookException via MobiDoc.open
         val drmRecord0 = MobiBuilder.record0(compression = 2, textLength = 10, textRecords = 1, encryption = 2)
         val drmPdb = MobiBuilder.buildPdb(PdbFile.TYPE_MOBI, "DRM", listOf(drmRecord0, ByteArray(8)))
-        assertThrows(MobiDrmException::class.java) { MobiDoc.open(drmPdb) }
+        assertThrows(ProtectedBookException::class.java) { MobiDoc.open(drmPdb) }
     }
 
     @Test

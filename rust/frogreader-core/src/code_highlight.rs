@@ -1235,7 +1235,8 @@ fn lex_yaml_value(code: &str, start: usize, line_end: usize, out: &mut Vec<Highl
         let b = bytes[k];
         if let Some(quote) = q {
             if b == b'\\' && quote == b'"' && k + 1 < line_end {
-                k += 2;
+                k += 1;
+                k += next_char_len(code, k);
                 continue;
             }
             if b == quote {
@@ -1650,6 +1651,24 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn an_escaped_letter_of_any_alphabet_does_not_split() {
+        for lang in [
+            "yaml", "json", "bash", "kotlin", "python", "rust", "css", "sql", "html", "markdown",
+        ] {
+            for code in [
+                "k: \"\\ж # x\" # y",
+                "\"\\\\\\é\"",
+                "'\\漢'",
+                "\"\"\"\\😀\"\"\"",
+            ] {
+                let mut out = String::new();
+                highlight_html(lang, code, &mut out);
+                assert!(!out.is_empty());
+            }
+        }
     }
 
     #[test]

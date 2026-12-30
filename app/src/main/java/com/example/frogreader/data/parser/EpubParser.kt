@@ -52,6 +52,7 @@ object EpubParser {
 
     /** Bump to force every book to re-extract its embedded fonts. */
     private const val FONT_PIPELINE_VERSION = 1
+    private val CHAPTER_EXTENSIONS = setOf("xhtml", "html", "htm")
     private const val MAX_NATIVE_IMAGE_ENTRY_BYTES = 64L * 1024L * 1024L
     private const val DTBOOK_MEDIA_TYPE = "application/x-dtbook+xml"
     private const val MIN_PARALLEL_SPINE_ITEMS = 16
@@ -286,6 +287,15 @@ object EpubParser {
             ?: throw IllegalArgumentException("Not a valid EPUB: missing OPF")
         val opfDir = opfPath.substringBeforeLast('/', "")
         val opf = readOpf(zip, opfPath, limits)
+        // Title and cover are open in such a book, so only this tells that its chapters are not.
+        // The list may outlive the protection, so a chapter has to look encrypted too.
+        val locked = parseEncryption(zip, limits).asSequence().filter { (path, algorithm) ->
+            algorithm != FontObfuscation.IDPF_ALGORITHM && algorithm != FontObfuscation.ADOBE_ALGORITHM &&
+                path.substringAfterLast('.').lowercase() in CHAPTER_EXTENSIONS
+        }.mapNotNull { (path, _) -> zipEntry(zip, path) }.take(3).any { entry ->
+            zip.readOptional(entry, limits.maxChapterBytes, "EPUB chapter")?.let { !startsLikeMarkup(it) } == true
+        }
+        if (locked) throw ProtectedBookException("The chapters of this EPUB are encrypted")
 
         val title = opf.dcFields("title").firstOrNull()?.text?.trim()
 
@@ -2345,6 +2355,12 @@ object EpubParser {
      * Namespace prefixes vary between books, so elements are matched by
      * local name.
      */
+    /** A chapter in any encoding begins with a tag. Encrypted bytes begin with anything. */
+    private fun startsLikeMarkup(bytes: ByteArray): Boolean {
+        val marks = setOf(0x00, 0x09, 0x0A, 0x0D, 0x20, 0xEF, 0xBB, 0xBF, 0xFE, 0xFF)
+        return bytes.asSequence().take(1_000).map { it.toInt() and 0xFF }.firstOrNull { it !in marks }.let { it == null || it == '<'.code }
+    }
+
     private fun parseEncryption(
         zip: RustEpubArchive,
         limits: ReaderResourceLimits,

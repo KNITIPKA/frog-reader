@@ -2,7 +2,7 @@
 
 use crate::txt::decode::decode_text;
 pub(crate) use crate::txt::decode::MAX_TEXT_BYTES;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(crate) const MAX_MARKDOWN_DEPTH: usize = 128;
@@ -24,14 +24,18 @@ const ERR_MD_NO_CONTENT: &str = "The Markdown document has no readable content."
 /// Computes unique Markdown heading anchor slugs matching `TextBookParser`.
 pub(crate) fn heading_slugs(headings: &[String]) -> Vec<String> {
     let mut used = HashSet::with_capacity(headings.len());
+    // Numbers below the last one given out are taken for good.
+    let mut last: HashMap<String, usize> = HashMap::new();
     let mut result = Vec::with_capacity(headings.len());
     for heading in headings {
         let base = heading_slug(heading);
         let mut id = base.clone();
-        let mut suffix = 0_usize;
-        while !used.insert(id.clone()) {
-            suffix += 1;
-            id = format!("{base}-{suffix}");
+        if !used.insert(id.clone()) {
+            let suffix = last.entry(base.clone()).or_insert(0);
+            while !used.insert(id.clone()) {
+                *suffix += 1;
+                id = format!("{base}-{suffix}");
+            }
         }
         result.push(id);
     }

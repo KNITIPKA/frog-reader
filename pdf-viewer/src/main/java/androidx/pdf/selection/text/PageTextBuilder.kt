@@ -347,6 +347,11 @@ internal class PageTextBuilder(private val source: PageGlyphs) {
                 k != i && k != j && boxes[k].centerY > top && boxes[k].centerY < bottom && column(boxes[k], a) && column(boxes[k], b)
             }
         }
+        // Labels of a map or a drawing: there is no reading order to find, only rows.
+        if (n > MAX_COMPARED_BLOCKS) {
+            val step = boxes.map { it.height }.sorted()[n / 2].coerceAtLeast(1f)
+            return blocks.indices.sortedWith(compareBy({ (boxes[it].centerY / step).toInt() }, { boxes[it].left })).map(blocks::get)
+        }
         val waiting = IntArray(n)
         val after = Array(n) { ArrayList<Int>() }
         for (i in 0 until n) for (j in 0 until n) if (i != j && before(i, j)) {
@@ -457,6 +462,8 @@ internal class PageTextBuilder(private val source: PageGlyphs) {
         /** A blank to fill in. */
         private const val MAX_BLANK = 14f
         private const val MAX_ORDERED_BLOCKS = 250
+        /** Every pair of these is compared and most are remembered. */
+        private const val MAX_COMPARED_BLOCKS = 1_000
         private val SENTENCE_ENDS = ".!?:;)…".map { it.code }.toSet()
         private val BULLETS = "•‣▪▫●○◦■□✓✔➤►".map { it.code }.toSet()
 

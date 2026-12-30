@@ -9,7 +9,6 @@ import java.nio.charset.Charset
  * Thrown for Mobipocket/Kindle DRM (encryptionType != 0) — the import UI
  * shows a dedicated "copy-protected" message instead of "damaged file".
  */
-class MobiDrmException(message: String) : IOException(message)
 
 /** The 16-byte PalmDOC header at the start of record 0. */
 internal class PalmDocHeader(record0: ByteArray) {

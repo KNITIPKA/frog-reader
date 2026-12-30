@@ -16,6 +16,7 @@ import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.SettingsRepository
 import com.example.frogreader.data.db.TraceKind
 import com.example.frogreader.data.translation.ExternalTextAction
+import com.example.frogreader.data.keepsRunning
 import com.example.frogreader.data.restoreBookFontSiblings
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookContent
@@ -205,7 +206,7 @@ class ReaderViewModel(
         opened = true
         whenOpened.forEach { it() }
         whenOpened.clear()
-        progressBeforeOpening?.let { writeReadingProgress(it, serialize = true) }
+        progressBeforeOpening?.let { writeReadingProgress(it) }
         progressBeforeOpening = null
     }
 
@@ -1191,12 +1192,12 @@ class ReaderViewModel(
                     builtDetail = null
                     return@launch
                 }
-            } catch (_: java.io.IOException) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Also when the whole book does not fit in memory: the open source window and its saved
+                // local reading position stay.
                 builtDetail = "error"
-                // Keep the open source window and its saved local reading position.
-            } catch (_: IllegalArgumentException) {
-                builtDetail = "error"
-                // The publisher's package could not be mapped to an exact index.
             } finally {
                 trace.endStage("epub_frb_build", started, builtCount, detail = builtDetail, logName = "epub_package_promoted")
                 session?.takeIf { it !== indexedSession }?.let(repository::closeIndexedContent)
@@ -1226,10 +1227,9 @@ class ReaderViewModel(
                         builtDetail = "skip"
                     }
                 }
-            } catch (_: java.io.IOException) {
-                builtDetail = "error"
-                false
-            } catch (_: IllegalArgumentException) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
                 builtDetail = "error"
                 false
             } finally {
@@ -1469,7 +1469,7 @@ class ReaderViewModel(
                 lookedUpAt = null
                 // Only now. It is fire-and-forget on a scope that outlives
                 // this screen, but starting it first put a full index
-                // rewrite — fsync, .bak copy, widget rebuild — onto the IO
+                // rewrite — fsync, .bak copy — onto the IO
                 // pool that the book itself was about to be read from, and
                 // the open simply queued behind it.
                 if (first) {
@@ -1734,7 +1734,7 @@ class ReaderViewModel(
     }
 
     fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
-        viewModelScope.launch { settingsRepository.updateApp(transform) }
+        viewModelScope.launch { keepsRunning { settingsRepository.updateApp(transform) } }
     }
 
     suspend fun setDefaultTextApp(action: ExternalTextAction, id: String) {
@@ -1769,7 +1769,7 @@ class ReaderViewModel(
             else previous.copy(documentLocation = DocumentLocation.Reflowable(
                 previous.chapterIndex, previous.elementIndex, charOffset, scrollOffset, epubSource = anchor,
             ))
-            if (progress != previous) writeReadingProgress(progress, serialize = true)
+            if (progress != previous) writeReadingProgress(progress)
             return
         }
         val fraction = if (!ready.globalCoordinatesReady) {
@@ -1788,7 +1788,7 @@ class ReaderViewModel(
         )
         val pageCounts = exactPages?.let { it.pagesLeftInChapter to it.totalPages }
             ?: pageCountsFor(ready, chapter, firstVisibleIndex).takeIf { it.first >= 0 }
-            ?: knownPageCounts(this.book.value?.progress ?: ready.book.progress, location, chapterPagesLeft)
+            ?: knownPageCounts(lastProgress ?: this.book.value?.progress ?: ready.book.progress, location, chapterPagesLeft)
         val progress = ReadingProgress(
             chapterIndex = chapter,
             elementIndex = firstVisibleIndex,
@@ -1798,7 +1798,7 @@ class ReaderViewModel(
             totalPages = pageCounts.second,
             documentLocation = location,
         )
-        writeReadingProgress(progress, serialize = ready.sourceGeneration != 0)
+        writeReadingProgress(progress)
     }
 
     /**
@@ -1813,19 +1813,19 @@ class ReaderViewModel(
         return (chapterPagesLeft ?: if (samePlace) previous.pagesLeftInChapter else -1) to total
     }
 
-    private fun writeReadingProgress(progress: ReadingProgress, serialize: Boolean) {
+    /** The last place given away to be written. The library learns of it a little later. */
+    private var lastProgress: ReadingProgress? = null
+
+    private fun writeReadingProgress(progress: ReadingProgress) {
+        lastProgress = progress
         observedFraction = progress.fraction
         if (!opened) {
             progressBeforeOpening = progress
             return
         }
         val readingId = currentReadingLogId
-        if (readingId == null || serialize) {
-            // A fresh book has no id until its queued first-open write finishes.
-            enqueueReadingWrite { repository.saveProgressForReading(bookId, progress, readingId ?: currentReadingLogId) }
-        } else {
-            viewModelScope.launch { repository.saveProgressForReading(bookId, progress, readingId) }
-        }
+        // A fresh book has no id until its queued first-open write finishes.
+        enqueueReadingWrite { repository.saveProgressForReading(bookId, progress, readingId ?: currentReadingLogId) }
     }
 
     /**
@@ -1997,7 +1997,7 @@ class ReaderViewModel(
         val byItself = opensAtEnd
         if (completion || lastPage) opensAtEnd = false
         if (arrived && !byItself && earlier.kind.value == EarlierReading.Kind.FINISHED && book.value?.progress?.fraction != 1f) {
-            (_state.value as? ReaderState.Ready)?.let { writeReadingProgress(endOf(it), serialize = false) }
+            (_state.value as? ReaderState.Ready)?.let { writeReadingProgress(endOf(it)) }
         }
     }
 
@@ -2172,26 +2172,22 @@ class ReaderViewModel(
     fun toggleBookmarkAt(flatIndex: Int) {
         val ready = _state.value as? ReaderState.Ready ?: return
         if (ready.epubOpening != null) return
-        viewModelScope.launch {
-            repository.toggleBookmark(
-                bookId,
-                Bookmark(
-                    id = UUID.randomUUID().toString(),
-                    flatIndex = flatIndex,
-                    chapterIndex = ready.chapterAt(flatIndex),
-                    preview = previewAt(ready, flatIndex),
-                    createdAtMillis = System.currentTimeMillis(),
-                ),
-            )
-        }
+        val bookmark = Bookmark(
+            id = UUID.randomUUID().toString(),
+            flatIndex = flatIndex,
+            chapterIndex = ready.chapterAt(flatIndex),
+            preview = previewAt(ready, flatIndex),
+            createdAtMillis = System.currentTimeMillis(),
+        )
+        enqueueReadingWrite { repository.toggleBookmark(bookId, bookmark) }
     }
 
     fun restoreBookmark(bookmark: Bookmark) {
-        viewModelScope.launch { repository.restoreBookmark(bookId, bookmark) }
+        enqueueReadingWrite { repository.restoreBookmark(bookId, bookmark) }
     }
 
     fun removeBookmark(bookmarkId: String) {
-        viewModelScope.launch { repository.removeBookmark(bookId, bookmarkId) }
+        enqueueReadingWrite { repository.removeBookmark(bookId, bookmarkId) }
     }
 
     fun addQuote(
@@ -2202,33 +2198,29 @@ class ReaderViewModel(
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || (_state.value as? ReaderState.Ready)?.epubOpening != null) return
-        viewModelScope.launch {
-            repository.addQuote(
-                bookId,
-                Quote(
-                    id = UUID.randomUUID().toString(),
-                    text = trimmed,
-                    chapterIndex = chapterIndex,
-                    createdAtMillis = System.currentTimeMillis(),
-                    startItem = range.start.itemIndex,
-                    startChar = range.start.charOffset,
-                    endItem = range.end.itemIndex,
-                    endChar = range.end.charOffset,
-                    color = color,
-                ),
-            )
-        }
+        val quote = Quote(
+            id = UUID.randomUUID().toString(),
+            text = trimmed,
+            chapterIndex = chapterIndex,
+            createdAtMillis = System.currentTimeMillis(),
+            startItem = range.start.itemIndex,
+            startChar = range.start.charOffset,
+            endItem = range.end.itemIndex,
+            endChar = range.end.charOffset,
+            color = color,
+        )
+        enqueueReadingWrite { repository.addQuote(bookId, quote) }
     }
 
     fun setQuoteColor(quoteId: String, color: QuoteColor) {
-        viewModelScope.launch { repository.setQuoteColor(bookId, quoteId, color) }
+        enqueueReadingWrite { repository.setQuoteColor(bookId, quoteId, color) }
     }
 
     /**
-     * True once the note and its color are stored. The writing outlives the screen that asked, and saving the same
+     * True once the note and its color are stored. The writing outlives the screen that asked and the book itself, and saving the same
      * draft again changes the quote it has already made instead of adding another.
      */
-    internal suspend fun saveNote(draft: QuoteNoteDraft): Boolean = viewModelScope.async {
+    internal suspend fun saveNote(draft: QuoteNoteDraft): Boolean = viewModelScope.async(NonCancellable, CoroutineStart.UNDISPATCHED) {
         try {
             val quote = if (draft.quoteId != null) {
                 checkNotNull(repository.bookById(bookId)?.quotes?.firstOrNull { it.id == draft.quoteId })
@@ -2256,15 +2248,15 @@ class ReaderViewModel(
     }.await()
 
     fun removeQuote(quoteId: String) {
-        viewModelScope.launch { repository.removeQuote(bookId, quoteId) }
+        enqueueReadingWrite { repository.removeQuote(bookId, quoteId) }
     }
 
     fun restoreQuote(quote: Quote) {
-        viewModelScope.launch { repository.restoreQuote(bookId, quote) }
+        enqueueReadingWrite { repository.restoreQuote(bookId, quote) }
     }
 
     fun removeQuotes(quoteIds: Set<String>) {
-        viewModelScope.launch { repository.removeQuotes(bookId, quoteIds) }
+        enqueueReadingWrite { repository.removeQuotes(bookId, quoteIds) }
     }
 
     private fun previewAt(ready: ReaderState.Ready, flatIndex: Int): String {

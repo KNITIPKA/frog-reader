@@ -1,6 +1,7 @@
 package com.example.frogreader.data.importing
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.example.frogreader.data.ContentHash
 import com.example.frogreader.data.DuplicateMatch
 import com.example.frogreader.data.DuplicateOf
@@ -26,7 +27,7 @@ import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.TextBookParser
 import com.example.frogreader.data.parser.copyMarkdownBundleBytes
 import com.example.frogreader.data.parser.limitedTo
-import com.example.frogreader.data.parser.mobi.MobiDrmException
+import com.example.frogreader.data.parser.ProtectedBookException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -54,34 +55,66 @@ internal data class StagedMarkdownFolder(
 internal class BookStaging(private val store: ImportStore) {
     private val stagingDir by lazy { File(store.filesRoot, "staging") }
 
-    suspend fun stage(uri: Uri): StagedImport {
+    /** [inside] is a book of an archive, one of [booksInside]. */
+    suspend fun stage(uri: Uri, inside: String? = null): StagedImport {
         // A cancelled caller never gets the result, so the copy would stay behind with no owner.
         var made: StagedImport? = null
         try {
-            return withContext(Dispatchers.IO) { copyAndParse(uri).also { made = it } }
+            return withContext(Dispatchers.IO) { copyAndParse(uri, inside).also { made = it } }
         } catch (cancelled: CancellationException) {
             made?.file?.delete()
             throw cancelled
         }
     }
 
-    private suspend fun copyAndParse(uri: Uri): StagedImport {
+    /** The books of an archive that holds several, by their names in it. Empty for every other file. */
+    suspend fun booksInside(uri: Uri): List<String> = withContext(Dispatchers.IO) {
+        try {
+            withPicked(uri) { it.booksInside() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Adding the file says what is wrong with it.
+            emptyList()
+        }
+    }
+
+    /** Reads the file where it lies, or a copy of it when it can only be read from start to end. */
+    private suspend fun <T> withPicked(uri: Uri, read: (PickedFile) -> T): T {
+        PickedFile.open(uri, store::openDescriptor)?.use { return read(it) }
+        val copy = createTempFile("archive-")
+        try {
+            copyIn(uri, copy, ReaderResourceLimits.DEFAULT.maxArchiveDeclaredBytes)
+            val file = PickedFile.open(uri) { ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) }
+                ?: throw IOException("The file cannot be read")
+            return file.use(read)
+        } finally {
+            copy.delete()
+        }
+    }
+
+    private suspend fun copyIn(uri: Uri, target: File, maxBytes: Long, plainText: Boolean = false) =
+        store.openStream(uri).use { input ->
+            // One byte over the limit is enough to refuse a text file, however many gigabytes follow.
+            val source = if (plainText) input.limitedTo(TextBookParser.MAX_TXT_BYTES + 1) else input
+            val job = currentCoroutineContext()
+            target.outputStream().use { copyMarkdownBundleBytes(source, it, maxBytes) { job.ensureActive() } }
+        }
+
+    private suspend fun copyAndParse(uri: Uri, inside: String?): StagedImport {
         val stagingId = UUID.randomUUID().toString()
         val temp = createTempFile("import-")
         try {
-            val originalName = store.displayNameFor(uri)
+            val originalName = inside?.substringAfterLast('/') ?: store.displayNameFor(uri)
             val maxBytes = if (originalName?.endsWith(".mdzip", ignoreCase = true) == true) {
                 MarkdownBundleArchive.MAX_ARCHIVE_BYTES
             } else ReaderResourceLimits.DEFAULT.maxArchiveDeclaredBytes
             val plainText = originalName?.endsWith(".txt", ignoreCase = true) == true
-            store.openStream(uri).use { input ->
-                // One byte over the limit is enough to refuse a text file, however many gigabytes follow.
-                val source = if (plainText) input.limitedTo(TextBookParser.MAX_TXT_BYTES + 1) else input
-                val job = currentCoroutineContext()
-                temp.outputStream().use { copyMarkdownBundleBytes(source, it, maxBytes) { job.ensureActive() } }
-            }
+            if (inside != null) withPicked(uri) { it.unpack(inside, temp) }
+            else copyIn(uri, temp, maxBytes, plainText)
 
-            val mimeType = runCatching { store.context?.contentResolver?.getType(uri) }.getOrNull()
+            val mimeType = if (inside != null) null
+                else runCatching { store.context?.contentResolver?.getType(uri) }.getOrNull()
             // If the library still contains legacy uncompressed .fb2 files, capture the raw file
             // fingerprint before auto-compression so re-imports still match SAME_FILE and backfill hashes.
             val hasLegacyPlainFb2 = store.allBooks().any {
@@ -168,7 +201,7 @@ internal class BookStaging(private val store: ImportStore) {
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (refused: MobiDrmException) {
+    } catch (refused: ProtectedBookException) {
         throw refused
     } catch (refused: BookTooLargeException) {
         throw refused
@@ -230,6 +263,7 @@ internal class BookStaging(private val store: ImportStore) {
                 folderDocId = folderDocId,
                 includePdfs = includePdfs,
                 destination = stored,
+                present = existingBookId?.let { store.bundleFiles(it) }.orEmpty(),
                 onProgress = onProgress,
             )
             val parsedMetadata = store.parseImportMetadata(stored, BookFormat.MD)

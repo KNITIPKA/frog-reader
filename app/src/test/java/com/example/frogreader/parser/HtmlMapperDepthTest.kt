@@ -74,4 +74,17 @@ class HtmlMapperDepthTest {
         assertTrue(text.contains("after"))
         assertFalse(text.contains("too-deep"))
     }
+
+    @Test
+    fun `empty tags nested deeper than any stack end in a pause and not in a crash`() {
+        val body = Jsoup.parse("<body><p></p><p>after</p></body>").body()
+        var inner = body.child(0)
+        repeat(100_000) { inner = inner.appendElement("span") }
+        inner.appendElement("br")
+
+        val paragraph = HtmlMapper(resolveImage = { null }).map(body)
+            .filterIsInstance<ContentElement.Paragraph>().single()
+
+        assertTrue(paragraph.text.text == "after")
+    }
 }

@@ -52,7 +52,7 @@ import org.junit.Test
 class MarkdownFrbSchemaRoundTripTest {
 
     @Test fun `version constants and semantic Markdown annotation tags match contract`() {
-        assertEquals(14, ChunkedContentCache.MODEL_VERSION)
+        assertEquals(15, ChunkedContentCache.MODEL_VERSION)
         assertEquals(9, FrbModelCodec.SCHEMA_REVISION)
         assertEquals("frogreader:hl", MARKDOWN_HIGHLIGHT_TAG)
         assertEquals("frogreader:syntax", MARKDOWN_SYNTAX_TAG)

@@ -1,6 +1,7 @@
 package com.example.frogreader.ui.reader
 
 import com.example.frogreader.data.ReaderSettings
+import com.example.frogreader.data.keepsRunning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -36,7 +37,7 @@ internal class ReaderSettingsWriter(
                     // Skip intermediate choices still waiting behind an in-flight write.
                     if (request != latestRequest) return@withLock
                     try {
-                        persist(updated)
+                        keepsRunning { persist(updated) }
                     } finally {
                         // An older completion must not erase the user's newer choice.
                         if (request == latestRequest) _pending.value = null

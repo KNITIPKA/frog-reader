@@ -2,8 +2,11 @@ package com.example.frogreader.data.update
 
 import com.example.frogreader.data.model.GitHubReleaseEntry
 import com.example.frogreader.data.model.GitHubUpdate
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -82,13 +85,17 @@ internal class GitHubUpdateClient(
         }
     }
 
-    suspend fun download(update: GitHubUpdate, file: File, onProgress: (Long) -> Unit) {
+    suspend fun download(update: GitHubUpdate, file: File, onProgress: (Long) -> Unit) = coroutineScope {
         val url = downloadUrl(update.url, apkName(update.versionCode, update.minSdk))
             ?: throw InvalidUpdate("Invalid release asset URL")
         if (update.size !in 1..APK_SIZE_LIMIT) throw InvalidUpdate("Invalid APK size")
         val connection = connect(url, DOWNLOAD_HOSTS) {
             setRequestProperty("Accept", "application/octet-stream")
             setRequestProperty("Accept-Encoding", "identity")
+        }
+        // A read that waits for a dead connection does not notice a cancellation: closing the connection ends it.
+        val closing = launch {
+            try { awaitCancellation() } finally { connection.disconnect() }
         }
         try {
             if (connection.responseCode != 200) throw GitHubResponseFailed()
@@ -117,6 +124,7 @@ internal class GitHubUpdateClient(
                 }
             }
         } finally {
+            closing.cancel()
             connection.disconnect()
         }
     }

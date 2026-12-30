@@ -4,6 +4,11 @@
     <!-- Library screen -->
     <string name="library_empty_title">No books yet</string>
     <string name="library_empty_subtitle">Add your first EPUB, FB2, MOBI, PDF, TXT or Markdown book and it will appear here.</string>
+    <string name="library_unavailable_title">Your library didn’t open</string>
+    <string name="library_unavailable_hint">Your books and notes are still on the phone. Free up some space or install the latest version of the app, then try again.</string>
+    <string name="library_damaged_title">Your library is damaged</string>
+    <string name="library_damaged_hint">The app can’t read the list of books and notes. Restore it from a backup: the damaged file is kept.</string>
+    <string name="library_damaged_action">Open Settings</string>
     <!-- The two choices that rise above the plus button -->
     <string name="fab_menu_open">Quick add</string>
     <string name="fab_menu_close">Close quick add menu</string>
@@ -503,6 +508,7 @@
     <string name="settings_lock_delay_one_minute_short">1 min</string>
     <string name="settings_lock_delay_fifteen_minutes_short">15 min</string>
     <string name="settings_privacy_helper">Unlock uses the fingerprint or screen lock already set up on this device. FrogReader has no account and sends nothing anywhere.</string>
+    <string name="settings_privacy_helper_updates">Unlock uses the fingerprint or screen lock already set up on this device. FrogReader has no account and sends nothing about you or your books. It only asks GitHub for new versions, which you can turn off in Updates.</string>
 
     <string name="backup_include_now_section">Back up now includes</string>
     <string name="backup_automatic_data_only_helper">Automatic backups always use Data only, avoiding large background transfers.</string>
@@ -523,6 +529,14 @@
     <string name="backup_snapshots_empty">No backups in this folder yet.</string>
     <string name="backup_snapshots_error">Couldn’t read this folder: %1$s</string>
     <string name="backup_retry">Try again</string>
+    <string name="backup_problem_title">Automatic backup was not made</string>
+    <string name="backup_problem_folder">The backup folder is not available</string>
+    <string name="backup_problem_space">Not enough free space</string>
+    <string name="backup_problem_other">The backup could not be written</string>
+    <string name="backup_problem_folder_advice">The app can no longer open the backup folder. Choose it again or pick another one.</string>
+    <string name="backup_problem_space_advice">There is not enough free space for a backup. Free some up, then try again.</string>
+    <string name="backup_problem_other_advice">The backup could not be written to the folder. Try again now, or wait for the next automatic one.</string>
+    <string name="backup_problem_choose_folder">Choose folder</string>
     <string name="backup_last_compact">Last backup %1$s</string>
     <string name="backup_last_never_compact">No backup yet</string>
     <string name="backup_library_summary">%1$s · %2$s · %3$s</string>
@@ -531,12 +545,6 @@
     <string name="backup_scope_unknown_label">Backup</string>
     <string name="backup_restore_short">Restore</string>
     <string name="backup_restore_snapshot_description">Restore backup from %1$s</string>
-
-    <!-- Widget -->
-    <string name="widget_label">Continue reading</string>
-    <string name="widget_description">Jump back into your current book</string>
-    <string name="widget_empty">No books yet — tap to open Frog Reader</string>
-    <string name="widget_percent">%1$d%% read</string>
 
     <!-- Navigation & Tracker -->
     <string name="nav_library">Library</string>

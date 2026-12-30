@@ -32,6 +32,7 @@ import com.example.frogreader.data.importing.ScanFolderMemory
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.update.GitHubUpdates
 import com.example.frogreader.data.update.createUpdateBackend
+import com.example.frogreader.ui.settings.BackupOperation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +54,7 @@ class FrogReaderApp : Application(), SingletonImageLoader.Factory, Configuration
     val backupRepository: BackupRepository by lazy {
         BackupRepository(this, bookRepository, statsRepository, settingsRepository)
     }
+    internal val backupOperation by lazy { BackupOperation(importScope) }
     internal val pdfSandboxWarmup: PdfSandboxWarmup by lazy { PdfSandboxWarmup(this) }
     internal val readerWarmup by lazy { ReaderWarmup(this) }
     internal val mermaidSvgRenderer by lazy { MermaidSvgRenderer(this) }

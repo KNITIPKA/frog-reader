@@ -4,8 +4,8 @@
    there.
 
    Auto Backup has a 25 MB quota per app and drops the WHOLE backup when
-   exceeded, so only irreplaceable user data (the SQLite database, DataStore
-   preferences, and user-imported custom fonts) is included here.
+   exceeded, so only irreplaceable user data (the SQLite database and DataStore
+   preferences) is included here. Imported fonts would pass the quota by themselves.
 -->
 <full-backup-content>
     <!-- Primary SQLite database (books, shelves, quotes, bookmarks, queue, log, stats, achievements). -->
@@ -13,8 +13,6 @@
     <include domain="file" path="databases/frogreader.db-wal"/>
     <!-- DataStore Preferences: reader and app settings (including profile avatar). -->
     <include domain="file" path="datastore/"/>
-    <!-- User-imported custom fonts. -->
-    <include domain="file" path="fonts/"/>
 
     <!-- Transient SQLite shared-memory / rollback files must never be restored. -->
     <exclude domain="file" path="databases/frogreader.db-shm"/>

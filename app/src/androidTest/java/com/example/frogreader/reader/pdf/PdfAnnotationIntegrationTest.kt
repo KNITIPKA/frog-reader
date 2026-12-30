@@ -62,7 +62,6 @@ class PdfAnnotationIntegrationTest {
         }
         try {
             val source = File(context.filesDir, "books/original.pdf").apply { parentFile!!.mkdirs(); writeBytes(fixture()) }
-            val originalBytes = source.readBytes()
             val repository = BookRepository(context)
             val progress = ReadingProgress(documentLocation = DocumentLocation.Pdf(3, 50f, 80f, 1.5f))
             val book = Book("annotation-test", "Annotation fixture", format = BookFormat.PDF,
@@ -81,8 +80,7 @@ class PdfAnnotationIntegrationTest {
             assertNotNull(created.pdfAnnotationFingerprint)
             assertEquals(progress, created.progress)
             assertNotEquals(source.name, created.fileName)
-            assertArrayEquals(originalBytes, source.readBytes())
-            artifact(app, "source", source)
+            assertFalse("The file without highlights is no longer needed", source.exists())
             val annotated = repository.bookFileFor(created)!!
             artifact(app, "annotated", annotated)
             assertReadable(annotated)
@@ -95,6 +93,7 @@ class PdfAnnotationIntegrationTest {
             assertEquals(QuoteColor.BLUE, edited.quotes.single { it.id == note.id }.color)
             assertEquals("Edited note — Змінено 🐸", edited.quotes.single { it.id == note.id }.note)
             artifact(app, "edited", repository.bookFileFor(edited)!!)
+            if (Build.VERSION.SDK_INT >= 35) assertYellowHighlight(repository.bookFileFor(edited)!!)
             // Sharing must flush a newly saved note even before the debounce worker runs.
             repository.setQuoteNote(book.id, note.id, "Latest shared note — Експорт 🐸")
             val shared = BookSharing.prepare(repository, context.cacheDir, book.id)
@@ -107,7 +106,7 @@ class PdfAnnotationIntegrationTest {
             assertEquals(progress, deleted.progress)
             artifact(app, "deleted", repository.bookFileFor(deleted)!!)
             assertReadable(repository.bookFileFor(deleted)!!)
-            assertArrayEquals(originalBytes, source.readBytes())
+            if (Build.VERSION.SDK_INT >= 35) assertYellowHighlight(repository.bookFileFor(deleted)!!, shown = false)
         } finally { root.deleteRecursively() }
     }
 
@@ -122,7 +121,7 @@ class PdfAnnotationIntegrationTest {
     }
 
     @androidx.annotation.RequiresApi(35)
-    private fun assertYellowHighlight(file: File) {
+    private fun assertYellowHighlight(file: File, shown: Boolean = true) {
         val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         PdfRenderer(descriptor).use { renderer ->
             renderer.openPage(0).use { page ->
@@ -139,7 +138,7 @@ class PdfAnnotationIntegrationTest {
                             Color.red(pixel) >= 250 && Color.green(pixel) >= 250 && Color.blue(pixel) < 225
                         }
                     }
-                    assertTrue("The default highlight renders yellow in the exported PDF", yellow)
+                    assertEquals("The default highlight renders yellow in the exported PDF", shown, yellow)
                 } finally {
                     bitmap.recycle()
                 }

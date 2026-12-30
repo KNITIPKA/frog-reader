@@ -230,7 +230,8 @@ internal fun Quote.withoutPlace() = copy(
 
 /** Keeps the texts and the share of the book that was read, but no exact place. */
 internal fun Book.withoutPlaces(): Book = copy(
-    pdfAnnotationFingerprint = null,
+    // The other file may be a copy once shared from here, with old highlights on any page.
+    pdfAnnotationFingerprint = "",
     bookmarks = bookmarks.map { it.copy(orphaned = true, documentLocation = null) },
     quotes = quotes.map { it.withoutPlace() },
     progress = progress.copy(

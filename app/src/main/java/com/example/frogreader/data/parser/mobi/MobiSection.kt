@@ -1,5 +1,6 @@
 package com.example.frogreader.data.parser.mobi
 
+import com.example.frogreader.data.parser.ProtectedBookException
 import com.example.frogreader.data.parser.ReaderResourceLimits
 import com.example.frogreader.data.parser.ResourceLimitException
 import com.example.frogreader.data.parser.ResourceLimitKind
@@ -300,7 +301,7 @@ internal class MobiDoc(
             if (!pdb.isBook) throw IOException("Not a MOBI file")
             val first = MobiSection(pdb, 0, pdb.recordCount)
             if (first.palmDoc.encryptionType != 0) {
-                throw MobiDrmException(
+                throw ProtectedBookException(
                     "This book is DRM-protected (encryption ${first.palmDoc.encryptionType})",
                 )
             }

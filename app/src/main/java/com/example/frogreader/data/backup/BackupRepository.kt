@@ -83,7 +83,7 @@ class BackupRepository(
     ): BackupRef = operationMutex.withLock {
         val written = exportUnlocked(target, mode, fileName, onProgress)
         try {
-            rotateStoredBackupsUnlocked(target, keep)
+            rotateStoredBackupsUnlocked(target, keep, written)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -107,22 +107,27 @@ class BackupRepository(
         onProgress: (done: Int, total: Int) -> Unit,
     ): BackupRef = withContext(Dispatchers.IO) {
         if (mode == BackupMode.FULL) books.flushPdfAnnotations()
-        books.withBackupLock {
-            val backupSettings = settings.snapshotForBackup()
-
-            target.write(fileName) { out ->
-                BackupArchive.write(
-                    out = out,
-                    filesRoot = filesRoot,
-                    settings = backupSettings,
-                    mode = mode,
-                    appVersion = appVersion(),
-                    createdAtMillis = System.currentTimeMillis(),
-                    booksDir = booksDir,
-                    coversDir = coversDir,
-                    fontsDir = fontsDir,
-                    onProgress = onProgress,
-                )
+        books.keepingAssets { hold ->
+            // Only this much holds up reading and editing. Writing to a cloud folder may take minutes.
+            val (prepared, backupSettings) = books.withBackupLock {
+                BackupArchive.prepare(filesRoot, mode, booksDir, fontsDir) to settings.snapshotForBackup()
+            }
+            prepared.use {
+                hold.only(BackupArchive.files(prepared, mode, booksDir, coversDir))
+                target.write(fileName) { out ->
+                    BackupArchive.write(
+                        out = out,
+                        prepared = prepared,
+                        settings = backupSettings,
+                        mode = mode,
+                        appVersion = appVersion(),
+                        createdAtMillis = System.currentTimeMillis(),
+                        booksDir = booksDir,
+                        coversDir = coversDir,
+                        fontsDir = fontsDir,
+                        onProgress = onProgress,
+                    )
+                }
             }
         }
     }
@@ -221,9 +226,12 @@ class BackupRepository(
         return result
     }
 
-    private suspend fun rotateStoredBackupsUnlocked(target: BackupTarget, keep: Int) {
+    /** Some folders give no dates, so the order comes from the backups themselves, and the one just made always stays. */
+    private suspend fun rotateStoredBackupsUnlocked(target: BackupTarget, keep: Int, written: BackupRef) {
         validStoredBackupsUnlocked(target)
-            .drop(keep.coerceAtLeast(1))
+            .filter { it.ref.id != written.id }
+            .sortedByDescending { it.manifest.createdAtMillis }
+            .drop(keep.coerceAtLeast(1) - 1)
             .forEach { stored ->
                 try {
                     target.delete(stored.ref)

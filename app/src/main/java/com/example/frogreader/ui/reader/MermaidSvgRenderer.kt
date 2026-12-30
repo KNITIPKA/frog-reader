@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.reader
 
+import java.util.concurrent.ConcurrentHashMap
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
@@ -136,12 +137,17 @@ internal class MermaidSvgRenderer(
 
     private val renderLock = Mutex()
 
+    /** Diagrams that came to nothing. The second try is for a phone that was slow to start its browser. */
+    private val failures = ConcurrentHashMap<String, Int>()
+
     suspend fun render(source: String, theme: MermaidTheme): File? {
         if (source.isBlank() || source.length > MERMAID_MAX_SOURCE_LENGTH) return null
         return withContext(Dispatchers.IO) {
             val key = mermaidSvgCacheKey(source, theme)
             cache.read(key) ?: renderLock.withLock {
-                cache.read(key) ?: renderAndCache(source, theme, key)
+                cache.read(key) ?: if ((failures[key] ?: 0) >= 2) null else {
+                    renderAndCache(source, theme, key).also { if (it == null) failures.merge(key, 1, Int::plus) }
+                }
             }
         }
     }

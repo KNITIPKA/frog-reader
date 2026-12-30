@@ -486,6 +486,8 @@ impl PerSheetCache {
     }
 
     fn sweep_chapter_end(&mut self) {
+        // The limit is there for one endless chapter, not for a long book.
+        self.selector_budget = MAX_SELECTOR_MATCH_OPERATIONS;
         if self.shared_computed.len() >= MAX_SHARED_COMPUTED_STYLES
             || self.computed_resolutions >= MAX_SHARED_COMPUTED_STYLES
         {

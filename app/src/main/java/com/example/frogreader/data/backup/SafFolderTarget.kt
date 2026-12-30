@@ -18,6 +18,8 @@ private val FROGREADER_SNAPSHOT_NAME = Regex(
 internal fun String.isFrogReaderSnapshotFileName(): Boolean =
     FROGREADER_SNAPSHOT_NAME.matches(this)
 
+internal class BackupFolderUnavailableException : IOException("The backup folder is not available. Choose it again.")
+
 /**
  * A folder the user picked once, written to again and again.
  *
@@ -37,7 +39,7 @@ class SafFolderTarget(
 
     private fun folder(): DocumentFile =
         DocumentFile.fromTreeUri(context, treeUri)?.takeIf { it.canWrite() }
-            ?: throw IOException("The backup folder is not available. Choose it again.")
+            ?: throw BackupFolderUnavailableException()
 
     override suspend fun write(
         name: String,

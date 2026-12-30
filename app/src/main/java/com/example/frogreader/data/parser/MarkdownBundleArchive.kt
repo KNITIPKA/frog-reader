@@ -67,6 +67,9 @@ internal class MarkdownBundleArchive(private val file: File) : Closeable {
 
     fun contains(path: String): Boolean = path in entries
 
+    /** Every file of the collection. */
+    val paths: Set<String> get() = entries.keys
+
     fun inventory(includeAllImageRefs: Boolean = false): MarkdownBundleInventory {
         var resolvedImages = 0
         var firstImageRef: String? = null

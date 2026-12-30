@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -99,6 +100,8 @@ internal fun RenderPart(
     tableRowStart: Int = -1,
     tableRowEnd: Int = -1,
     tableHeaderRepeated: Boolean = false,
+    /** Set while scrolling, where a long table is one item of the list. */
+    longTables: LongTables? = null,
     sideBox: SideBoxSpec? = null,
     floatImagePath: String? = null,
     publisherBoxes: List<ReaderPublisherBox> = emptyList(),
@@ -903,26 +906,18 @@ internal fun RenderPart(
         )
 
         is ContentElement.Table -> {
-            // Paged mode delivers the measured layout with the part; scroll
-            // mode measures once locally (no page-fit contract there).
-            val scrollMeasurer = rememberTextMeasurer(cacheSize = 0)
+            // Paged mode delivers the measured layout with the part.
             val density = LocalDensity.current
             val widthPx = effectiveBoxContentWidthPx
-            val layout = tableLayout ?: remember(
-                element,
-                widthPx,
-                density.density,
-                density.fontScale,
-                settings,
-                fontSize,
-                language,
-                bookFonts,
-            ) {
-                measureTableLayout(
-                    element, scrollMeasurer, density, settings,
-                    fontSize, widthPx, language, bookFonts,
-                )
-            }
+            val layout = tableLayout ?: rememberTableLayout(
+                element, widthPx, settings, fontSize, language, bookFonts, longTables, itemIndex,
+            )
+            if (layout == null) {
+                // The list itself does not know its height yet when a book opens inside a table.
+                val screenPx = LocalResources.current.displayMetrics.heightPixels
+                val room = remember(element, widthPx, settings, fontSize) { longTables?.roomPx(itemIndex, screenPx) }
+                Spacer(Modifier.fillMaxWidth().height(room?.let { with(density) { it.toDp() } } ?: viewportHeight ?: 320.dp))
+            } else {
             val spareWidth = with(density) { (widthPx - layout.tableWidthPx).coerceAtLeast(0).toDp() }
             val tableInset = when {
                 settings.bookStyles && publisherBoxes.lastOrNull()?.style?.horizontalAlign ==
@@ -930,42 +925,59 @@ internal fun RenderPart(
                 ReaderMetrics.isRtl(element) -> spareWidth
                 else -> 0.dp
             }
-            TableBlock(
-                table = element,
-                layout = layout,
-                rowStart = if (tableRowStart >= 0) tableRowStart else 0,
-                rowEnd = if (tableRowEnd >= 0) tableRowEnd else element.rows.size,
-                headerRepeated = tableHeaderRepeated,
-                settings = settings,
-                fontSize = fontSize,
-                language = language,
-                bookFonts = bookFonts,
-                invertImages = actuallyInvert,
-                footnotes = footnotes,
-                searchHighlight = searchHighlight,
-                colors = colors,
-                surroundingBackground = surroundingBackground,
-                publisherBackgroundAlreadyApplied = publisherOwnsBackground,
-                highlights = highlights,
-                itemIndex = itemIndex,
-                viewportWidthPx = widthPx,
-                modifier = Modifier.absolutePadding(
-                    left = basePadding + publisherLeftInset + tableInset,
-                    top = effectiveVTop,
-                    bottom = effectiveVBottom,
-                ).then(
-                    publisherColorPair(
-                        element.block,
-                        settings.bookStyles,
-                        colors.text,
-                        surroundingBackground,
-                        backgroundAlreadyApplied = publisherOwnsBackground,
-                    ).background
-                        ?.takeUnless { publisherOwnsBackground }
-                        ?.let { Modifier.background(it) }
-                        ?: Modifier,
-                ),
+            val tableModifier = Modifier.absolutePadding(
+                left = basePadding + publisherLeftInset + tableInset,
+                top = effectiveVTop,
+                bottom = effectiveVBottom,
+            ).then(
+                publisherColorPair(
+                    element.block,
+                    settings.bookStyles,
+                    colors.text,
+                    surroundingBackground,
+                    backgroundAlreadyApplied = publisherOwnsBackground,
+                ).background
+                    ?.takeUnless { publisherOwnsBackground }
+                    ?.let { Modifier.background(it) }
+                    ?: Modifier,
             )
+            val rowsOf: @Composable (IntRange, Modifier, Boolean) -> Unit = { rows, rowsModifier, sideScroll ->
+                TableBlock(
+                    table = element,
+                    layout = layout,
+                    rowStart = rows.first,
+                    rowEnd = rows.last + 1,
+                    headerRepeated = tableHeaderRepeated,
+                    settings = settings,
+                    fontSize = fontSize,
+                    language = language,
+                    bookFonts = bookFonts,
+                    invertImages = actuallyInvert,
+                    footnotes = footnotes,
+                    searchHighlight = searchHighlight,
+                    colors = colors,
+                    surroundingBackground = surroundingBackground,
+                    publisherBackgroundAlreadyApplied = publisherOwnsBackground,
+                    highlights = highlights,
+                    itemIndex = itemIndex,
+                    viewportWidthPx = widthPx,
+                    sideScroll = sideScroll,
+                    modifier = rowsModifier,
+                )
+            }
+            if (longTables != null && tableLayout == null && element.rows.size > LONG_TABLE_ROWS) {
+                val pieces: @Composable (Modifier) -> Unit = { piecesModifier ->
+                    LongTableRows(layout, longTables, itemIndex, piecesModifier) { rows -> rowsOf(rows, Modifier, false) }
+                }
+                if (needsTableSideScroll(element, layout, widthPx)) {
+                    TableSideScroll(widthPx, colors, surroundingBackground, tableModifier, pieces)
+                } else pieces(tableModifier)
+            } else {
+                val first = if (tableRowStart >= 0) tableRowStart else 0
+                val end = if (tableRowEnd >= 0) tableRowEnd else element.rows.size
+                rowsOf(first until end, tableModifier, true)
+            }
+            }
             }
         }
     }

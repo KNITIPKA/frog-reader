@@ -65,6 +65,12 @@ Text selection is in `ui/reader/selection/` for books and in `pdf-viewer/` for P
 
 A backup is a zip with a compact database snapshot made by `VACUUM INTO`, `settings.json`, fonts and covers, plus the book files in full mode. Restore checks the staged snapshot with `quick_check`, `foreign_key_check` and Room before swapping it in, and keeps a rollback copy. The code is in `data/backup/`; the format version is `BackupManifest.FORMAT_VERSION`.
 
+The library stands still only while the database is copied and the files are listed. Files that stop being needed during the rest of a backup are deleted after it (`AssetHold`), so always delete library files through `BookRepository`. An automatic backup that fails for good is remembered (`FailedBackup` in `SettingsRepository`) and shown in the library, in Settings and on the Backup page until a backup is made there or the folder changes. A restore refuses a database with triggers or views it did not write. A book whose file got a new name after the backup keeps the newest one.
+
+## Hostile files
+
+Books come from anywhere, so size, depth and repetition are bounded: `ReaderResourceBudget`, the depth limits in `rust/frogreader-core` (240 nested elements), `SvgWeight.kt` (a picture is drawn for 15 seconds of processor time and no longer), `PdfTextService` (its own process with a time limit). `WarmupMarks` stops preparing a book that has closed the app twice. New parsers need such limits too.
+
 ## Tests
 
 - `app/src/test`: unit tests on the JVM with the real SQLite driver and the real Rust library. They run in parallel processes, so files go through `testWorkspace(...)`.

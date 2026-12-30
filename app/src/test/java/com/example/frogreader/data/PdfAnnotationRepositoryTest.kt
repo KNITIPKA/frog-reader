@@ -47,7 +47,7 @@ class PdfAnnotationRepositoryTest {
     @Test fun `failed PDF writer keeps the already saved note and original bytes and removes staging generation`() = runTest {
         val book = seed()
         val context = context()
-        val repository = BookRepository(context, writePdfAnnotations = { _, target, _, _, _ ->
+        val repository = BookRepository(context, writePdfAnnotations = { _, target, _, _, _, _ ->
             target.writeText("Incomplete output")
             throw IOException("Disk full")
         }, pdfAnnotationScope = pausedWorkerScope())
@@ -63,7 +63,7 @@ class PdfAnnotationRepositoryTest {
     @Test fun `failed library commit and later edits preserve durable note and explicit retry repairs the PDF`() = runTest {
         val book = seed()
         val context = context()
-        val writer: suspend (File, File, String, List<Quote>, String?) -> Unit = { source, target, _, _, _ -> source.copyTo(target); Unit }
+        val writer: suspend (File, File, String, List<Quote>, String?, Set<Int>?) -> Unit = { source, target, _, _, _, _ -> source.copyTo(target); Unit }
         val repository = BookRepository(context, writer, pdfAnnotationScope = pausedWorkerScope())
         repository.saveNotedQuote(book.id, quote())
         StoreFixture.blockWrites(temporary.root)
@@ -120,7 +120,7 @@ class PdfAnnotationRepositoryTest {
         val resume = CompletableDeferred<Unit>()
         val snapshots = mutableListOf<List<Quote>>()
         val context = context()
-        val repository = BookRepository(context, writePdfAnnotations = { source, target, _, quotes, _ ->
+        val repository = BookRepository(context, writePdfAnnotations = { source, target, _, quotes, _, _ ->
             snapshots += quotes
             if (snapshots.size == 1) { entered.complete(Unit); resume.await() }
             source.copyTo(target)
@@ -159,7 +159,7 @@ class PdfAnnotationRepositoryTest {
         val workerScheduler = TestCoroutineScheduler()
         val workerScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(workerScheduler))
         try {
-            val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, quotes, _ ->
+            val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, quotes, _, _ ->
                 snapshots += quotes
                 source.copyTo(target)
                 written.complete(Unit)
@@ -185,7 +185,7 @@ class PdfAnnotationRepositoryTest {
     @Test fun `sharing waits for the latest pending PDF annotation snapshot`() = runTest {
         val book = seed()
         val snapshots = mutableListOf<List<Quote>>()
-        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, quotes, _ ->
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, quotes, _, _ ->
             snapshots += quotes
             source.copyTo(target)
             target.appendText("\n% ${quotes.single().note}")
@@ -203,7 +203,7 @@ class PdfAnnotationRepositoryTest {
         val book = seed()
         val originalFile = File(temporary.root, "books/original.pdf")
         assertTrue(originalFile.exists())
-        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _ ->
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _, _ ->
             source.copyTo(target)
             Unit
         }, pdfAnnotationScope = pausedWorkerScope())
@@ -214,5 +214,52 @@ class PdfAnnotationRepositoryTest {
         assertNotEquals(book.fileName, updated.fileName)
         assertFalse("Original PDF must be removed after annotated generation commits", originalFile.exists())
         assertEquals(listOf(updated.fileName), File(temporary.root, "books").list()!!.toList())
+    }
+
+    @Test fun `only pages with highlights are asked for and a book that fails does not stop the others`() = runTest {
+        val book = seed()
+        val asked = mutableListOf<Set<Int>?>()
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _, pages ->
+            asked += pages
+            source.copyTo(target)
+        }, pdfAnnotationScope = pausedWorkerScope())
+        repository.saveNotedQuote(book.id, quote())
+        repository.flushPdfAnnotations()
+        repository.flushPdfAnnotations()
+        repository.removeQuote(book.id, quote().id)
+        repository.flushPdfAnnotations()
+        assertEquals(listOf(emptySet<Int>(), setOf(0)), asked)
+
+        val failing = BookRepository(context(), writePdfAnnotations = { _, _, _, _, _, _ -> throw IOException("No password") },
+            pdfAnnotationScope = pausedWorkerScope())
+        failing.saveNotedQuote(book.id, quote())
+        failing.flushPdfAnnotations()
+        assertEquals(1, failing.bookById(book.id)!!.quotes.size)
+    }
+
+    @Test fun `details are edited in the file that already has the newest highlight`() = runTest {
+        val book = seed()
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _, _ -> source.copyTo(target) },
+            pdfAnnotationScope = pausedWorkerScope())
+        repository.saveNotedQuote(book.id, quote())
+        val (shown, details) = repository.editableMetadata(book.id)
+        repository.flushPdfAnnotations()
+        repository.saveBookMetadata(book.id, shown.fileName, details.copy(title = "Edited"))
+        assertEquals("Edited", repository.bookById(book.id)!!.title)
+    }
+
+    @Test fun `a file from elsewhere is searched for old highlights on every page`() = runTest {
+        val book = seed()
+        StoreFixture.seed(temporary.root, listOf(book.withoutPlaces()))
+        val asked = mutableListOf<Set<Int>?>()
+        val repository = BookRepository(context(), writePdfAnnotations = { source, target, _, _, _, pages ->
+            asked += pages
+            source.copyTo(target)
+        }, pdfAnnotationScope = pausedWorkerScope())
+        repository.flushPdfAnnotations()
+        assertEquals("Nothing to write yet", emptyList<Set<Int>?>(), asked)
+        repository.saveNotedQuote(book.id, quote())
+        repository.flushPdfAnnotations()
+        assertEquals(listOf<Set<Int>?>(null), asked)
     }
 }

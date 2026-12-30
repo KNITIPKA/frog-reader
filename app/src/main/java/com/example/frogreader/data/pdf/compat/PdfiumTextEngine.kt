@@ -53,9 +53,19 @@ internal class PdfiumTextEngine(
     private var lastGlyphs: Pair<Int, PageGlyphs>? = null
     private val pages = LinkedHashMap<Int, TextPage>(8, 0.75f, true)
 
+    /** Opening a page means reading all of it, so only those with highlights, now or before, are opened. */
+    private fun annotatedPages(payload: PdfAnnotationPayload): Iterable<Int> {
+        val before = payload.writtenPages ?: return 0 until pageCount
+        return (before + payload.quotes.flatMap { quote -> quote.pdfSelection.map { it.pageIndex } })
+            .filter { it in 0 until pageCount }.toSortedSet()
+    }
+
+    private fun annotationWorkNanos(payload: PdfAnnotationPayload): Long =
+        (MAX_ANNOTATION_WORK_NANOS + annotatedPages(payload).count() * ANNOTATION_PAGE_NANOS).coerceAtMost(MAX_LONG_ANNOTATION_WORK_NANOS)
+
     /** Edits and saves the same PDFium document, through a descriptor-owned staging file only. */
     @Synchronized
-    fun writeAnnotations(target: ParcelFileDescriptor, payload: PdfAnnotationPayload): Unit = boundedWork(MAX_ANNOTATION_WORK_NANOS) {
+    fun writeAnnotations(target: ParcelFileDescriptor, payload: PdfAnnotationPayload): Unit = boundedWork(annotationWorkNanos(payload)) {
         checkOpen()
         require(payload.bookId.isNotBlank() && payload.bookId.length <= 200)
         require(payload.quotes.size <= 10_000 && payload.quotes.sumOf { it.pdfSelection.size.toLong() } <= 200_000)
@@ -69,23 +79,36 @@ internal class PdfiumTextEngine(
         }.groupBy { it.first }
         val prefix = "FrogReader/${payload.bookId}/"
         PdfiumCoreU.lock.withLockBlocking {
-            for (pageNumber in 0 until pageCount) {
+            for (pageNumber in annotatedPages(payload)) {
                 checkWork()
+                val here = grouped[pageNumber]
+                if (here == null) {
+                    // A page nothing is drawn on may be damaged, and stays so.
+                    outlineAccess.withNativePage(pageNumber, required = false) { PdfiumAnnotationNative.removeOwned(it, prefix) }
+                    continue
+                }
                 document.openPage(pageNumber)?.use { page ->
                     val width = page.getPageWidthPoint()
                     val height = page.getPageHeightPoint()
                     val mapper = PageMapper(page, width, height)
                     outlineAccess.withNativePage(pageNumber) { pointer ->
                         PdfiumAnnotationNative.removeOwned(pointer, prefix)
-                        grouped[pageNumber].orEmpty().forEach { (_, quote, rects) ->
+                        here.forEach { (_, quote, rects) ->
                             checkWork()
                             val quads = rects.flatMap { rect ->
-                                if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
-                                    rect.left < 0 || rect.top < 0 || rect.right <= rect.left || rect.bottom <= rect.top ||
-                                    rect.right > width + 2 || rect.bottom > height + 2) throw IOException("Invalid PDF annotation bounds")
-                                listOf(rect.left to rect.top, rect.right to rect.top, rect.left to rect.bottom, rect.right to rect.bottom)
-                                    .flatMap { (x, y) -> mapper.toNative(x.coerceAtMost(width.toFloat()), y.coerceAtMost(height.toFloat())).let { listOf(it.x, it.y) } }
+                                if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite()) {
+                                    throw IOException("Invalid PDF annotation bounds")
+                                }
+                                // Tall letters at the edge of a cropped page reach beyond it.
+                                val left = rect.left.coerceIn(0f, width.toFloat())
+                                val right = rect.right.coerceIn(0f, width.toFloat())
+                                val top = rect.top.coerceIn(0f, height.toFloat())
+                                val bottom = rect.bottom.coerceIn(0f, height.toFloat())
+                                if (right <= left || bottom <= top) return@flatMap emptyList()
+                                listOf(left to top, right to top, left to bottom, right to bottom)
+                                    .flatMap { (x, y) -> mapper.toNative(x, y).let { listOf(it.x, it.y) } }
                             }.toFloatArray()
+                            if (quads.isEmpty()) return@forEach
                             PdfiumAnnotationNative.addHighlight(pointer, "$prefix${quote.id}/$pageNumber",
                                 quote.note?.takeIf { it.isNotBlank() } ?: quote.text, pdfAnnotationColor(quote.color), quads)
                         }
@@ -394,6 +417,8 @@ internal class PdfiumTextEngine(
         const val MAPPING_SCALE = 8
         const val MAX_WORK_NANOS = 10_000_000_000L
         const val MAX_ANNOTATION_WORK_NANOS = 60_000_000_000L
+        const val ANNOTATION_PAGE_NANOS = 200_000_000L
+        const val MAX_LONG_ANNOTATION_WORK_NANOS = 600_000_000_000L
     }
 }
 
@@ -428,8 +453,9 @@ private class PdfiumOutlineAccess : PdfOutlineSource {
     override fun pageIndex(bookmark: Long): Long = nativeDocument.getBookmarkDestIndex(documentPointer, bookmark)
 
     /** NativeDocument understands its own opaque document wrapper and returns a real FPDF_PAGE. */
-    fun withNativePage(page: Int, action: (Long) -> Unit) {
+    fun withNativePage(page: Int, required: Boolean = true, action: (Long) -> Unit) {
         val pointer = nativeDocument.loadPage(documentPointer, page)
+        if (pointer == 0L && !required) return
         if (pointer == 0L) throw IOException("Cannot load PDF annotation page")
         try { action(pointer) } finally { nativePage.closePage(pointer) }
     }

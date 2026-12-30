@@ -18,7 +18,6 @@ coil = "3.6.3"
 coreSplashscreen = "1.2.0"
 navigationCompose = "2.10.2"
 datastore = "1.2.1"
-glance = "1.2.0"
 work = "2.12.0"
 documentfile = "1.1.0"
 pdf = "1.0.0-beta01"
@@ -64,10 +63,7 @@ coil-svg = { group = "io.coil-kt.coil3", name = "coil-svg", version.ref = "coil"
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
-androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
-# Already on the classpath through Glance, which schedules widget updates with
-# it. Declared explicitly because the scheduled backup uses it directly, and
-# depending on a transitive dependency breaks the day the transitive path goes.
+# Runs the scheduled backup.
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 # DocumentFile is how a tree Uri from the folder picker is listed and written to.
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }

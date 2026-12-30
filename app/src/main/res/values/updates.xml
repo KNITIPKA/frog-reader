@@ -4,6 +4,8 @@
     <string name="updates_summary">Check for new versions</string>
     <string name="updates_installed_version">Installed version</string>
     <string name="updates_check">Check for updates</string>
+    <string name="updates_notifications_off">Notifications are off</string>
+    <string name="updates_notifications_off_summary">Turn them on to hear when an update is ready to install</string>
     <string name="updates_auto_check">Check on launch</string>
     <string name="updates_auto_check_summary">Look for new releases on GitHub.</string>
     <string name="updates_never_checked">No successful checks yet</string>
@@ -23,7 +25,7 @@
     <string name="updates_install_update">Install update</string>
     <string name="updates_allow_and_install">Allow &amp; install</string>
     <string name="updates_verified_ready">Downloaded &amp; verified</string>
-    <string name="updates_close_notice">Dismiss update reminder</string>
+    <string name="updates_close_notice">Dismiss reminder</string>
     <string name="updates_no_notes">No release notes were provided.</string>
     <string name="updates_downloading">Downloading update…</string>
     <string name="updates_download_percent">%1$d%%</string>

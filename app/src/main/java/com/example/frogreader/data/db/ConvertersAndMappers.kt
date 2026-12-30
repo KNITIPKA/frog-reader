@@ -62,7 +62,7 @@ internal object DbJson {
         settings?.let { codec.encodeToString(ReaderSettings.serializer(), it) }
 
     fun decodeReaderSettings(raw: String?): ReaderSettings? =
-        raw?.let { decodeStoredJson { codec.decodeFromString(ReaderSettings.serializer(), it) } }
+        raw?.let { decodeStoredJson { codec.decodeFromString(ReaderSettings.serializer(), it).withinBounds() } }
 
     fun encodeDocumentLocation(location: DocumentLocation?): String? =
         location?.let { codec.encodeToString(DocumentLocation.serializer(), it) }
@@ -87,6 +87,24 @@ internal inline fun <reified T : Enum<T>> readDatabaseEnum(value: String): T = t
     enumValueOf<T>(value)
 } catch (error: IllegalArgumentException) {
     throw LibraryIndexCorruptedException("SQLite contains invalid ${T::class.java.simpleName}: $value", error)
+}
+
+/**
+ * SQLite takes U+FFFE at the start of a text for a byte order mark and swaps the bytes of all that follows; halves of
+ * a character do not survive it either. Neither can be seen, so nothing readable is lost.
+ */
+internal fun String.withoutBrokenCharacters(): String {
+    if (indices.none { isBroken(it) }) return this
+    val source = this
+    return buildString(length) { for (index in source.indices) if (!source.isBroken(index)) append(source[index]) }
+}
+
+private fun String.isBroken(index: Int): Boolean = when (val char = this[index]) {
+    '\uFFFE' -> true
+    '\uFEFF' -> index == 0
+    in '\uD800'..'\uDBFF' -> getOrNull(index + 1)?.isLowSurrogate() != true
+    in '\uDC00'..'\uDFFF' -> getOrNull(index - 1)?.isHighSurrogate() != true
+    else -> false
 }
 
 internal fun Book.toBookEntity(
@@ -211,8 +229,8 @@ internal fun Quote.toEntity(bookId: String, docId: Long = 0L): QuoteEntity = Quo
     docId = docId,
     id = id,
     bookId = bookId,
-    text = text,
-    note = note,
+    text = text.withoutBrokenCharacters(),
+    note = note?.withoutBrokenCharacters(),
     chapterIndex = chapterIndex,
     startItem = startItem,
     startChar = startChar,
@@ -248,7 +266,7 @@ internal fun Bookmark.toEntity(bookId: String, docId: Long = 0L): BookmarkEntity
     bookId = bookId,
     flatIndex = flatIndex,
     chapterIndex = chapterIndex,
-    preview = preview,
+    preview = preview.withoutBrokenCharacters(),
     orphaned = orphaned,
     documentLocationJson = DbJson.encodeDocumentLocation(documentLocation),
     createdAtMillis = createdAtMillis,
@@ -284,8 +302,9 @@ internal fun ShelfEntity.toDomain(bookIds: List<String>): Shelf = Shelf(
     createdAtMillis = createdAtMillis,
     sortKey = sortKey,
     updatedAtMillis = updatedAtMillis,
-    sortMode = readDatabaseEnum<ShelfSortMode>(sortMode),
-    color = readDatabaseEnum<FolderColor>(folderColor),
+    // Looks only: a choice of a newer version must not cost the library.
+    sortMode = ShelfSortMode.entries.firstOrNull { it.name == sortMode } ?: ShelfSortMode.LAST_READ,
+    color = FolderColor.entries.firstOrNull { it.name == folderColor } ?: FolderColor.DEFAULT,
 )
 
 internal fun ReadingQueueEntry.toEntity(

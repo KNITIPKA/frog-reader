@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.BookRepository
 import com.example.frogreader.data.FolderScanner
+import com.example.frogreader.data.LibraryProblem
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.FolderColor
 import com.example.frogreader.data.model.ShelfSortMode
@@ -87,13 +88,18 @@ class LibraryViewModel(
 
     /** Guards Mockito mocks where unstubbed StateFlow properties return null at runtime. */
     @Suppress("USELESS_ELVIS")
+    val problem: StateFlow<LibraryProblem?> = repository.libraryProblem ?: MutableStateFlow(null)
+    fun retryLoading() { repository.startWarmup() }
+
+    /** Guards Mockito mocks where unstubbed StateFlow properties return null at runtime. */
+    @Suppress("USELESS_ELVIS")
     val isLoaded: StateFlow<Boolean> = repository.isLoaded ?: MutableStateFlow(true)
     val books: StateFlow<List<Book>> = repository.books
     val readingQueue = repository.readingQueue
 
     /**
      * The grid's single source of truth: loose books and shelves in one order.
-     * Kept separate from [books], which the widget and stats still read raw.
+     * Kept separate from [books], which stats still read raw.
      */
     val entries: StateFlow<List<LibraryEntry>> =
         combine(repository.books, repository.shelves, ::buildEntries)

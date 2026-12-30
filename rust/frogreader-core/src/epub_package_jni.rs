@@ -1,4 +1,4 @@
-use crate::{call_jni, epub_nav, epub_ncx, epub_package, epub_zip, frb};
+use crate::{call_jni, epub_nav, epub_ncx, epub_package, epub_zip, frb, on_deep_stack};
 use jni::objects::{JByteArray, JLongArray, JObject, JString};
 use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -131,11 +131,13 @@ pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_p
             .get_string(&images_dir)
             .map_err(|error| error.to_string())?
             .into();
-        let wire = epub_package::epub_frb::parse_epub_content_wire(
-            Path::new(&epub_str),
-            Path::new(&images_str),
-            &parsed_limits,
-        );
+        let wire = on_deep_stack(|| {
+            epub_package::epub_frb::parse_epub_content_wire(
+                Path::new(&epub_str),
+                Path::new(&images_str),
+                &parsed_limits,
+            )
+        });
         env.byte_array_from_slice(&wire)
             .map(JByteArray::into_raw)
             .map_err(|error| error.to_string())
@@ -187,13 +189,15 @@ pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_w
             .get_string(&dest_frb_path)
             .map_err(|error| error.to_string())?
             .into();
-        let wire = epub_package::epub_frb::write_epub_frb_wire(
-            Path::new(&epub_str),
-            Path::new(&images_str),
-            Path::new(&dest_str),
-            &metadata,
-            &parsed_limits,
-        );
+        let wire = on_deep_stack(|| {
+            epub_package::epub_frb::write_epub_frb_wire(
+                Path::new(&epub_str),
+                Path::new(&images_str),
+                Path::new(&dest_str),
+                &metadata,
+                &parsed_limits,
+            )
+        });
         env.byte_array_from_slice(&wire)
             .map(JByteArray::into_raw)
             .map_err(|error| error.to_string())
@@ -233,12 +237,14 @@ pub extern "system" fn Java_com_example_frogreader_data_parser_RustEpubPackage_n
                     .into(),
             )
         };
-        let Some(wire) = epub_package::epub_frb::note_index::note_index_wire(
-            Path::new(&epub_str),
-            &documents,
-            wanted.as_deref(),
-            &parsed_limits,
-        ) else {
+        let Some(wire) = on_deep_stack(|| {
+            epub_package::epub_frb::note_index::note_index_wire(
+                Path::new(&epub_str),
+                &documents,
+                wanted.as_deref(),
+                &parsed_limits,
+            )
+        }) else {
             return Ok(ptr::null_mut());
         };
         env.byte_array_from_slice(&wire)

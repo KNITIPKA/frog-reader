@@ -32,6 +32,7 @@ import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -81,6 +82,12 @@ enum class AppLockDelay(val durationMillis: Long) {
 /** How often the app writes a backup by itself. */
 @kotlinx.serialization.Serializable
 enum class BackupFrequency { OFF, DAILY, WEEKLY }
+
+/** What kept an automatic backup from being made. */
+enum class BackupProblem { FOLDER, SPACE, OTHER }
+
+/** [told] is set once the user has put the notice in the library away. */
+data class FailedBackup(val reason: BackupProblem, val atMillis: Long, val told: Boolean = false)
 
 /** Library card grid or list view mode. */
 @kotlinx.serialization.Serializable
@@ -161,6 +168,13 @@ data class ReaderSettings(
 
     /** Turning the style of the book on, or off and on again, brings back all of it. */
     fun withBookStyles(on: Boolean): ReaderSettings = copy(bookStyles = on, changedBookChoices = emptySet())
+
+    /** Sizes the reader can draw. Settings also come from backups, and a negative line height closes the app. */
+    fun withinBounds(): ReaderSettings = copy(
+        fontSizeSp = fontSizeSp.takeIf(Float::isFinite)?.coerceIn(12f, 32f) ?: 18f,
+        lineHeight = lineHeight.takeIf(Float::isFinite)?.coerceIn(1.2f, 2f) ?: 1.5f,
+        paragraphSpacing = paragraphSpacing.coerceIn(0, MAX_PARAGRAPH_SPACING),
+    )
 
     /** Retire hidden manual controls without changing selected fonts or publisher CSS. */
     fun withAutomaticTypography(): ReaderSettings =
@@ -585,6 +599,9 @@ class SettingsRepository(
         val backupFolder = stringPreferencesKey("backup_folder_uri")
         val backupFrequency = stringPreferencesKey("backup_frequency")
         val lastBackupAt = androidx.datastore.preferences.core.longPreferencesKey("last_backup_at")
+        val backupProblem = stringPreferencesKey("backup_problem")
+        val backupProblemAt = androidx.datastore.preferences.core.longPreferencesKey("backup_problem_at")
+        val backupProblemToldAt = androidx.datastore.preferences.core.longPreferencesKey("backup_problem_told_at")
     }
 
     /** The tree Uri of the folder scheduled backups are written to. */
@@ -603,17 +620,54 @@ class SettingsRepository(
         ensureRestoreRecovered()
         preferences.edit { prefs ->
             uri?.let { prefs[Keys.backupFolder] = it } ?: prefs.remove(Keys.backupFolder)
+            prefs.forgetBackupProblem()
         }
     }
 
     suspend fun setBackupFrequency(frequency: BackupFrequency) {
         ensureRestoreRecovered()
-        preferences.edit { it[Keys.backupFrequency] = frequency.name }
+        preferences.edit {
+            it[Keys.backupFrequency] = frequency.name
+            if (frequency == BackupFrequency.OFF) it.forgetBackupProblem()
+        }
     }
 
-    suspend fun recordBackupAt(millis: Long) {
+    /** [inFolder] tells that the folder of the automatic backups works again. */
+    suspend fun recordBackupAt(millis: Long, inFolder: Boolean) {
         ensureRestoreRecovered()
-        preferences.edit { it[Keys.lastBackupAt] = millis }
+        preferences.edit {
+            it[Keys.lastBackupAt] = millis
+            if (inFolder) it.forgetBackupProblem()
+        }
+    }
+
+    /** Why the last automatic backup was not made. Null when it was, or when there are none. */
+    val backupProblem: Flow<FailedBackup?> = recoveredPreferences.map { it.readBackupProblem() }.distinctUntilChanged()
+    val latestBackupProblem: FailedBackup? get() = latest?.readBackupProblem()
+
+    private fun Preferences.readBackupProblem(): FailedBackup? {
+        val at = this[Keys.backupProblemAt] ?: return null
+        return FailedBackup(enumOrDefault(this[Keys.backupProblem], BackupProblem.OTHER), at, told = this[Keys.backupProblemToldAt] == at)
+    }
+
+    private fun MutablePreferences.forgetBackupProblem() {
+        remove(Keys.backupProblem)
+        remove(Keys.backupProblemAt)
+        remove(Keys.backupProblemToldAt)
+    }
+
+    suspend fun recordBackupProblem(reason: BackupProblem, millis: Long) {
+        ensureRestoreRecovered()
+        preferences.edit {
+            it[Keys.backupProblem] = reason.name
+            it[Keys.backupProblemAt] = millis
+        }
+    }
+
+    /** The library has said it. The mark in Settings stays until a backup is made. */
+    suspend fun backupProblemTold(problem: FailedBackup) {
+        ensureRestoreRecovered()
+        preferences.edit { it[Keys.backupProblemToldAt] = problem.atMillis }
     }
 
     /**
@@ -864,7 +918,7 @@ class SettingsRepository(
             pdfTheme = this[Keys.pdfTheme]?.let { value -> AppTheme.entries.firstOrNull { it.name == value } },
             showMarkdownProperties = this[Keys.showMarkdownProperties] ?: defaults.showMarkdownProperties,
             markdownStrictLineBreaks = this[Keys.markdownStrictLineBreaks] ?: defaults.markdownStrictLineBreaks,
-        )
+        ).withinBounds()
     }
 
     private fun Preferences.readAppSettings(): AppSettings {

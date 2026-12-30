@@ -124,4 +124,14 @@ class PageTextTest {
         val span = TextSpan(text.wordAt(165f, 105f, 8f)!!.start, text.wordAt(170f, 129f, 8f)!!.end)
         assertEquals("cell 1 words in it and", text.text(span).replace('\n', ' '))
     }
+
+    @Test
+    fun `thousands of scattered labels are ordered without comparing them all`() {
+        val page = DrawnPage(4_000f, 4_000f)
+        for (row in 0 until 80) for (column in 0 until 100) page.text(40f * column, 48f * row, "x")
+        val started = System.nanoTime()
+        val text = PageText.of(page.glyphs())!!
+        assertEquals(8_000, text.length)
+        assertTrue((System.nanoTime() - started) / 1_000_000_000 < 10)
+    }
 }

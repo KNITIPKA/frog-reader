@@ -43,6 +43,8 @@ import com.example.frogreader.ui.components.FrogSnackbarHost
 import com.example.frogreader.ui.motion.Swap
 import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.nav.InnerPages
+import com.example.frogreader.ui.theme.onHighlightSurface
+import com.example.frogreader.ui.theme.highlightSurface
 import com.example.frogreader.ui.theme.displayNameRes
 import java.text.DateFormat
 import java.util.Date
@@ -72,6 +74,7 @@ fun SettingsScreen(
     onDismissUpdateBanner: () -> Unit = {},
     onOpenReading: (String) -> Unit = {},
     onOpenPassages: (String) -> Unit = {},
+    openBackup: Boolean = false,
 ) {
     val context = LocalContext.current
     val saved by viewModel.state.collectAsStateWithLifecycle()
@@ -82,7 +85,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val externalAppSaveFailed = stringResource(R.string.external_text_save_failed)
-    var destination by rememberSaveable { mutableStateOf(SettingsDestination.ROOT) }
+    var destination by rememberSaveable { mutableStateOf(if (openBackup) SettingsDestination.BACKUP else SettingsDestination.ROOT) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var storageSeen by rememberSaveable { mutableStateOf(false) }
 
@@ -105,6 +108,7 @@ fun SettingsScreen(
                     settings = settings,
                     backupFrequency = state.backupFrequency,
                     lastBackupAt = state.lastBackupAt,
+                    backupFailed = state.backupProblem != null,
                     storageBreakdown = storage.snapshot?.breakdown?.takeIf { storageSeen },
                     onBack = onBack,
                     onOpenTheme = { destination = SettingsDestination.THEME },
@@ -196,6 +200,7 @@ internal fun SettingsEntryPage(
     settings: AppSettings,
     backupFrequency: BackupFrequency,
     lastBackupAt: Long?,
+    backupFailed: Boolean = false,
     onBack: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenReading: () -> Unit,
@@ -257,10 +262,12 @@ internal fun SettingsEntryPage(
             )
             SettingsDivider()
             SettingsNavigationRow(
-                icon = frogIcon(R.drawable.ic_fr_cloud_upload),
+                icon = frogIcon(if (backupFailed) R.drawable.ic_fr_cloud_off else R.drawable.ic_fr_cloud_upload),
                 title = stringResource(R.string.settings_backup_title),
-                subtitle = backupSummary(lastBackupAt, backupFrequency),
+                subtitle = if (backupFailed) stringResource(R.string.backup_problem_title) else backupSummary(lastBackupAt, backupFrequency),
                 onClick = onOpenBackup,
+                iconContainer = if (backupFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.highlightSurface,
+                iconTint = if (backupFailed) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onHighlightSurface,
             )
             SettingsDivider()
             SettingsNavigationRow(

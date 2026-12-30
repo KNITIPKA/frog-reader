@@ -173,6 +173,13 @@ internal fun ReaderScreen(
     val readingGeneration by viewModel.readingGeneration.collectAsStateWithLifecycle()
     val readingSaveError by viewModel.readingSaveError.collectAsStateWithLifecycle()
 
+    val wholeBookShown = (state as? ReaderState.Ready)?.contentComplete == true
+    LaunchedEffect(bookId, wholeBookShown) {
+        if (!wholeBookShown) return@LaunchedEffect
+        delay(3_000)
+        readerApp.readerWarmup.opened(bookId)
+    }
+
     // A book opens onto its text, not onto its menus.
     //
     // Owned HERE rather than in ReaderContent for two reasons. It survives the

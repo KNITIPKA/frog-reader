@@ -73,4 +73,26 @@ class LockViewModelTest {
 
         assertFalse(viewModel.unlocked)
     }
+
+    @Test
+    fun `the lock is known before the app has started again`() {
+        var now = 1_000L
+        val viewModel = LockViewModel { now }
+        viewModel.unlocked = true
+        assertFalse(viewModel.mustRelock(AppLockDelay.IMMEDIATE))
+        viewModel.onAppStopped()
+        assertTrue(viewModel.mustRelock(AppLockDelay.IMMEDIATE))
+        assertFalse(viewModel.mustRelock(AppLockDelay.ONE_MINUTE))
+        now += 60_000L
+        assertTrue(viewModel.mustRelock(AppLockDelay.ONE_MINUTE))
+    }
+
+    @Test
+    fun `the PIN screen over a locked app does not lock it again`() {
+        val viewModel = LockViewModel { 1_000L }
+        viewModel.onAppStopped()
+        viewModel.unlocked = true
+        viewModel.onAppStarted(AppLockDelay.IMMEDIATE)
+        assertTrue(viewModel.unlocked)
+    }
 }

@@ -3,6 +3,7 @@ package com.example.frogreader.data.db
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
+import com.example.frogreader.data.requireSafeId
 import com.example.frogreader.data.model.BookFormat
 import com.example.frogreader.data.model.QuoteColor
 import com.example.frogreader.data.model.ReadingLogSource
@@ -22,6 +23,32 @@ internal object DatabaseSearchTables {
         Table("reading_queue", "reading_queue_fts", listOf("title", "author", "note")),
         Table("reading_log", "reading_log_fts", listOf("title", "author", "series", "review")),
     )
+
+    /** Writes the search text anew from the content it is derived from. Runs inside the caller's transaction. */
+    fun rebuild(connection: SQLiteConnection) {
+        for (table in all) {
+            connection.execSQL("DELETE FROM ${table.fts}")
+            val columns = table.columns.joinToString(", ")
+            val placeholders = List(table.columns.size + 2) { "?" }.joinToString(", ")
+            connection.prepare("SELECT doc_id, id, $columns FROM ${table.content}").use { source ->
+                connection.prepare(
+                    "INSERT INTO ${table.fts}(rowid, entity_id, $columns) VALUES ($placeholders)",
+                ).use { destination ->
+                    while (source.step()) {
+                        destination.bindLong(1, source.getLong(0))
+                        destination.bindText(2, source.getText(1))
+                        table.columns.indices.forEach { index ->
+                            val value = if (source.isNull(index + 2)) null else source.getText(index + 2)
+                            destination.bindText(index + 3, SearchTextNormalizer.normalize(value))
+                        }
+                        destination.step()
+                        destination.reset()
+                        destination.clearBindings()
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal object DatabaseIntegrityChecks {
@@ -56,6 +83,30 @@ internal object DatabaseIntegrityChecks {
         }
     }
 
+    /** Reads the library the way the app will, while the one it would replace is still there. */
+    suspend fun requireReadableLibrary(db: FrogReaderDatabase) {
+        val books = db.bookDao().getAllBooks()
+        val queue = db.readingListsDao().getAllQueueEntries()
+        try {
+            val (assembled) = assembleBooksAndShelves(
+                bookEntities = books,
+                progressEntities = db.bookDao().getAllProgress(),
+                quoteEntities = db.passagesDao().getAllQuotes(),
+                bookmarkEntities = db.passagesDao().getAllBookmarks(),
+                shelfEntities = db.shelfDao().getAllShelves(),
+            )
+            val byId = assembled.associateBy { it.id }
+            val attached = queue.mapNotNull { it.toDomain(byId).attachment }
+            db.readingListsDao().getAllLogEntries().forEach { it.toDomain() }
+            // An id also names the folders of the book's caches.
+            (assembled + attached).forEach { requireSafeId(it.id) }
+        } catch (error: IllegalArgumentException) {
+            throw IOException("The library in this backup cannot be read.", error)
+        } catch (error: IllegalStateException) {
+            throw IOException("The library in this backup cannot be read.", error)
+        }
+    }
+
     private fun SQLiteStatement.textOrNull(index: Int): String? = if (isNull(index)) null else getText(index)
 
     private inline fun validateRows(
@@ -77,9 +128,12 @@ internal object DatabaseIntegrityChecks {
 
     /**
      * Runs on a private, current-schema staged snapshot before activation. quick_check alone
-     * does not validate FTS postings, parent row correspondence, or stale normalized text.
+     * does not validate FTS postings or parent row correspondence.
+     *
+     * Returns false when only the normalized text differs from what this device would write.
      */
-    fun validateSearchIndexes(connection: SQLiteConnection) {
+    fun validateSearchIndexes(connection: SQLiteConnection): Boolean {
+        var current = true
         for (table in DatabaseSearchTables.all) {
             try {
                 connection.execSQL("INSERT INTO ${table.fts}(${table.fts}) VALUES('integrity-check')")
@@ -107,11 +161,12 @@ internal object DatabaseIntegrityChecks {
                         val source = if (statement.isNull(sourceIndex)) null else statement.getText(sourceIndex)
                         val normalized = SearchTextNormalizer.normalize(source)
                         if (statement.isNull(sourceIndex + 1) || normalized != statement.getText(sourceIndex + 1)) {
-                            throw IOException("FTS index ${table.fts} has stale $column for doc_id=$docId.")
+                            current = false
                         }
                     }
                 }
             }
         }
+        return current
     }
 }

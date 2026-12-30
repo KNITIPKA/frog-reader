@@ -55,6 +55,12 @@ internal interface ImportStore {
     /** Keeps a cover that is already small. */
     fun storeCover(name: String, bytes: ByteArray): String
     fun recordCoverRemoved(fileName: String)
+
+    /** Deletes a file no book needs any more, after the backup that may still be copying it. */
+    fun deleteAsset(file: File): Boolean
+
+    /** What the notes collection of this book holds now, nothing when it has no file. */
+    fun bundleFiles(bookId: String): Set<String>
     fun referencedQueueFiles(): Set<String>
     fun referencedCovers(): Set<String>
 

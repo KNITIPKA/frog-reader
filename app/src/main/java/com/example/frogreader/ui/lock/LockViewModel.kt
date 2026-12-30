@@ -17,19 +17,22 @@ class LockViewModel(
     var unlocked by mutableStateOf(false)
     private var lastStoppedAtMillis: Long? = null
 
-    /** Starts one background interval; a later ON_START consumes it once. */
+    /**
+     * Starts one background interval; a later ON_START consumes it once. While locked there is nothing to count:
+     * the system's own PIN screen covers the app too, and must not lock it again right after it was opened.
+     */
     fun onAppStopped() {
-        lastStoppedAtMillis = clockMillis()
+        if (unlocked) lastStoppedAtMillis = clockMillis()
+    }
+
+    /** True when the coming ON_START will lock, so that not a single frame shows what is behind. */
+    fun mustRelock(delay: AppLockDelay): Boolean {
+        val stoppedAt = lastStoppedAtMillis ?: return false
+        return delay == AppLockDelay.IMMEDIATE || clockMillis() - stoppedAt >= delay.durationMillis
     }
 
     fun onAppStarted(delay: AppLockDelay) {
-        val stoppedAt = lastStoppedAtMillis ?: return
+        if (mustRelock(delay)) unlocked = false
         lastStoppedAtMillis = null
-        if (
-            unlocked &&
-            (delay == AppLockDelay.IMMEDIATE || clockMillis() - stoppedAt >= delay.durationMillis)
-        ) {
-            unlocked = false
-        }
     }
 }

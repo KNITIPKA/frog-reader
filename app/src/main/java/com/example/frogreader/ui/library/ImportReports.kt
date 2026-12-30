@@ -1,5 +1,6 @@
 package com.example.frogreader.ui.library
 
+import androidx.compose.ui.platform.LocalResources
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import kotlinx.coroutines.launch
 internal fun ImportReports(imports: ImportQueue?, host: SnackbarHostState) {
     if (imports == null) return
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = LocalFrogHaptics.current
     val scope = rememberCoroutineScope()
     var failures by remember { mutableStateOf<List<ImportFailure>>(emptyList()) }
@@ -52,7 +54,7 @@ internal fun ImportReports(imports: ImportQueue?, host: SnackbarHostState) {
             if (tone == MessageTone.PROBLEM) haptics.reject() else haptics.confirm()
             // Not waited for: a long message must not hold back the touch of the next one.
             scope.launch {
-                val details = context.getString(R.string.details_menu).takeIf { problems.isNotEmpty() }
+                val details = resources.getString(R.string.details_menu).takeIf { problems.isNotEmpty() }
                 if (host.showMessage(report.text(context), tone, details)) failures = problems
             }
         }
@@ -63,12 +65,12 @@ internal fun ImportReports(imports: ImportQueue?, host: SnackbarHostState) {
 /** A file opened from another app that turned out not to be a book is reported over whatever page is open. */
 @Composable
 internal fun ImportProblems(imports: ImportQueue, host: SnackbarHostState) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = LocalFrogHaptics.current
     LaunchedEffect(imports, host) {
         imports.problems.collect { failure ->
             haptics.reject()
-            host.showMessage(context.getString(failure.reason.sentence), MessageTone.PROBLEM)
+            host.showMessage(resources.getString(failure.reason.sentence), MessageTone.PROBLEM)
         }
     }
 }

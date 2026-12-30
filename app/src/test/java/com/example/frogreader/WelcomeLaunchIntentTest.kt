@@ -1,7 +1,6 @@
 package com.example.frogreader
 
 import android.content.Intent
-import com.example.frogreader.widget.ContinueReadingWidget
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,8 +28,8 @@ class WelcomeLaunchIntentTest {
     }
 
     @Test
-    fun `debug file and widget intents do not replay welcome`() {
-        listOf(Intent.ACTION_VIEW, ContinueReadingWidget.ACTION_OPEN_BOOK, null).forEach { action ->
+    fun `debug file intents do not replay welcome`() {
+        listOf(Intent.ACTION_VIEW, null).forEach { action ->
             assertFalse(MainActivity.shouldReplayWelcomeOnLauncherIntent(
                 incoming(action, launcher = true), isDebuggable = true,
             ))

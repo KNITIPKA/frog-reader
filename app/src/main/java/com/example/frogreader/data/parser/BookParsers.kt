@@ -15,7 +15,9 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.nio.charset.Charset
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
@@ -106,7 +108,7 @@ object BookParsers {
 
         if (header.size >= 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()) {
             MarkdownBundleArchive.checkImportDirectory(source)
-            ZipFile(source).use { zip ->
+            openZip(source).use { zip ->
                 val budget = ArchiveResourceBudget(zip, limits)
                 if (zip.getEntry("META-INF/container.xml") != null) {
                     val target = File(targetDir, "$id.epub")
@@ -114,10 +116,7 @@ object BookParsers {
                     return BookFormat.EPUB to target
                 }
                 val fb2Entry = zip.entries().asSequence()
-                    .firstOrNull {
-                        !it.isDirectory && isSafeArchivePath(it.name) &&
-                            it.name.endsWith(".fb2", ignoreCase = true)
-                    }
+                    .firstOrNull { isFb2Entry(it.name, it.isDirectory) }
                 if (fb2Entry != null) {
                     budget.verifyRequired(
                         fb2Entry,
@@ -232,15 +231,27 @@ object BookParsers {
         return stem.ifBlank { name }
     }
 
-    internal fun findZippedFb2EntryName(file: File): String? = ZipFile(file).use { zip ->
+    /** Old archivers wrote Cyrillic names in the DOS encoding without saying so. */
+    private fun openZip(file: File): ZipFile = try {
+        ZipFile(file)
+    } catch (failure: Exception) {
+        if (failure !is ZipException && failure !is IllegalArgumentException) throw failure
+        val dos = runCatching { Charset.forName("IBM866") }.getOrDefault(Charsets.ISO_8859_1)
+        // A damaged archive fails the same way again.
+        runCatching { ZipFile(file, dos) }.getOrElse { throw failure }
+    }
+
+    internal fun findZippedFb2EntryName(file: File): String? = openZip(file).use { zip ->
         findZippedFb2Entry(zip)?.name
     }
 
     private fun findZippedFb2Entry(zip: ZipFile): ZipEntry? = zip.entries().asSequence()
-        .firstOrNull {
-            !it.isDirectory && isSafeArchivePath(it.name) &&
-                it.name.endsWith(".fb2", ignoreCase = true)
-        }
+        .firstOrNull { isFb2Entry(it.name, it.isDirectory) }
+
+    /** Macs put a shadow file, "._Book.fb2", beside every real one. */
+    internal fun isFb2Entry(name: String, isDirectory: Boolean): Boolean =
+        !isDirectory && isSafeArchivePath(name) && name.endsWith(".fb2", ignoreCase = true) &&
+            !name.substringAfterLast('/').startsWith("._")
 
     /**
      * Opens a bounded FB2 XML stream from either a plain `.fb2` file or a compressed `.fb2.zip`
@@ -251,7 +262,7 @@ object BookParsers {
         limits: ReaderResourceLimits = ReaderResourceLimits.DEFAULT,
     ): InputStream {
         if (!isZippedFb2(file)) return file.inputStream().buffered()
-        val zip = ZipFile(file)
+        val zip = openZip(file)
         return try {
             ArchiveResourceBudget(zip, limits)
             val entry = findZippedFb2Entry(zip)

@@ -75,6 +75,17 @@ class MermaidSvgCacheTest {
     }
 
     @Test
+    fun aDiagramThatFailedTwiceIsNotTriedAgain() = runTest {
+        val invocations = AtomicInteger()
+        val renderer = MermaidSvgRenderer(MermaidSvgCache(temp.newFolder())) { _, _ ->
+            invocations.incrementAndGet()
+            null
+        }
+        repeat(5) { assertNull(renderer.render(FLOWCHART, MermaidTheme.LIGHT)) }
+        assertEquals(2, invocations.get())
+    }
+
+    @Test
     fun mermaidUsesAStableImageSlotAndSkipsFilePrefetch() {
         val element = ContentElement.Image(path = "mermaid://fixture", mermaidSource = FLOWCHART)
         assertEquals(300, imageHeightPx(element, contentWidthPx = 400, fontSizePx = 18f, maxHeightPx = 340))

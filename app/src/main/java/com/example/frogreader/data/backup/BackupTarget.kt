@@ -3,6 +3,8 @@ package com.example.frogreader.data.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.frogreader.data.update.isNoSpaceException
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -80,10 +82,24 @@ class SafDocumentTarget(
 
     override suspend fun write(name: String, body: suspend (OutputStream) -> Unit): BackupRef {
         // The user already named the file in the picker, so `name` is ignored.
-        context.contentResolver.openOutputStream(uri, "wt")?.use { body(it) }
-            ?: throw IOException("Cannot write to the chosen file")
+        if (describe().sizeBytes > 0) {
+            // Another backup is there: it is replaced by a finished one or not at all.
+            val whole = File.createTempFile("frogreader-backup-snapshot-", ".zip", context.cacheDir)
+            try {
+                try {
+                    whole.outputStream().use { body(it) }
+                } catch (failure: IOException) {
+                    if (!isNoSpaceException(failure)) throw failure
+                    throw IOException("Not enough free space on the phone to replace this backup safely. Choose a new file instead.", failure)
+                }
+                output().use { out -> whole.inputStream().use { it.copyTo(out) } }
+            } finally { whole.delete() }
+        } else output().use { body(it) }
         return describe()
     }
+
+    private fun output(): OutputStream = context.contentResolver.openOutputStream(uri, "wt")
+        ?: throw IOException("Cannot write to the chosen file")
 
     override suspend fun list(): List<BackupRef> = listOf(describe())
 

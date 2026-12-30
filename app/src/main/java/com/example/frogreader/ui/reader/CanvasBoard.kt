@@ -1,6 +1,6 @@
 package com.example.frogreader.ui.reader
 
-import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
@@ -38,7 +37,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -550,19 +548,21 @@ private fun CanvasGroupBox(
 
 @Composable
 private fun RepeatedArchiveImage(imageRef: String, modifier: Modifier) {
-    var bitmap by remember(imageRef) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(imageRef) { mutableStateOf<CanvasTile?>(null) }
     LaunchedEffect(imageRef) {
         bitmap = withContext(Dispatchers.IO) {
             val parsed = EpubArchiveImageRef.parse(imageRef) ?: return@withContext null
-            runCatching {
-                val bytes = EpubArchiveImageRef.readBytes(parsed) ?: return@runCatching null
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
+            CanvasTiles.load(imageRef) { EpubArchiveImageRef.readBytes(parsed) }
         }
     }
     val tile = bitmap
     if (tile != null) {
-        val brush = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
+        val brush = remember(tile) {
+            val shader = ImageShader(tile.image, TileMode.Repeated, TileMode.Repeated)
+            // A tile kept smaller than its picture is still laid at the size of the picture.
+            shader.setLocalMatrix(Matrix().apply { setScale(tile.scaleX, tile.scaleY) })
+            ShaderBrush(shader)
+        }
         Canvas(modifier) { drawRect(brush) }
     } else {
         AsyncImage(

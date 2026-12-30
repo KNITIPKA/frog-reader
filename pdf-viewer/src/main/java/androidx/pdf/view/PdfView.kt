@@ -1819,7 +1819,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
                 viewportWidth <= 0 ||
                 viewportHeight <= 0 ||
                 !zoom.isFinite() ||
-                zoom <= 0f
+                zoom <= 0f ||
+                // The layout holds numbers for every page, and the system closes an app that saves too much.
+                (pdfDocument?.pageCount ?: 0) > MAX_PAGES_WITH_SAVED_LAYOUT
         ) {
             return superState
         }
@@ -3186,6 +3188,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
     }
 
     public companion object {
+        private const val MAX_PAGES_WITH_SAVED_LAYOUT = 10_000
+
         /** A document must not be able to start arbitrary parts of other apps. */
         private val ALLOWED_LINK_SCHEMES =
             setOf("http", "https", "mailto", "tel", "sms", "smsto", "geo")

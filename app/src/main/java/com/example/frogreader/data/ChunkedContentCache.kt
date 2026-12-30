@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import com.example.frogreader.data.model.BookContent
 import com.example.frogreader.data.model.BookFormat
@@ -54,6 +55,7 @@ internal class ChunkedContentCache(
 ) {
     private val sourceIndexDirectory = File(directory.absoluteFile.parentFile, "reader-source-index")
     private val writeLock = Any()
+    private val directWrites = ConcurrentHashMap<String, Any>()
 
     fun entryFile(bookId: String, complete: Boolean = true): File {
         return File(bookDirectory(directory, bookId), if (complete) "content.frb" else "opening.frb")
@@ -431,7 +433,7 @@ internal class ChunkedContentCache(
         }
     }
 
-    private fun saveDirectly(
+    internal fun saveDirectly(
         bookId: String,
         sourceFile: File,
         onPublished: ((identity: SourceIdentity, destination: File, metadata: ByteArray) -> Unit)? = null,
@@ -453,15 +455,20 @@ internal class ChunkedContentCache(
         }) {
             try {
                 val identity = sourceIdentity(sourceFile)
-                synchronized(writeLock) {
+                // Parsing may take long, or never end. It holds up this book alone, not the others.
+                synchronized(directWrites.computeIfAbsent(bookId) { Any() }) {
                     val parent = destination.parentFile!!
                     if (!parent.isDirectory && !parent.mkdirs()) {
                         onReject?.invoke("Could not create cache directory")
                         return@withFallback false
                     }
-                    val otherBytes = parent.walkTopDown().filter { it.isFile && it != destination }.sumOf { it.length() }
-                    val available = minOf(maxEntryBytes - otherBytes, MAX_ENTRY_BYTES)
-                    if (available <= 0L) {
+                    fun available(): Long = minOf(
+                        maxEntryBytes - parent.walkTopDown().filter {
+                            it.isFile && it != destination && it.parentFile == parent
+                        }.sumOf { it.length() },
+                        MAX_ENTRY_BYTES,
+                    )
+                    if (available() <= 0L) {
                         onReject?.invoke("Cache entry budget exhausted")
                         return@withFallback false
                     }
@@ -469,28 +476,26 @@ internal class ChunkedContentCache(
                     val pending = File(scratch, "pending.frb")
                     try {
                         val metadata = identity.metadata(EntryKind.COMPLETE)
-                        if (!writePending(pending, metadata)) {
-                            pending.delete()
-                            return@withFallback false
+                        if (!writePending(pending, metadata)) return@withFallback false
+                        synchronized(writeLock) {
+                            val available = available()
+                            if (pending.length() !in 1..available) {
+                                onReject?.invoke("Pending FRB size ${pending.length()} outside 1..$available")
+                                return@withFallback false
+                            }
+                            if (!identity.matches(sourceIdentity(sourceFile))) {
+                                onReject?.invoke("Source file changed during direct save")
+                                return@withFallback false
+                            }
+                            Files.move(
+                                pending.toPath(),
+                                destination.toPath(),
+                                StandardCopyOption.ATOMIC_MOVE,
+                                StandardCopyOption.REPLACE_EXISTING,
+                            )
+                            entryFile(bookId, complete = false).delete()
+                            onPublished?.invoke(identity, destination, metadata)
                         }
-                        if (pending.length() !in 1..available) {
-                            onReject?.invoke("Pending FRB size ${pending.length()} outside 1..$available")
-                            pending.delete()
-                            return@withFallback false
-                        }
-                        if (!identity.matches(sourceIdentity(sourceFile))) {
-                            onReject?.invoke("Source file changed during direct save")
-                            pending.delete()
-                            return@withFallback false
-                        }
-                        Files.move(
-                            pending.toPath(),
-                            destination.toPath(),
-                            StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING,
-                        )
-                        entryFile(bookId, complete = false).delete()
-                        onPublished?.invoke(identity, destination, metadata)
                         true
                     } finally {
                         finishScratch(scratch)
@@ -706,11 +711,11 @@ internal class ChunkedContentCache(
         limit: Long = MAX_BLOCK_BYTES,
     ): ByteArray = FrbModelCodec.encodeToBytes(serializer, value, limit)
 
-    private enum class EntryKind(val marker: Int) {
+    internal enum class EntryKind(val marker: Int) {
         PREVIEW(0), COMPLETE(1), EPUB_SOURCE_INDEX(2),
     }
 
-    private class SourceIdentity(
+    internal class SourceIdentity(
         val canonicalPath: String,
         val length: Long,
         val modified: Long,
@@ -783,7 +788,7 @@ internal class ChunkedContentCache(
         const val MAX_OPENING_BYTES = 8L * 1024 * 1024
         const val MAX_INDEX_BYTES = 8L * 1024 * 1024
         // Bump when parser/model changes make previously decoded content stale.
-        internal const val MODEL_VERSION = 14
+        internal const val MODEL_VERSION = 15
         // Markdown rendering changes can invalidate parsed Markdown alone.
         internal const val MARKDOWN_RENDERER_VERSION = 2
         internal const val TXT_PARSER_VERSION = 1

@@ -323,6 +323,25 @@ class IndexedContentCacheTest {
         }
     }
 
+    @Test fun `a book that is parsed without end does not hold up another`() {
+        val cache = cache()
+        val source = File(temporary.root, "slow.md").apply { writeText("# Slow") }
+        val other = File(temporary.root, "quick.md").apply { writeText("# Quick") }
+        val release = java.util.concurrent.CountDownLatch(1)
+        val begun = java.util.concurrent.CountDownLatch(1)
+        val slow = kotlin.concurrent.thread {
+            cache.saveDirectly("slow", source) { _, _ -> begun.countDown(); release.await(); false }
+        }
+        try {
+            assertTrue(begun.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            val quick = java.util.concurrent.CompletableFuture.supplyAsync { cache.saveMdDirectly("quick", other) }
+            assertTrue(quick.get(20, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            slow.join(10_000)
+        }
+    }
+
     @Test fun `saveMdDirectly writes valid frb matching TextBookParser output`() {
         assertTrue("Tests require the actual Rust library", RustBridge.shared.isAvailable)
         val cache = cache()

@@ -64,6 +64,33 @@ class HtmlMapperListsRubyTest {
         assertEquals(0f, paragraphs[0].block!!.indentStartEm, 0.01f)
     }
 
+    /** Pictures and kept places, as one letter for each element of the page. */
+    private fun outline(html: String, css: String? = null): String {
+        val mapper = HtmlMapper(
+            resolveImage = { "/img/$it" },
+            css = css?.let { CssResolver(listOf(CssResolver.Sheet(it))) },
+        )
+        return mapper.map(Jsoup.parse(html).body()).joinToString("") {
+            when (it) {
+                is ContentElement.Image -> "I"
+                ContentElement.Spacer(0f) -> "_"
+                is ContentElement.Paragraph -> if (it.block?.floatImage != null) "f" else "p"
+                else -> "?"
+            }
+        }
+    }
+
+    @Test
+    fun `a picture in a nested list is shown once and nothing after it moves`() {
+        fun list(inner: String) = "<ul><li>Step<ul><li>$inner</li></ul></li></ul>"
+        val picture = "<img src='a.png'>"
+        assertEquals("p_pp", outline(list("Detail $picture") + "<p>After</p>"))
+        assertEquals("p_p_p", outline("<ul><li>A${list("Detail $picture").replace("Step", "B")}</li></ul>"))
+        assertEquals("p_pI", outline(list("Detail $picture"), css = "img { width: 100% }"))
+        assertEquals("pIp", outline("<ul><li>Step <span>$picture</span><ul><li>Detail</li></ul></li></ul>", css = "img { width: 100% }"))
+        assertEquals("pf", outline(list("Detail $picture"), css = "img { float: left; width: 30% }"))
+    }
+
     @Test
     fun `nested ordered lists restart numbering`() {
         val texts = paragraphTexts(

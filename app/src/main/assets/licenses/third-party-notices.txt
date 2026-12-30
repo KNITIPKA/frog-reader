@@ -132,7 +132,7 @@ https://github.com/jspecify/jspecify
 https://github.com/javax-inject/javax-inject
 https://github.com/eclipse-ee4j/injection-api
 
-AndroidX DataStore and Glance embed Protocol Buffers under BSD-3-Clause.
+AndroidX DataStore embeds Protocol Buffers under BSD-3-Clause.
 CameraX image processing embeds libyuv under BSD-3-Clause.
 Checker Framework qualifiers use MIT.
 JSR305 annotations use New BSD as identified by the upstream FindBugs

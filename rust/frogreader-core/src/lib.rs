@@ -77,6 +77,30 @@ fn contain_failure<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T
     }
 }
 
+/// Stack of the threads that walk book trees. A Java thread has about 1 MB, which a tree of the
+/// allowed depth overflows, and an overflow ends the process: `catch_unwind` never sees it.
+pub(crate) const DEEP_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Starts `work` on a thread with [`DEEP_STACK_BYTES`].
+pub(crate) fn spawn_deep<'scope, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    work: impl FnOnce() -> T + Send + 'scope,
+) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>> {
+    std::thread::Builder::new()
+        .stack_size(DEEP_STACK_BYTES)
+        .spawn_scoped(scope, work)
+}
+
+/// Runs `work` with room for the deepest allowed tree. A panic continues on the calling thread.
+pub(crate) fn on_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        spawn_deep(scope, work)
+            .expect("a thread for a book tree")
+            .join()
+    })
+    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 fn call_jni<T>(
     env: &mut JNIEnv,
     fallback: T,

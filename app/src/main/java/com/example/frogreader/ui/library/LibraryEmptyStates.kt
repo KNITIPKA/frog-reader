@@ -1,5 +1,7 @@
 package com.example.frogreader.ui.library
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +23,40 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.frogreader.R
+import com.example.frogreader.data.LibraryProblem
+import com.example.frogreader.ui.components.FrogButton
 import com.example.frogreader.ui.components.frogIcon
+
+@Composable
+internal fun EmptyLibrary(modifier: Modifier = Modifier) {
+    LibraryNotice(R.drawable.ic_fr_book_open, R.string.library_empty_title, R.string.library_empty_subtitle, modifier)
+}
+
+/** The books are there, or were, but cannot be shown: this must never look like an empty library. */
+@Composable
+internal fun LibraryTrouble(problem: LibraryProblem, onRetry: () -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+    when (problem) {
+        LibraryProblem.UNAVAILABLE -> LibraryNotice(
+            R.drawable.ic_fr_circle_alert, R.string.library_unavailable_title, R.string.library_unavailable_hint, modifier,
+            action = R.string.backup_retry, onAction = onRetry,
+        )
+        LibraryProblem.DAMAGED -> LibraryNotice(
+            R.drawable.ic_fr_circle_alert, R.string.library_damaged_title, R.string.library_damaged_hint, modifier,
+            action = R.string.library_damaged_action, onAction = onOpenSettings,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun EmptyLibrary(modifier: Modifier = Modifier) {
+private fun LibraryNotice(
+    @DrawableRes icon: Int,
+    @StringRes title: Int,
+    @StringRes hint: Int,
+    modifier: Modifier = Modifier,
+    @StringRes action: Int? = null,
+    onAction: () -> Unit = {},
+) {
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -40,7 +71,7 @@ internal fun EmptyLibrary(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = frogIcon(R.drawable.ic_fr_book_open),
+                imageVector = frogIcon(icon),
                 contentDescription = null,
                 modifier = Modifier.size(56.dp),
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -48,17 +79,22 @@ internal fun EmptyLibrary(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            text = stringResource(R.string.library_empty_title),
+            text = stringResource(title),
             style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.library_empty_subtitle),
+            text = stringResource(hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 28.dp),
         )
+        if (action != null) {
+            Spacer(Modifier.height(20.dp))
+            FrogButton(onClick = onAction) { Text(stringResource(action)) }
+        }
     }
 }
 

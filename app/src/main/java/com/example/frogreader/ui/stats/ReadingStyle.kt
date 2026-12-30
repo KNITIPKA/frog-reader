@@ -102,9 +102,9 @@ internal fun rememberReadingStyle(stats: ReadingStats, today: LocalDate): StyleO
     var style by remember(repo) { mutableStateOf(latest) }
     LaunchedEffect(repo, past) {
         if (repo == null) return@LaunchedEffect
-        val last = past.keys.maxOrNull()?.let(LocalDate::parse) ?: today
         val found = historyQuery {
             withContext(Dispatchers.Default) {
+                val last = past.keys.maxOrNull()?.let(LocalDate::parse) ?: today
                 repo.awaitLoaded()
                 val rows = repo.readingIntervals(last.minusDays(StyleDays - 1L), last)
                 styleOf(rows, past.size, ZoneId.systemDefault()) { id -> repo.booksIncludingArchived.value.firstOrNull { it.id == id }?.title }

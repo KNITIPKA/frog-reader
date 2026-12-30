@@ -92,6 +92,7 @@ import com.example.frogreader.ui.theme.problemSurface
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @Composable
@@ -119,7 +120,13 @@ internal fun rememberInstallUpdate(updates: GitHubUpdates, canPresent: Boolean):
                 updates.install()
             }
         }
-        val intent = updates.takeConfirmation() ?: return@LaunchedEffect
+        val intent = updates.takeConfirmation()
+        if (intent == null) {
+            // An answer comes within moments of the return.
+            delay(3_000)
+            updates.confirmationLeft()
+            return@LaunchedEffect
+        }
         try {
             context.startActivity(intent)
         } catch (_: RuntimeException) {
@@ -169,7 +176,12 @@ internal fun UpdateSettingsPage(
     onMinimize: () -> Unit = onBack,
     debugControls: DebugUpdateControls? = null,
     hasInstallPermissionOverride: Boolean? = null,
+    notifications: UpdateNotifications = rememberUpdateNotifications(),
 ) {
+    val download: (GitHubUpdate) -> Unit = { update ->
+        notifications.beforeDownload()
+        onDownload(update)
+    }
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val hasInstallPermission = hasInstallPermissionOverride ?: remember(context, lifecycle) {
@@ -226,7 +238,7 @@ internal fun UpdateSettingsPage(
                             onMinimize = onMinimize,
                             onCancel = onCancel,
                             onInstall = onInstall,
-                            onRetry = { primaryUpdate?.let(onDownload) },
+                            onRetry = { primaryUpdate?.let(download) },
                         )
                     }
 
@@ -241,7 +253,7 @@ internal fun UpdateSettingsPage(
                                 onMinimize = onMinimize,
                                 onCancel = onCancel,
                                 onInstall = onInstall,
-                                onDownload = onDownload,
+                                onDownload = download,
                             )
                         }
                     }
@@ -260,6 +272,7 @@ internal fun UpdateSettingsPage(
                     state = state,
                     onCheck = onCheck,
                     onAutoCheck = onAutoCheck,
+                    notifications = notifications,
                 )
             }
 
@@ -285,7 +298,7 @@ internal fun UpdateSettingsPage(
     }
     ScreenDock(if (offer == null) DockSpec.None else updateDock(offer, state.offer?.takeIf {
         it.versionCode > offer.versionCode && (transfer is UpdateTransfer.Ready || transfer is UpdateTransfer.Failed)
-    }, transfer, hasInstallPermission, onDownload, onInstall))
+    }, transfer, hasInstallPermission, download, onInstall))
     }
 }
 
@@ -500,6 +513,7 @@ private fun UpdateSettingsCard(
     state: UpdateState,
     onCheck: () -> Unit,
     onAutoCheck: (Boolean) -> Unit,
+    notifications: UpdateNotifications,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SettingsSectionLabel(stringResource(R.string.updates_settings_section))
@@ -526,6 +540,17 @@ private fun UpdateSettingsCard(
                 onCheckedChange = onAutoCheck,
                 enabled = state.initialized,
             )
+            Unfolding(!notifications.allowed) {
+                Column {
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        icon = frogIcon(R.drawable.ic_fr_bell_off),
+                        title = stringResource(R.string.updates_notifications_off),
+                        subtitle = stringResource(R.string.updates_notifications_off_summary),
+                        onClick = notifications.ask,
+                    )
+                }
+            }
         }
     }
 }

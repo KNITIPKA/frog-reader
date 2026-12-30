@@ -62,7 +62,6 @@ fn links_to_fragment(markup: &str) -> bool {
     let mut from = 0;
     while let Some(found) = markup[from..].find("href") {
         let mut at = from + found + 4;
-        from = at;
         while bytes
             .get(at)
             .is_some_and(|b| b.is_ascii_whitespace() || *b == b'=')
@@ -86,6 +85,8 @@ fn links_to_fragment(markup: &str) -> bool {
             }
             at += 1;
         }
+        // The next search starts where this value ended, or long text would be read again and again.
+        from = at;
     }
     false
 }
@@ -153,7 +154,8 @@ fn for_each_document<T: Send>(
     };
     std::thread::scope(|scope| {
         for other in &mut others {
-            scope.spawn(|| run(other));
+            // Without another thread the others, or this one, do its share.
+            let _ = crate::spawn_deep(scope, || run(other));
         }
         run(archive);
     });
@@ -333,6 +335,17 @@ impl EpubNoteIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_run_of_addresses_is_read_once() {
+        let started = std::time::Instant::now();
+        assert!(!links_to_fragment(&"href=x ".repeat(150_000)));
+        assert!(links_to_fragment(&format!(
+            "{}<a href='#n'>",
+            "href=x ".repeat(1_000)
+        )));
+        assert!(started.elapsed().as_secs() < 5);
+    }
 
     #[test]
     fn only_links_with_a_fragment_ask_for_a_scan() {

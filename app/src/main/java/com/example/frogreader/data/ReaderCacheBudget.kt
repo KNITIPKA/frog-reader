@@ -343,11 +343,6 @@ internal class ReaderCacheBudget(
         // Most specific first: otherwise an atomic scratch file is mis-owned.
         val PAGE_SUFFIXES = listOf(".json.tmp", ".json.bak", ".json", ".rpi.tmp", ".rpi", ".resume.tmp", ".resume")
 
-        fun requireSafeId(bookId: String) {
-            require(bookId.isNotEmpty() && bookId != "." && bookId != ".." &&
-                '/' !in bookId && '\\' !in bookId && '\u0000' !in bookId) { "Invalid book cache id" }
-        }
-
         fun children(root: File): List<File> =
             if (!Files.isSymbolicLink(root.toPath())) root.listFiles()?.toList().orEmpty() else emptyList()
 
@@ -407,4 +402,10 @@ internal class ReaderCacheBudget(
         fun Collection<Entry>.totalBytes(): Long = fold(0L) { sum, entry -> sum.plusCapped(entry.bytes) }
         fun Collection<Entry>.totalContentBytes(): Long = fold(0L) { sum, entry -> sum.plusCapped(entry.contentBytes) }
     }
+}
+
+/** An id of a book also names the folders of its caches, so it must not be a path. */
+internal fun requireSafeId(bookId: String) {
+    require(bookId.isNotEmpty() && bookId != "." && bookId != ".." &&
+        '/' !in bookId && '\\' !in bookId && '\u0000' !in bookId) { "Invalid book cache id" }
 }

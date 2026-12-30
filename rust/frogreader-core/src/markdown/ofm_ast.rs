@@ -21,6 +21,8 @@ use crate::text_book::{heading_slug, heading_slugs, MAX_MARKDOWN_DEPTH};
 
 const MAX_TRANSCLUSION_DEPTH: usize = 4;
 const MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES: usize = 1024 * 1024;
+/// Blocks embedded in one another multiply: a few kilobytes could ask for gigabytes.
+const MAX_LOCAL_TRANSCLUSION_BYTES: usize = 16 * 1024 * 1024;
 
 /// Verifies that the parsed `comrak` AST does not exceed `MAX_MARKDOWN_DEPTH`.
 pub(crate) fn check_ast_depth<'a>(root: Node<'a>) -> Result<(), String> {
@@ -132,8 +134,12 @@ pub(crate) fn render_document<'a>(root: Node<'a>, bundle_note: bool) -> Result<S
         heading_cursor: 0,
         active_transclusions: HashSet::new(),
         transclude_depth: 0,
-        bundle_transclusion_start: 0,
-        bundle_transclusion_remaining: MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES,
+        transclusion_start: 0,
+        transclusion_remaining: if bundle_note {
+            MAX_BUNDLE_LOCAL_TRANSCLUSION_BYTES
+        } else {
+            MAX_LOCAL_TRANSCLUSION_BYTES
+        },
         last_inline_char: None,
     };
     renderer.render_root(root);
@@ -350,8 +356,8 @@ struct OfmRenderer<'a> {
     heading_cursor: usize,
     active_transclusions: HashSet<String>,
     transclude_depth: usize,
-    bundle_transclusion_start: usize,
-    bundle_transclusion_remaining: usize,
+    transclusion_start: usize,
+    transclusion_remaining: usize,
     last_inline_char: Option<char>,
 }
 
@@ -1370,13 +1376,11 @@ impl<'a> OfmRenderer<'a> {
         }
 
         let start = self.out.len();
-        if self.bundle_note {
-            if self.transclude_depth == 0 {
-                self.bundle_transclusion_start = start;
-            }
-            if start - self.bundle_transclusion_start >= self.bundle_transclusion_remaining {
-                return false;
-            }
+        if self.transclude_depth == 0 {
+            self.transclusion_start = start;
+        }
+        if start - self.transclusion_start >= self.transclusion_remaining {
+            return false;
         }
 
         let last_inline_char = self.last_inline_char;
@@ -1390,18 +1394,16 @@ impl<'a> OfmRenderer<'a> {
         self.transclude_depth -= 1;
         self.active_transclusions.remove(block_id);
 
-        if self.bundle_note {
-            // The outer expansion includes its nested output and charges it once.
-            let written = self.out.len() - self.bundle_transclusion_start;
-            if written > self.bundle_transclusion_remaining {
-                self.bundle_transclusion_remaining = 0;
-                self.out.truncate(start);
-                self.last_inline_char = last_inline_char;
-                return false;
-            }
-            if self.transclude_depth == 0 {
-                self.bundle_transclusion_remaining -= written;
-            }
+        // The outer expansion includes its nested output and charges it once.
+        let written = self.out.len() - self.transclusion_start;
+        if written > self.transclusion_remaining {
+            self.transclusion_remaining = 0;
+            self.out.truncate(start);
+            self.last_inline_char = last_inline_char;
+            return false;
+        }
+        if self.transclude_depth == 0 {
+            self.transclusion_remaining -= written;
         }
         self.last_inline_char = Some('\n');
         true
@@ -2066,6 +2068,24 @@ mod tests {
             .take((end - start) as usize)
             .collect();
         String::from_utf16_lossy(&units)
+    }
+
+    #[test]
+    fn blocks_embedded_in_one_another_do_not_multiply_without_end() {
+        let mut md = format!("{} ^b0\n\n", "word ".repeat(200));
+        for level in 1..5 {
+            md += &format!(
+                "{} ^b{level}\n\n",
+                format!("![[#^b{}]] ", level - 1).repeat(40)
+            );
+        }
+        let html = crate::markdown::render_markdown_html(&md).unwrap();
+        assert!(
+            html.len() < 4 * super::MAX_LOCAL_TRANSCLUSION_BYTES,
+            "{}",
+            html.len()
+        );
+        assert!(html.contains("data-frog-transclusion"));
     }
 
     #[test]

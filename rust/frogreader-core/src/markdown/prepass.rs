@@ -12,6 +12,8 @@
 //! 5. Preserve escaped pipes inside wikilinks in tables (`[[Note\|Alias]]`) while
 //!    normalizing stray `\|` inside non-table wikilinks.
 
+use std::collections::HashSet;
+
 /// Result of running the OFM prepass on a Markdown document.
 #[derive(Debug, Clone)]
 pub(crate) struct PrepassOutput {
@@ -28,6 +30,12 @@ struct FenceState {
 
 /// Runs the Obsidian Markdown prepass on normalized (`\n`) Markdown text.
 pub(crate) fn run_prepass(input: &str) -> PrepassOutput {
+    prepass(input, false)
+}
+
+/// A footnote inside a footnote stays plain text, as in Obsidian: following it any deeper would
+/// let a few kilobytes of `^[^[^[` exhaust the stack.
+fn prepass(input: &str, in_footnote: bool) -> PrepassOutput {
     let mut out = String::with_capacity(input.len());
     let mut inline_footnotes: Vec<String> = Vec::new();
 
@@ -44,6 +52,9 @@ pub(crate) fn run_prepass(input: &str) -> PrepassOutput {
     let mut fence: Option<FenceState> = None;
     let mut in_math_block = false;
     let mut at_line_start = true;
+    let mut open_brackets = OpenBrackets::default();
+    // No wikilink that begins before this place has an end.
+    let mut no_wikilink_before = 0usize;
 
     while i < len {
         // Handle line-start constructs: fenced code, display math blocks, multiline `%%`.
@@ -199,14 +210,16 @@ pub(crate) fn run_prepass(input: &str) -> PrepassOutput {
         }
 
         // Obsidian inline footnote `^[...]`.
-        if b == b'^' && i + 1 < len && bytes[i + 1] == b'[' {
+        if b == b'^' && !in_footnote && i + 1 < len && bytes[i + 1] == b'[' {
             // Ensure this is NOT `[^ref]` (where `[` immediately precedes `^`).
             let preceded_by_bracket = i > 0 && bytes[i - 1] == b'[';
             if !preceded_by_bracket {
-                if let Some((content, end_pos)) = scan_inline_footnote(input, i + 2) {
+                if let Some((content, end_pos)) =
+                    scan_inline_footnote(input, i + 2, &mut open_brackets)
+                {
                     let idx = inline_footnotes.len() + 1;
-                    // Recursively run prepass on footnote content (e.g. for comments / single tilde).
-                    let cleaned = run_prepass(&content).markdown;
+                    // The text of a footnote has comments and single tildes of its own.
+                    let cleaned = prepass(&content, true).markdown;
                     inline_footnotes.push(cleaned);
                     out.push_str("[^__inline_");
                     out.push_str(&idx.to_string());
@@ -223,11 +236,14 @@ pub(crate) fn run_prepass(input: &str) -> PrepassOutput {
         // Wikilink / embed `[[...]]`: protect interior from single-tilde escaping,
         // and keep `\|` intact on table lines (so comrak's table parser splits cells
         // accurately and unescapes `\|` -> `|`).
-        if b == b'[' && i + 1 < len && bytes[i + 1] == b'[' {
-            if let Some(close_end) = find_wikilink_end(input, i + 2) {
-                out.push_str(&input[i..close_end]);
-                i = close_end;
-                continue;
+        if b == b'[' && i + 1 < len && bytes[i + 1] == b'[' && i + 2 >= no_wikilink_before {
+            match find_wikilink_end(input, i + 2) {
+                Ok(close_end) => {
+                    out.push_str(&input[i..close_end]);
+                    i = close_end;
+                    continue;
+                }
+                Err(gave_up) => no_wikilink_before = gave_up,
             }
         }
 
@@ -461,13 +477,27 @@ fn find_closing_ofm_comment(input: &str, start: usize) -> Option<usize> {
     None
 }
 
+/// Brackets a search found no end for. Later searches of the same paragraph need not look again.
+#[derive(Default)]
+struct OpenBrackets {
+    until: usize,
+    places: HashSet<usize>,
+}
+
 /// Scans an Obsidian inline footnote body starting just after `^[`.
 /// Returns `Some((body, end_index_after_closing_bracket))`.
-fn scan_inline_footnote(input: &str, start: usize) -> Option<(String, usize)> {
+fn scan_inline_footnote(
+    input: &str,
+    start: usize,
+    open: &mut OpenBrackets,
+) -> Option<(String, usize)> {
+    if start <= open.until && open.places.contains(&(start - 1)) {
+        return None;
+    }
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut i = start;
-    let mut depth = 1usize;
+    let mut places = vec![start - 1];
 
     while i < len {
         let b = bytes[i];
@@ -476,7 +506,7 @@ fn scan_inline_footnote(input: &str, start: usize) -> Option<(String, usize)> {
             continue;
         }
         if b == b'\n' && i + 1 < len && bytes[i + 1] == b'\n' {
-            return None;
+            break;
         }
         if b == b'`' {
             let run = count_consecutive(bytes, i, b'`');
@@ -488,13 +518,13 @@ fn scan_inline_footnote(input: &str, start: usize) -> Option<(String, usize)> {
             continue;
         }
         if b == b'[' {
-            depth += 1;
+            places.push(i);
             i += 1;
             continue;
         }
         if b == b']' {
-            depth -= 1;
-            if depth == 0 {
+            places.pop();
+            if places.is_empty() {
                 let body = input[start..i].trim().to_owned();
                 if body.is_empty() {
                     return None;
@@ -506,24 +536,59 @@ fn scan_inline_footnote(input: &str, start: usize) -> Option<(String, usize)> {
         }
         i += 1;
     }
+    *open = OpenBrackets {
+        until: i,
+        places: places.into_iter().collect(),
+    };
     None
 }
 
-fn find_wikilink_end(input: &str, start: usize) -> Option<usize> {
+/// The end of a wikilink, or the place up to which there is none.
+fn find_wikilink_end(input: &str, start: usize) -> Result<usize, usize> {
     let bytes = input.as_bytes();
     let mut i = start;
     while i + 1 < bytes.len() {
         if bytes[i] == b'\n' {
-            return None;
+            return Err(i);
         }
         if bytes[i] == b'\\' && i + 1 < bytes.len() {
             i += 2;
             continue;
         }
         if bytes[i] == b']' && bytes[i + 1] == b']' {
-            return Some(i + 2);
+            return Ok(i + 2);
         }
         i += 1;
     }
-    None
+    Err(i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_prepass;
+
+    #[test]
+    fn brackets_that_never_close_are_looked_through_once() {
+        let started = std::time::Instant::now();
+        for opener in ["^[a ", "[[a ", "^[a [b] "] {
+            let text = opener.repeat(100_000);
+            assert_eq!(run_prepass(&text).inline_footnote_count, 0);
+        }
+        assert!(started.elapsed().as_secs() < 10);
+        // One without an end does not hide the next that has one.
+        let mixed = run_prepass("^[open ^[whole] tail\n\n[[no [[link]]").markdown;
+        assert!(mixed.contains("[^__inline_1]: whole"), "{mixed}");
+        assert!(mixed.contains("[[no [[link]]"), "{mixed}");
+    }
+
+    #[test]
+    fn footnotes_inside_footnotes_stay_text_however_deep() {
+        let nested = run_prepass("a^[one ^[two] three]").markdown;
+        assert!(
+            nested.contains("[^__inline_1]: one ^[two] three"),
+            "{nested}"
+        );
+        let deep = format!("{}x{}", "^[".repeat(40_000), "]".repeat(40_000));
+        assert_eq!(run_prepass(&deep).inline_footnote_count, 1);
+    }
 }

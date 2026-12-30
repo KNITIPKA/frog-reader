@@ -10,8 +10,7 @@
         <include domain="file" path="databases/frogreader.db-wal"/>
         <!-- DataStore Preferences: reader and app settings (including profile avatar). -->
         <include domain="file" path="datastore/"/>
-        <!-- User-imported custom fonts. -->
-        <include domain="file" path="fonts/"/>
+        <!-- No imported fonts: two large ones pass the 25 MB quota, and then nothing at all is saved. -->
 
         <exclude domain="file" path="databases/frogreader.db-shm"/>
         <exclude domain="file" path="databases/frogreader.db-journal"/>

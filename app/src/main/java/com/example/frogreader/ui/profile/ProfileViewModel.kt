@@ -136,8 +136,7 @@ class ProfileViewModel(
     }
 
     fun updateName(name: String) {
-        val normalized = limitProfileName(name.trim())
-        if (normalized.isNotBlank()) pendingNames.trySend(normalized)
+        pendingNames.trySend(limitProfileName(name.trim()))
     }
 
     fun dismissNameSaveError() { _nameSaveError.value = false }

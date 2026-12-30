@@ -87,7 +87,7 @@ class PdfReaderViewModelTest {
     ): BookRepository {
         StoreFixture.seed(temporary.root, listOf(initial))
         return object : BookRepository(context,
-            writePdfAnnotations = { source, target, _, _, _ -> source.copyTo(target); Unit },
+            writePdfAnnotations = { source, target, _, _, _, _ -> source.copyTo(target); Unit },
             pdfAnnotationScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(TestCoroutineScheduler())).also { repositoryScopes += it },
         ) {
             override fun noteOpened(bookId: String) = noteOpened()

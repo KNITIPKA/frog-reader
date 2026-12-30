@@ -35,6 +35,7 @@ import com.example.frogreader.data.ReaderFont
 import com.example.frogreader.data.ReaderSettings
 import com.example.frogreader.data.groupCustomFonts
 import com.example.frogreader.data.model.PublisherStyle
+import com.example.frogreader.data.parser.ThrowingBoundedInputStream
 import com.example.frogreader.data.readCustomFontFace
 import com.example.frogreader.data.refreshCustomFontFamily
 import com.example.frogreader.data.removeCustomFontFiles
@@ -226,7 +227,9 @@ internal fun ReaderFontPicker(
 
 /** Copy selected files into the library; family names come from their OpenType metadata. */
 private fun storeCustomFont(context: Context, uri: Uri): String? = runCatching {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+    val bytes = context.contentResolver.openInputStream(uri)?.use {
+        ThrowingBoundedInputStream(it, 64L * 1024 * 1024, "font").readBytes()
+    } ?: return null
     val displayName = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }

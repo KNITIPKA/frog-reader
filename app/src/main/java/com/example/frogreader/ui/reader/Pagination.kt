@@ -70,7 +70,7 @@ class BookPage(
  * Bumped whenever pagination decisions or parser output that affects layout
  * change — stale disk caches then miss on the key and are recomputed.
  */
-const val LAYOUT_ENGINE_VERSION = 36
+const val LAYOUT_ENGINE_VERSION = 37
 internal const val HEADING_LOOKAHEAD_ITEMS = 3
 
 class PaginationSpec(

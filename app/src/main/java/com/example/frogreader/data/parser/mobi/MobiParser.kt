@@ -338,20 +338,40 @@ object MobiParser {
         limits: ReaderResourceLimits,
     ): CssResolver {
         val mediaFilter = KindleMediaFilterBudget(limits)
-        val sheets = STYLE_BLOCK.findAll(latin1).mapNotNull { match ->
-            val attributes = match.groups[1]?.value.orEmpty()
+        val sheets = styleBlocks(latin1).mapNotNull { (attributes, range) ->
             val media = Jsoup.parseBodyFragment("<style$attributes></style>")
                 .selectFirst("style")?.attr("media").orEmpty()
             if (!kindleMediaApplies(media, KindleCssTarget.MOBI)) return@mapNotNull null
-            val range = match.groups[2]?.range ?: return@mapNotNull null
             val decoded = decodeText(raw.copyOfRange(range.first, range.last + 1), charset)
             filterKindleMedia(decoded, KindleCssTarget.MOBI, mediaFilter)
                 .takeIf { it.isNotBlank() }
                 ?.let { CssResolver.Sheet(it) }
-        }.toList()
+        }
         // An empty resolver is deliberate: inline style= and classic tag
         // defaults still need the same path as stylesheet-backed content.
         return CssResolver(sheets)
+    }
+
+    /** Attributes and content of every `<style>`. Each search goes on where the last ended, so any text is read once. */
+    internal fun styleBlocks(text: String): List<Pair<String, IntRange>> {
+        val blocks = ArrayList<Pair<String, IntRange>>()
+        var at = 0
+        while (true) {
+            val tag = text.indexOf("<style", at, ignoreCase = true)
+            if (tag < 0) break
+            val name = tag + "<style".length
+            if (text.getOrNull(name)?.let { it.isLetterOrDigit() || it == '_' } == true) {
+                at = name
+                continue
+            }
+            val open = text.indexOf('>', name)
+            if (open < 0) break
+            val close = text.indexOf("</style>", open + 1, ignoreCase = true)
+            if (close < 0) break
+            blocks += text.substring(name, open) to (open + 1 until close)
+            at = close + "</style>".length
+        }
+        return blocks
     }
 
     /** NCX rows within the text bounds (best-effort; empty on any damage). */
@@ -1092,6 +1112,8 @@ object MobiParser {
         var i = 0
         var quote = '\u0000'
         var comment = false
+        // No block opens before this place: looking again from every "@media" on the way would take forever.
+        var nothingOpensBefore = 0
         while (i < css.length) {
             if (comment) {
                 if (i + 1 < css.length && css[i] == '*' && css[i + 1] == '/') {
@@ -1132,8 +1154,9 @@ object MobiParser {
                 css.regionMatches(i + 1, "media", 0, 5, ignoreCase = true) &&
                 (i + 6 >= css.length || !css[i + 6].isLetterOrDigit() && css[i + 6] != '-')
             if (isMedia) {
-                val open = findCssOpeningBrace(css, i + 6)
+                val open = if (i < nothingOpensBefore) -1 else findCssOpeningBrace(css, i + 6)
                 if (open < 0) {
+                    nothingOpensBefore = maxOf(nothingOpensBefore, open.inv())
                     // Preserve malformed publisher CSS for the shared parser;
                     // most importantly, always make forward progress.
                     out.append(css[i++])
@@ -1176,6 +1199,7 @@ object MobiParser {
         return out.toString()
     }
 
+    /** Where the block opens, or the inverted place where the search gave up. */
     private fun findCssOpeningBrace(css: String, start: Int): Int {
         var i = start
         var quote = '\u0000'
@@ -1206,11 +1230,11 @@ object MobiParser {
                 css[i] == '(' -> { parentheses++; i++ }
                 css[i] == ')' -> { parentheses = (parentheses - 1).coerceAtLeast(0); i++ }
                 css[i] == '{' && parentheses == 0 -> return i
-                css[i] == ';' && parentheses == 0 -> return -1
+                css[i] == ';' && parentheses == 0 -> return i.inv()
                 else -> i++
             }
         }
-        return -1
+        return css.length.inv()
     }
 
     private fun matchingCssBrace(css: String, open: Int): Int {
@@ -1271,7 +1295,6 @@ object MobiParser {
 
     private val FILEPOS_ATTR = Regex("""filepos=['"]?(\d+)""")
     private val PAGEBREAK_TAG = Regex("""(?i)<mbp:pagebreak""")
-    private val STYLE_BLOCK = Regex("""(?is)<style\b([^>]*)>(.*?)</style>""")
     private val STYLE_WIDTH = Regex("""(?i)(?:^|;)\s*width\s*:""")
     private val STYLE_HEIGHT = Regex("""(?i)(?:^|;)\s*height\s*:""")
     private val DIMENSION_VALUE = Regex("""[+]?(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|pt|pc|in|cm|mm|em|rem|vw|vh|vmin|vmax)""")

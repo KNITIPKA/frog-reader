@@ -7,9 +7,11 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import com.example.frogreader.BuildConfig
 import com.example.frogreader.FrogReaderApp
 import com.example.frogreader.data.model.Book
 import com.example.frogreader.data.model.BookFormat
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,7 @@ internal class ReaderWarmup(private val app: FrogReaderApp) {
         val bookId: String, val viewport: ReaderViewport, val store: ViewModelStore, val reader: ReaderViewModel, val layout: Job,
     )
 
+    private val marks = WarmupMarks(File(app.noBackupFilesDir, "warmup/${BuildConfig.VERSION_CODE}"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val held = LinkedHashMap<String, Slot>()
     private var touched: Slot? = null
@@ -50,10 +53,12 @@ internal class ReaderWarmup(private val app: FrogReaderApp) {
             for (book in books) {
                 if (lowOnMemory()) return@launch
                 if (book.id in held) continue
-                prepareContent(book)
-                val slot = touched?.takeIf { it.fits(book) }?.also { touched = null } ?: warm(book.id) ?: return@launch
-                held[book.id] = slot
-                slot.layout.join()
+                marks.guard(book.id) {
+                    app.bookRepository.prepareContentCache(book)
+                    val slot = touched?.takeIf { it.fits(book) }?.also { touched = null } ?: warm(book.id) ?: return@guard
+                    held[book.id] = slot
+                    slot.layout.join()
+                }
             }
         }
     }
@@ -64,7 +69,7 @@ internal class ReaderWarmup(private val app: FrogReaderApp) {
         touching = scope.launch {
             delay(TouchDelayMillis)
             val book = app.bookRepository.bookById(bookId)?.takeIf(::canPrepare) ?: return@launch
-            if (held[bookId]?.fits(book) == true || touched?.fits(book) == true) return@launch
+            if (held[bookId]?.fits(book) == true || touched?.fits(book) == true || !marks.allows(bookId)) return@launch
             touched = touched?.release()
             touched = warm(bookId)
         }
@@ -74,6 +79,11 @@ internal class ReaderWarmup(private val app: FrogReaderApp) {
     fun untouch() {
         touching?.cancel()
         touched = touched?.release()
+    }
+
+    /** [bookId] stands open on the screen with all of its text. */
+    fun opened(bookId: String) {
+        scope.launch { marks.forgive(bookId) }
     }
 
     /** Hands the ready reader over to the screen that shows it, which owns it from here on. */
@@ -107,29 +117,28 @@ internal class ReaderWarmup(private val app: FrogReaderApp) {
     suspend fun prepareRecent(books: List<Book>) {
         for (book in books.filter { canPrepare(it) }.sortedByDescending { maxOf(it.lastOpenedAtMillis ?: 0L, it.addedAtMillis) }.take(RecentBooks)) {
             if (lowOnMemory()) return
-            prepareContent(book)
+            marks.guard(book.id) { app.bookRepository.prepareContentCache(book) }
             delay(RecentPauseMillis)
         }
     }
 
     private fun canPrepare(book: Book) = book.format != BookFormat.PDF && book.fileName != null && !book.isMarkdownBundle
 
-    private suspend fun prepareContent(book: Book) {
-        try {
-            app.bookRepository.prepareContentCache(book)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Opening the book will meet the same problem and can say so.
-        }
-    }
-
     private fun warm(bookId: String): Slot? {
         val screen = viewport ?: return null
         val store = ViewModelStore()
         val extras = MutableCreationExtras().apply { set(APPLICATION_KEY, app) }
         val reader = ViewModelProvider.create(store, ReaderViewModel.freshFactory(bookId), extras)[ReaderViewModel::class]
-        return Slot(bookId, screen, store, reader, reader.viewModelScope.launch { reader.layOutOpening(app, screen) })
+        val layout = reader.viewModelScope.launch {
+            try {
+                reader.layOutOpening(app, screen)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // The reader lays the page out itself.
+            }
+        }
+        return Slot(bookId, screen, store, reader, layout)
     }
 
     private fun Slot.fits(book: Book) = bookId == book.id && viewport == this@ReaderWarmup.viewport && reader.isPreparedFor(book)

@@ -160,6 +160,7 @@ internal class GitHubUpdates(
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
     private var pendingDownload: GitHubUpdate? = null
+    @Volatile
     private var cancelRequested = false
     private var startupCheck = false
     private var activityOpened = false
@@ -314,8 +315,10 @@ internal class GitHubUpdates(
             installedCode = PackageInfoCompat.getLongVersionCode(installed)
             cache = saved[KEY_CACHE]?.decode<GitHubReleaseCache>()
             snoozedCode = saved[KEY_SNOOZE_CODE]
-            remindAt = saved[KEY_REMIND_AT] ?: 0L
-            retryAt = saved[KEY_RETRY_AT] ?: 0L
+            // Neither is ever set further ahead: such a time was written while the clock ran ahead.
+            val restoredAt = System.currentTimeMillis()
+            remindAt = saved[KEY_REMIND_AT]?.takeIf { it - restoredAt <= UPDATE_REMINDER_DELAY } ?: 0L
+            retryAt = saved[KEY_RETRY_AT]?.takeIf { it - restoredAt <= 24 * 60 * 60 * 1_000L } ?: 0L
             sessionId = saved[KEY_SESSION]
             val selected = saved[KEY_DOWNLOAD]?.decode<GitHubUpdate>()
             val transfer = withContext(ioDispatcher) {
@@ -565,8 +568,9 @@ internal class GitHubUpdates(
         downloadJob?.cancel()
         if (pendingDownload != null) {
             pendingDownload = null
-            mutableState.update { it.copy(transfer = UpdateTransfer.Idle) }
         }
+        // A dead connection may hold the download for seconds more. Nothing of it is shown any longer.
+        mutableState.update { it.copy(transfer = UpdateTransfer.Idle) }
     }
 
     fun downloadServiceUnavailable() {
@@ -606,6 +610,7 @@ internal class GitHubUpdates(
                         sampleTime = now
                         sampleBytes = bytes
                     }
+                    if (cancelRequested) throw CancellationException("Download cancelled")
                     if (bytes == offer.size || now - lastProgress >= 250L) {
                         lastProgress = now
                         mutableState.update {
@@ -649,13 +654,16 @@ internal class GitHubUpdates(
             val failure = when (error) {
                 is InvalidUpdate -> UpdateFailure.INVALID
                 is DownloadStorageFailure, is java.io.FileNotFoundException -> UpdateFailure.STORAGE
-                else -> UpdateFailure.NETWORK
+                else -> if (isNoSpaceException(error)) UpdateFailure.STORAGE else UpdateFailure.NETWORK
             }
             withContext(NonCancellable) {
                 withContext(ioDispatcher) { apk.delete() }
                 clearDownloadRecord()
             }
-            mutableState.update { it.copy(transfer = UpdateTransfer.Failed(offer, failure)) }
+            // The broken connection of a cancelled download is no failure.
+            mutableState.update {
+                it.copy(transfer = if (cancelRequested) UpdateTransfer.Idle else UpdateTransfer.Failed(offer, failure))
+            }
         } finally {
             withContext(NonCancellable + ioDispatcher) { partial.delete() }
             downloadJob = null
@@ -674,6 +682,7 @@ internal class GitHubUpdates(
             return
         }
         UpdateDownloadService.cancelReadyNotification(context)
+        confirmationShown = false
         mutableState.update {
             it.copy(
                 transfer = UpdateTransfer.Installing(ready.update),
@@ -731,6 +740,8 @@ internal class GitHubUpdates(
         }
     }
 
+    private var confirmationShown = false
+
     suspend fun installerResult(result: Intent) = withContext(Dispatchers.Main.immediate) {
         initialization.await()
         val current = sessionId ?: return@withContext
@@ -778,7 +789,16 @@ internal class GitHubUpdates(
         }
     }
 
-    fun takeConfirmation(): Intent? = mutableConfirmation.getAndUpdate { null }
+    fun takeConfirmation(): Intent? = mutableConfirmation.getAndUpdate { null }?.also { confirmationShown = true }
+
+    /** The system question went away without an answer reaching us, as it does when the app is opened again over it. */
+    fun confirmationLeft() {
+        if (!confirmationShown) return
+        val active = state.value.transfer as? UpdateTransfer.Installing ?: return
+        confirmationShown = false
+        // The session stays: if the user did agree, its result still arrives and is still understood.
+        mutableState.update { it.copy(transfer = UpdateTransfer.Ready(active.update)) }
+    }
 
     fun confirmationUnavailable() {
         val active = state.value.transfer as? UpdateTransfer.Installing ?: return
@@ -836,7 +856,7 @@ internal fun classifyInstallStagingFailure(
     return UpdateFailure.INSTALLATION
 }
 
-private fun isNoSpaceException(error: Throwable): Boolean {
+internal fun isNoSpaceException(error: Throwable): Boolean {
     var current: Throwable? = error
     while (current != null) {
         if (current is ErrnoException && OsConstants.ENOSPC != 0 && current.errno == OsConstants.ENOSPC) {

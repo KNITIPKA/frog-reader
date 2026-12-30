@@ -3,6 +3,8 @@ package com.example.frogreader.ui.settings
 import android.net.Uri
 import android.content.Intent
 import com.example.frogreader.data.BackupFrequency
+import com.example.frogreader.data.FailedBackup
+import com.example.frogreader.data.keepsRunning
 import com.example.frogreader.data.backup.ScheduledBackupWorker
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
@@ -33,7 +35,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 
 /**
  * Drives backing up and restoring from the settings screen.
@@ -113,16 +114,14 @@ class BackupViewModel(
         )
     }
 
-    private val _state = MutableStateFlow<State>(State.Idle)
+    private val operation = app.backupOperation
+    private val _state = operation.state
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val _pending = MutableStateFlow<Pending?>(null)
     val pending: StateFlow<Pending?> = _pending.asStateFlow()
 
-    private val _operationInProgress = MutableStateFlow(false)
-    val operationInProgress: StateFlow<Boolean> = _operationInProgress.asStateFlow()
-
-    private val operationMutex = Mutex()
+    val operationInProgress: StateFlow<Boolean> = operation.running
 
     @OptIn(ExperimentalCoroutinesApi::class)
     /** Null until counted: it looks at every book file. */
@@ -167,6 +166,9 @@ class BackupViewModel(
     val lastBackupAt: StateFlow<Long?> = app.settingsRepository.lastBackupAt
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    internal val problem: StateFlow<FailedBackup?> = app.settingsRepository.backupProblem
+        .stateIn(viewModelScope, SharingStarted.Eagerly, app.settingsRepository.latestBackupProblem)
+
     private val _snapshotsActive = MutableStateFlow(false)
     private var snapshotRefreshJob: Job? = null
     private var snapshotRefreshVersion = 0L
@@ -199,7 +201,7 @@ class BackupViewModel(
      * point after the user stopped watching.
      */
     fun setFolder(uri: Uri) {
-        if (_operationInProgress.value) return
+        if (operationInProgress.value) return
 
         val previousFolderUri = folder.value
         val changeVersion = ++folderChangeVersion
@@ -263,10 +265,12 @@ class BackupViewModel(
     }
 
     fun setFrequency(value: BackupFrequency) {
-        if (_operationInProgress.value || _folderChanging.value) return
+        if (operationInProgress.value || _folderChanging.value) return
         viewModelScope.launch {
-            app.settingsRepository.setBackupFrequency(value)
-            ScheduledBackupWorker.apply(app, value)
+            keepsRunning {
+                app.settingsRepository.setBackupFrequency(value)
+                ScheduledBackupWorker.apply(app, value)
+            }
         }
     }
 
@@ -288,7 +292,7 @@ class BackupViewModel(
                 return@launchExclusiveOperation
             }
 
-            recordSuccessfulBackupAtBestEffort()
+            recordSuccessfulBackupAtBestEffort(inFolder = false)
             _state.value = State.ExportDone(app.bookRepository.books.value.size)
         }
     }
@@ -324,7 +328,7 @@ class BackupViewModel(
                 return@launchExclusiveOperation
             }
 
-            recordSuccessfulBackupAtBestEffort()
+            recordSuccessfulBackupAtBestEffort(inFolder = true)
             _state.value = State.ExportDone(app.bookRepository.books.value.size)
             refreshSnapshots(folderUri)
         }
@@ -412,28 +416,16 @@ class BackupViewModel(
         _state.value = State.Idle
     }
 
-    /**
-     * Backup I/O is deliberately single-flight. There is no pretend cancel:
-     * later taps are ignored until the operation that owns the archive or the
-     * library has completed, so export and destructive restore cannot overlap.
-     */
     private fun launchExclusiveOperation(block: suspend () -> Unit) {
-        if (_folderChanging.value || !operationMutex.tryLock()) return
-        _operationInProgress.value = true
-        viewModelScope.launch {
-            try {
-                block()
-            } finally {
-                _operationInProgress.value = false
-                operationMutex.unlock()
-            }
-        }
+        if (!_folderChanging.value) operation.start(block)
     }
 
+    override fun onCleared() = operation.leave()
+
     /** A written ZIP stays a success even if the summary timestamp cannot persist. */
-    private suspend fun recordSuccessfulBackupAtBestEffort() {
+    private suspend fun recordSuccessfulBackupAtBestEffort(inFolder: Boolean) {
         try {
-            app.settingsRepository.recordBackupAt(System.currentTimeMillis())
+            app.settingsRepository.recordBackupAt(System.currentTimeMillis(), inFolder)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -194,6 +194,7 @@ internal suspend fun openReaderPdfDocument(
     uri: Uri,
     password: String?,
     forceCompatibilityText: Boolean = false,
+    currentUri: () -> Uri? = { null },
 ): PdfDocument = coroutineScope {
     // Where search needs the text worker too, it opens the file at the same time as the renderer.
     val connected = AtomicReference<PdfTextBackend?>(null)
@@ -215,7 +216,7 @@ internal suspend fun openReaderPdfDocument(
                 .also { read -> sizesKey?.let { savedSizes.write(it, read) } }
         }
         ReaderPdfDocument(opened, systemText = !forceCompatibilityText && opened.supportsTextSearch(), text) {
-            PdfTextClient.connect(context, uri, password)
+            PdfTextClient.connect(context, currentUri() ?: uri, password)
         }
     } catch (failure: Throwable) {
         withContext(NonCancellable) { connecting?.cancelAndJoin() }

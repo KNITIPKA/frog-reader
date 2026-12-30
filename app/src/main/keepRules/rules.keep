@@ -18,8 +18,7 @@
 # constructors, because nothing in the app ever calls one:
 #   E WM-InputMerger: java.lang.InstantiationException:
 #   androidx.work.OverwritingInputMerger has no zero argument constructor
-# Glance schedules every widget update through WorkManager, so this fired on
-# each launch of a release build and the widget stopped refreshing.
+# The scheduled backup goes through WorkManager.
 -keep class * extends androidx.work.InputMerger {
     <init>();
 }

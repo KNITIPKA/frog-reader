@@ -1,5 +1,6 @@
 package com.example.frogreader
 
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -81,6 +82,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.frogreader.data.keepsRunning
 import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
 import com.example.frogreader.data.AppTheme
@@ -118,6 +120,7 @@ import com.example.frogreader.ui.nav.BookMetadataRoute
 import com.example.frogreader.ui.nav.BookOpening
 import com.example.frogreader.ui.nav.FrogMainScaffold
 import com.example.frogreader.ui.nav.KeepBooksReady
+import com.example.frogreader.data.importing.forgetExtra
 import com.example.frogreader.data.importing.incomingFiles
 import com.example.frogreader.ui.library.LocalCoverFlight
 import com.example.frogreader.ui.nav.ImportPages
@@ -157,6 +160,7 @@ import com.example.frogreader.ui.profile.ReadingLogScreen
 import com.example.frogreader.ui.profile.ReadingQueueScreen
 import com.example.frogreader.ui.reader.ReaderScreen
 import com.example.frogreader.ui.reader.ReaderUpdateNotice
+import com.example.frogreader.ui.settings.BackupProblemBanner
 import com.example.frogreader.ui.settings.LibraryUpdateBanner
 import com.example.frogreader.ui.settings.SettingsScreen
 import com.example.frogreader.ui.settings.UpdateSettingsPage
@@ -169,7 +173,6 @@ import com.example.frogreader.ui.theme.appColorScheme
 import com.example.frogreader.ui.theme.isDark
 import com.example.frogreader.ui.theme.sided
 import com.example.frogreader.ui.tracker.TrackerScreen
-import com.example.frogreader.widget.ContinueReadingWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -247,14 +250,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
         // Never trade the display's full refresh rate for power while something moves. A still screen draws nothing anyway.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) window.isFrameRatePowerSavingsBalanced = false
-        // A file/widget intent remains queued while welcome or app lock is on screen.
+        // A file intent remains queued while welcome or app lock is on screen.
         // An explicit saved null also prevents replaying an already consumed launch intent.
         @Suppress("DEPRECATION")
         val restoredPendingIntent = savedInstanceState?.getParcelable<Intent>(PendingIntentStateKey)
         pendingIntents.value = if (savedInstanceState?.containsKey(PendingIntentStateKey) == true) {
             restoredPendingIntent
         } else {
-            intent
+            // Coming back through Recents brings the first intent again: its file was offered then.
+            intent.takeIf { it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
         }
 
         splash.setKeepOnScreenCondition { !contentReady }
@@ -279,7 +283,7 @@ class MainActivity : ComponentActivity() {
             var welcomeLaunch by rememberSaveable { mutableStateOf(requestedWelcomeLaunch) }
             var savingWelcome by remember { mutableStateOf(false) }
             // A launcher tap during Continue waits for its persistence coroutine. Welcome's
-            // draft reset must not cancel the save or overwrite a queued file/widget intent.
+            // draft reset must not cancel the save or overwrite a queued file intent.
             LaunchedEffect(requestedWelcomeLaunch, savingWelcome) {
                 if (!savingWelcome) welcomeLaunch = requestedWelcomeLaunch
             }
@@ -448,8 +452,16 @@ class MainActivity : ComponentActivity() {
                 ReportDrawnWhen { appReady && (!landingOnLibrary || libraryDataLoaded) }
                 RelockOnBackground(
                     lockViewModel = lockViewModel,
-                    delay = settings?.appLockDelay ?: AppLockDelay.ONE_MINUTE,
+                    delay = settings?.appLockDelay,
                 )
+                val appLock = settings?.appLock
+                LaunchedEffect(appLock) {
+                    // The picture in Recents is taken before the lock closes.
+                    if (appLock != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setRecentsScreenshotEnabled(!appLock)
+                    }
+                }
+                val navigationState = rememberSaveableStateHolder()
 
                 val haptics =
                     if (settings?.haptics == false) NoOpHapticFeedback else LocalHapticFeedback.current
@@ -458,7 +470,8 @@ class MainActivity : ComponentActivity() {
                     LocalFrogHaptics provides rememberFrogHaptics(settings?.haptics == true),
                 ) {
                     val ground = MaterialTheme.colorScheme.surface
-                    val locked = settings?.appLock == true && !lockViewModel.unlocked
+                    val locked = settings?.appLock == true &&
+                        (!lockViewModel.unlocked || lockViewModel.mustRelock(settings.appLockDelay))
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -474,48 +487,51 @@ class MainActivity : ComponentActivity() {
                                 val showingWelcome = welcomeRequired == true
                                 // Nothing of the library exists behind the lock until it opens.
                                 if (!locked && (showingWelcome || effectiveStartupResolved)) {
-                                    AppNavigation(
-                                        navController = navController,
-                                        startupReaderBookId = startupReaderBookId,
-                                        compactList = settings.compactList,
-                                        libraryColumns = settings.libraryColumns.coerceIn(3, 5),
-                                        searchCorner = libraryHeaderCorner(settings.viewMode, settings.libraryColumns),
-                                        theme = theme,
-                                        active = !showingWelcome,
-                                        updates = updates,
-                                        onInstallUpdate = installUpdate,
-                                    ) {
-                                        AnimatedVisibility(
-                                            visible = showingWelcome,
-                                            enter = EnterTransition.None,
-                                            exit = FrogMotion.zoomOut(),
+                                    // Drafts and places outlive the lock, as they outlive a turn of the phone.
+                                    navigationState.SaveableStateProvider("app") {
+                                        AppNavigation(
+                                            navController = navController,
+                                            startupReaderBookId = startupReaderBookId,
+                                            compactList = settings.compactList,
+                                            libraryColumns = settings.libraryColumns.coerceIn(3, 5),
+                                            searchCorner = libraryHeaderCorner(settings.viewMode, settings.libraryColumns),
+                                            theme = theme,
+                                            active = !showingWelcome,
+                                            updates = updates,
+                                            onInstallUpdate = installUpdate,
                                         ) {
-                                            val reader by app.settingsRepository.settings.collectAsState(ReaderSettings())
-                                            WelcomeScreen(
-                                                settings = welcomeDraft ?: settings,
-                                                onSettingsChange = { selected ->
-                                                    if (!savingWelcome && showingWelcome) {
-                                                        draftChrome = selected.readerChromeStyle.name
-                                                        draftTheme = selected.theme.name
-                                                        draftFollowSystem = selected.followSystemTheme
-                                                        draftLightDefault = selected.lightThemeDefault.name
-                                                        draftDarkDefault = selected.darkThemeDefault.name
-                                                        draftDynamicColor = selected.dynamicColor
-                                                        draftVolumeKeys = selected.volumeKeyPaging
-                                                        welcomeError = null
-                                                    }
-                                                },
-                                                onFinish = {
-                                                    if (showingWelcome) completeWelcome(welcomeDraft ?: settings)
-                                                },
-                                                readingMode = draftReadingMode?.let(ReadingMode::valueOf) ?: reader.readingMode,
-                                                onReadingMode = { mode ->
-                                                    if (!savingWelcome && showingWelcome) draftReadingMode = mode.name
-                                                },
-                                                open = showingWelcome,
-                                                isSaving = savingWelcome,
-                                                errorMessage = welcomeError,
-                                            )
+                                            AnimatedVisibility(
+                                                visible = showingWelcome,
+                                                enter = EnterTransition.None,
+                                                exit = FrogMotion.zoomOut(),
+                                            ) {
+                                                val reader by app.settingsRepository.settings.collectAsState(ReaderSettings())
+                                                WelcomeScreen(
+                                                    settings = welcomeDraft ?: settings,
+                                                    onSettingsChange = { selected ->
+                                                        if (!savingWelcome && showingWelcome) {
+                                                            draftChrome = selected.readerChromeStyle.name
+                                                            draftTheme = selected.theme.name
+                                                            draftFollowSystem = selected.followSystemTheme
+                                                            draftLightDefault = selected.lightThemeDefault.name
+                                                            draftDarkDefault = selected.darkThemeDefault.name
+                                                            draftDynamicColor = selected.dynamicColor
+                                                            draftVolumeKeys = selected.volumeKeyPaging
+                                                            welcomeError = null
+                                                        }
+                                                    },
+                                                    onFinish = {
+                                                        if (showingWelcome) completeWelcome(welcomeDraft ?: settings)
+                                                    },
+                                                    readingMode = draftReadingMode?.let(ReadingMode::valueOf) ?: reader.readingMode,
+                                                    onReadingMode = { mode ->
+                                                        if (!savingWelcome && showingWelcome) draftReadingMode = mode.name
+                                                    },
+                                                    open = showingWelcome,
+                                                    isSaving = savingWelcome,
+                                                    errorMessage = welcomeError,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -575,13 +591,16 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun RelockOnBackground(
         lockViewModel: LockViewModel,
-        delay: AppLockDelay,
+        delay: AppLockDelay?,
     ) {
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, delay) {
+            // The interval is judged once, so it waits until the chosen delay has been read.
+            if (delay == null) return@DisposableEffect onDispose {}
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_STOP -> lockViewModel.onAppStopped()
+                    // Turning the phone stops the activity too, yet nobody has left.
+                    Lifecycle.Event.ON_STOP -> if (!isChangingConfigurations) lockViewModel.onAppStopped()
                     Lifecycle.Event.ON_START -> lockViewModel.onAppStarted(delay)
                     else -> Unit
                 }
@@ -599,7 +618,7 @@ class MainActivity : ComponentActivity() {
         navController: NavHostController,
         startupReaderBookId: String?,
         theme: AppTheme,
-        /** Off while the first setup covers the library: files and widget taps wait until it is over. */
+        /** Off while the first setup covers the library: files wait until it is over. */
         active: Boolean,
         updates: GitHubUpdates?,
         onInstallUpdate: () -> Unit,
@@ -728,7 +747,6 @@ class MainActivity : ComponentActivity() {
             HandleIncomingIntents(
                 navController = navController,
                 onFiles = imports::receive,
-                hasSyntheticReaderStart = startupReaderBookId != null,
                 updates = updates,
             )
         }
@@ -752,7 +770,8 @@ class MainActivity : ComponentActivity() {
                 launchSingleTop = true
             }
         }
-        val settingsHasBadge = updateState?.hasBadge == true
+        val backupProblem by app.settingsRepository.backupProblem.collectAsStateWithLifecycle(app.settingsRepository.latestBackupProblem)
+        val settingsHasBadge = updateState?.hasBadge == true || backupProblem != null
         var dismissedReaderTransferKey by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(activeTransfer is UpdateTransfer.Downloading || activeTransfer is UpdateTransfer.Verifying, activeTransfer.update?.versionCode) {
             if (activeTransfer !is UpdateTransfer.Downloading && activeTransfer !is UpdateTransfer.Verifying) {
@@ -817,7 +836,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             } else {
-                null
+                backupProblem?.takeIf { !it.told }?.let { problem ->
+                    {
+                        BackupProblemBanner(
+                            problem = problem.reason,
+                            onClick = { navController.open(SettingsRoute(backup = true)) },
+                            onDismiss = { coroutineScope.launch { keepsRunning { app.settingsRepository.backupProblemTold(problem) } } },
+                        )
+                    }
+                }
             }
         val settingsMinimizedPrimary = activeTransfer.update?.takeIf {
             settingsMinimizedAssetId != null && it.assetId == settingsMinimizedAssetId
@@ -940,7 +967,7 @@ class MainActivity : ComponentActivity() {
                                         ),
                                     )
                                 },
-                                onOpenSettings = { navController.open(SettingsRoute) },
+                                onOpenSettings = { navController.open(SettingsRoute()) },
                                 onEditBook = { navController.open(BookInfoRoute(it.id, editRequested = true)) },
                                 onBookInfo = { navController.open(BookInfoRoute(it.id)) },
                                 onMyReading = { navController.open(BookInfoRoute(it.id, readingTab = true)) },
@@ -953,7 +980,7 @@ class MainActivity : ComponentActivity() {
                             1 -> ProfileScreen(
                                 contentPadding = innerPadding,
                                 isActive = active && onTopLevel && !onLibrary,
-                                onOpenSettings = { navController.open(SettingsRoute) },
+                                onOpenSettings = { navController.open(SettingsRoute()) },
                                 onOpenSearch = { navController.open(ProfileSearchRoute) },
                                 onOpenQuotesAndBookmarks = { navController.open(QuotesAndBookmarksRoute) },
                                 onOpenStats = { navController.open(StatsRoute) },
@@ -1094,7 +1121,7 @@ class MainActivity : ComponentActivity() {
 
                 page<TrackerRoute> {
                     TrackerScreen(
-                        onOpenSettings = { navController.open(SettingsRoute) },
+                        onOpenSettings = { navController.open(SettingsRoute()) },
                         onOpenStats = { navController.open(StatsRoute) },
                     )
                 }
@@ -1196,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                 }
 
 
-                page<SettingsRoute> {
+                page<SettingsRoute> { entry ->
                     val transfer = updateState?.transfer ?: UpdateTransfer.Idle
                     val updateSubtitle = if (updates != null && updateState != null) {
                         when (transfer) {
@@ -1258,6 +1285,7 @@ class MainActivity : ComponentActivity() {
                         onOpenPassages = {
                             navController.openPassages(it)
                         },
+                        openBackup = entry.toRoute<SettingsRoute>().backup,
                     )
                 }
 
@@ -1317,12 +1345,11 @@ class MainActivity : ComponentActivity() {
         ImportQuestions(imports)
     }
 
-    /** Widget taps, "open with Frog Reader" from file managers and books shared from other apps. */
+    /** "Open with Frog Reader" from file managers and books shared from other apps. */
     @Composable
     private fun HandleIncomingIntents(
         navController: NavHostController,
         onFiles: (List<Uri>) -> Unit,
-        hasSyntheticReaderStart: Boolean,
         updates: GitHubUpdates?,
     ) {
         // A single long-lived coroutine handles intents sequentially, so an
@@ -1331,17 +1358,8 @@ class MainActivity : ComponentActivity() {
             pendingIntents.collect { incoming ->
                 if (incoming == null) return@collect
                 pendingIntents.value = null
-                val app = application as FrogReaderApp
-
-                val openUpdates = updates != null && incoming.getBooleanExtra(EXTRA_OPEN_UPDATES, false)
-                val targetBookId = if (incoming.action == ContinueReadingWidget.ACTION_OPEN_BOOK) {
-                    withContext(Dispatchers.IO) {
-                        app.bookRepository.awaitLoaded()
-                        processIntentForNavigation(incoming, app.bookRepository)
-                    }
-                } else {
-                    null
-                }
+                val openUpdates = updates != null &&
+                    runCatching { incoming.getBooleanExtra(EXTRA_OPEN_UPDATES, false) }.getOrDefault(false)
                 when {
                     openUpdates -> {
                         updates.openUpdateSettings()
@@ -1352,35 +1370,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    targetBookId != null -> {
-                        // LAST_BOOK creates a synthetic reader start entry. A
-                        // cold-start widget intent is more specific, so replace
-                        // that entry instead of stacking a second reader behind
-                        // the requested book.
-                        val replaceStartupReader =
-                            hasSyntheticReaderStart &&
-                                navController.previousBackStackEntry == null &&
-                                (navController.currentBackStackEntry == null ||
-                                    navController.currentBackStackEntry
-                                        ?.destination
-                                        ?.hasRoute<ReaderRoute>() == true)
-                        navController.navigate(ReaderRoute(targetBookId)) {
-                            if (replaceStartupReader) {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    inclusive = true
-                                }
-                            }
-                            launchSingleTop = true
-                        }
-                    }
-
                     // The same path as files picked inside the app: one book is
                     // shown before it is kept, several go straight to the shelf.
                     else -> incomingFiles(incoming, packageName).takeIf { it.isNotEmpty() }?.let(onFiles)
                 }
 
-                incoming.removeExtra(EXTRA_OPEN_UPDATES)
-                this@MainActivity.intent?.removeExtra(EXTRA_OPEN_UPDATES)
+                incoming.forgetExtra(EXTRA_OPEN_UPDATES)
+                this@MainActivity.intent?.forgetExtra(EXTRA_OPEN_UPDATES)
                 incoming.action = null
                 this@MainActivity.intent?.action = null
             }
@@ -1388,7 +1384,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_OPEN_BOOK_ID = "open_book_id"
         const val EXTRA_OPEN_UPDATES = "open_updates"
         private const val PendingIntentStateKey = "pending_external_intent"
         private const val WelcomeLaunchStateKey = "debug_welcome_launch"
@@ -1397,24 +1392,6 @@ class MainActivity : ComponentActivity() {
             incoming: Intent,
             isDebuggable: Boolean,
         ): Boolean = false
-
-        fun processIntentForNavigation(
-            incoming: Intent,
-            bookRepository: BookRepository,
-        ): String? {
-            if (incoming.action != ContinueReadingWidget.ACTION_OPEN_BOOK) {
-                return null
-            }
-            val widgetBookId = incoming.getStringExtra(EXTRA_OPEN_BOOK_ID)
-            if (widgetBookId.isNullOrBlank()) {
-                return null
-            }
-            val book = bookRepository.bookById(widgetBookId)
-            if (book == null) {
-                return null
-            }
-            return widgetBookId
-        }
     }
 }
 

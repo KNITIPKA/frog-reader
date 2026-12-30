@@ -24,9 +24,10 @@ class PdfDocumentSession internal constructor(
     private val openDocument: suspend (Uri, String?) -> PdfDocument,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : Closeable {
-    constructor(context: Context) : this(
+    /** [currentUri] is where the file is now: saving a highlight puts a new one in its place. */
+    constructor(context: Context, currentUri: () -> Uri? = { null }) : this(
         openDocument = { uri, password ->
-            openReaderPdfDocument(context, uri, password)
+            openReaderPdfDocument(context, uri, password, currentUri = currentUri)
         },
     )
 

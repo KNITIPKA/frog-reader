@@ -1,5 +1,6 @@
 package com.example.frogreader.data
 
+import com.example.frogreader.data.backup.BackupArchive
 import com.example.frogreader.data.importing.withParsedMetadata
 import com.example.frogreader.data.importing.moveBookFile
 import com.example.frogreader.data.importing.importCoverId
@@ -24,8 +25,8 @@ import com.example.frogreader.data.importing.ScanFolderMemory
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.graphics.scale
-import androidx.glance.appwidget.updateAll
 import androidx.room3.withReadTransaction
 import androidx.room3.withWriteTransaction
 import com.example.frogreader.data.db.BookEntity
@@ -89,7 +90,6 @@ import com.example.frogreader.data.parser.markdownBundleLinkSource
 import com.example.frogreader.data.parser.parseMarkdownBundleBaseNote
 import com.example.frogreader.data.parser.resourceDigest
 import com.example.frogreader.data.pdf.annotations.PdfAnnotationClient
-import com.example.frogreader.widget.ContinueReadingWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -104,7 +104,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,6 +141,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
+enum class LibraryProblem {
+    /** The database file is broken: only a backup brings the library back. */
+    DAMAGED,
+
+    /** The database is whole but cannot be opened now, for example without free space. */
+    UNAVAILABLE,
+}
+
 class LibraryIndexCorruptedException(
     message: String,
     cause: Throwable? = null,
@@ -157,9 +164,6 @@ private const val STAGING_LIFETIME_MILLIS = 30L * 60 * 1000
 private const val SHARED_BOOK_LIFETIME_MILLIS = 7L * 24 * 60 * 60 * 1000
 private const val CAMERA_CACHE_LIFETIME_MILLIS = 24L * 60 * 60 * 1000
 
-
-/** Minimum interval between home-screen widget IPC refreshes during rapid page turns. */
-private const val WIDGET_REFRESH_THROTTLE_MILLIS = 1_500L
 
 /** Compression must yield CPU time to the page the user is currently reading. */
 private val readerContentCacheDispatcher by lazy {
@@ -208,10 +212,14 @@ internal fun normalizeForMatch(text: String?): String {
  * database (`databases/frogreader.db` via Room 3 + `BundledSQLiteDriver`) in the
  * app's private storage. All heavy work runs on `Dispatchers.IO`.
  */
+private const val PagesMark = ":"
+
 open class BookRepository(
     private val context: Context? = null,
-    private val writePdfAnnotations: (suspend (File, File, String, List<Quote>, String?) -> Unit)? = context?.let { owner ->
-        { source, target, id, quotes, password -> PdfAnnotationClient.write(owner, source, target, id, quotes, password) }
+    private val writePdfAnnotations: (suspend (File, File, String, List<Quote>, String?, Set<Int>?) -> Unit)? = context?.let { owner ->
+        { source, target, id, quotes, password, writtenPages ->
+            PdfAnnotationClient.write(owner, source, target, id, quotes, password, writtenPages)
+        }
     },
     private val pdfAnnotationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val pdfAnnotationDebounceMillis: Long = 600L,
@@ -219,6 +227,7 @@ open class BookRepository(
     private val filesRootOverride: File? = null,
 ) {
 
+    private val startedAtMillis = System.currentTimeMillis()
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
@@ -263,23 +272,6 @@ open class BookRepository(
     private val parsedContentCache by lazy { ChunkedContentCache(File(readerCacheRoot, "reader-content")) }
 
     private val bookkeeping = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    private val widgetRefreshSignals = Channel<Unit>(Channel.CONFLATED).also { channel ->
-        if (context != null) {
-            bookkeeping.launch {
-                for (signal in channel) {
-                    runCatching { ContinueReadingWidget().updateAll(context) }
-                    delay(WIDGET_REFRESH_THROTTLE_MILLIS)
-                }
-            }
-        }
-    }
-
-    private fun requestWidgetRefresh() {
-        if (context != null) {
-            widgetRefreshSignals.trySend(Unit)
-        }
-    }
 
     /** A live reader must keep the images/fonts behind its immutable model. */
     fun retainReaderResources(bookId: String): Closeable = readerCacheBudget.pin(bookId).also {
@@ -335,6 +327,10 @@ open class BookRepository(
      * `true` when [asyncInitialLoad] is `false`).
      */
     open val isLoaded: StateFlow<Boolean> get() = _isLoaded.asStateFlow()
+
+    private val _libraryProblem = MutableStateFlow<LibraryProblem?>(null)
+    /** Why the library cannot be shown. An empty list of books must never stand for it. */
+    val libraryProblem: StateFlow<LibraryProblem?> = _libraryProblem.asStateFlow()
 
     private val _allBooks = MutableStateFlow<List<Book>>(emptyList())
     val booksIncludingArchived: StateFlow<List<Book>>
@@ -420,7 +416,14 @@ open class BookRepository(
         } catch (_: LibraryIndexCorruptedException) {
             val empty = Snapshot()
             empty to empty
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // No room to bring the database to this version, or it was written by a newer one. The data is there.
+            _libraryProblem.value = LibraryProblem.UNAVAILABLE
+            throw IOException("The library could not be opened: ${failure.message}", failure)
         }
+        _libraryProblem.value = if (isIndexCorrupted) LibraryProblem.DAMAGED else null
         refreshCoverFileIndex()
         var needsDeferredRepair = false
         synchronized(stateLock) {
@@ -486,6 +489,9 @@ open class BookRepository(
         if (currentSnapshot != null) return
         if (asyncInitialLoad && isOnMainThread()) {
             startWarmup()
+        } else if (asyncInitialLoad) {
+            // The flow fills once the library opens; until then [libraryProblem] says what is wrong.
+            try { ensureLoadedSnapshot() } catch (_: IOException) { }
         } else {
             ensureLoadedSnapshot()
         }
@@ -588,7 +594,6 @@ open class BookRepository(
     /** Reloads all in-memory StateFlows from the active SQLite database. */
     suspend fun reloadFromDatabase() = withContext(Dispatchers.IO) {
         writeMutex.withLock { reloadSnapshotLocked() }
-        requestWidgetRefresh()
     }
 
     private suspend fun reloadSnapshotLocked() {
@@ -597,6 +602,7 @@ open class BookRepository(
         }
         refreshCoverFileIndex()
         isIndexCorrupted = false
+        _libraryProblem.value = null
         synchronized(stateLock) {
             publishBooks(synced.books)
             _shelves.value = synced.shelves
@@ -608,7 +614,12 @@ open class BookRepository(
         }
     }
 
-    /** Freeze published asset generations while a backup snapshots SQLite and copies its files. */
+    private val assets = AssetHold()
+
+    /** Nothing a backup may still have to copy is deleted before [block] ends. */
+    internal suspend fun <T> keepingAssets(block: suspend (AssetHold.Hold) -> T): T = assets.during(block)
+
+    /** Freeze the library while a backup takes its database and the list of files. Copying them needs only [keepingAssets]. */
     internal suspend fun <T> withBackupLock(block: suspend () -> T): T =
         pdfAnnotationLock.withLock { writeMutex.withLock { block() } }
 
@@ -624,7 +635,6 @@ open class BookRepository(
                 throw failure
             }
             refreshed.getOrThrow()
-            requestWidgetRefresh()
             result.getOrThrow()
         }
     }
@@ -670,13 +680,9 @@ open class BookRepository(
             throw e
         } catch (e: Exception) {
             // SQLite error codes for corrupt / non-database files propagate as corruption.
-            val msg = e.message.orEmpty()
-            if (msg.contains("not a database", ignoreCase = true) ||
-                msg.contains("malformed", ignoreCase = true) ||
-                msg.contains("corrupt", ignoreCase = true)
-            ) {
+            if (DatabaseManager.saysDamaged(e.message)) {
                 isIndexCorrupted = true
-                throw LibraryIndexCorruptedException("SQLite database is corrupted: $msg", e)
+                throw LibraryIndexCorruptedException("SQLite database is corrupted: ${e.message}", e)
             }
             throw e
         }
@@ -1007,7 +1013,7 @@ open class BookRepository(
     suspend fun discardReadingLogCover(name: String) = withContext(Dispatchers.IO) {
         ensureLoadedSnapshotSuspend()
         if (!isIndexCorrupted && name.startsWith("reading-log-") && name == File(name).name && name !in referencedCovers()) {
-            File(coversDir, name).delete()
+            assets.delete(File(coversDir, name))
             recordCoverRemoved(name)
         }
     }
@@ -1261,9 +1267,9 @@ open class BookRepository(
         val inUse = current.books.mapNotNull { it.fileName } +
             current.readingQueue.mapNotNull { it.attachment?.fileName }
         if (book.id.startsWith("reading-list-") && book.fileName !in inUse) {
-            book.fileName?.let { File(booksDir, it).delete() }
+            book.fileName?.let { assets.delete(File(booksDir, it)) }
             book.coverFileName?.let {
-                File(coversDir, it).delete()
+                assets.delete(File(coversDir, it))
                 recordCoverRemoved(it)
             }
         }
@@ -1437,6 +1443,10 @@ open class BookRepository(
         override fun writeCover(name: String, bytes: ByteArray?) = library.writeCover(name, bytes)
         override fun storeCover(name: String, bytes: ByteArray) = library.storeCover(name, bytes)
         override fun recordCoverRemoved(fileName: String) = library.recordCoverRemoved(fileName)
+        override fun deleteAsset(file: File) = library.assets.delete(file)
+        override fun bundleFiles(bookId: String): Set<String> = library.bookById(bookId)
+            ?.let { book -> runCatching { MarkdownBundleArchive(library.requireMarkdownBundleFile(book)).use { it.paths.toSet() } }.getOrNull() }
+            .orEmpty()
         override fun referencedQueueFiles() = library.referencedQueueFiles()
         override fun referencedCovers() = library.referencedCovers()
         override fun purgeDerived(bookId: String) = library.purgeDerived(bookId)
@@ -1456,6 +1466,12 @@ open class BookRepository(
     }
 
     open suspend fun stageImport(uri: Uri): StagedImport = staging.stage(uri)
+
+    /** One book of an archive that holds several, as [booksInside] names it. */
+    internal open suspend fun stageImport(uri: Uri, inside: String): StagedImport = staging.stage(uri, inside)
+
+    /** The books of an archive that holds several. Empty for every other file. */
+    internal open suspend fun booksInside(uri: Uri): List<String> = staging.booksInside(uri)
 
     /** Says what a file is, for a list. Reads it where it lies when it can, and copies it in when it cannot. */
     open suspend fun inspectFile(uri: Uri): InspectedFile = staging.inspect(uri)
@@ -2071,6 +2087,11 @@ open class BookRepository(
                             parsedContentCache.save(book.id, source, content, complete)
                         }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    // Without its cache a book only opens slower, also when there was no memory to write it.
+                    Log.w("FrogReader", "Could not cache a book", failure)
                 } finally {
                     pin.close()
                     trimReaderCachesNow()
@@ -2292,7 +2313,6 @@ open class BookRepository(
         expectedReadingLogId: String?,
         checkReadingLogMatch: Boolean,
     ) = withContext(Dispatchers.IO) {
-        var didChange = false
         writeMutex.withLock {
             val before = ensureLoadedSnapshotSuspend()
             if (isIndexCorrupted) {
@@ -2315,10 +2335,6 @@ open class BookRepository(
                 .sortedByDescending { it.sortTs }
             val nextQueue = refreshLinkedQueueEntries(before.readingQueue, updatedBook)
             publishSnapshot(before.copy(books = nextBooks, readingQueue = nextQueue))
-            didChange = true
-        }
-        if (didChange) {
-            requestWidgetRefresh()
         }
     }
 
@@ -2763,7 +2779,7 @@ open class BookRepository(
                             }
                         }
                         published = true
-                        if (source.name !in referencedQueueFiles()) source.delete()
+                        if (source.name !in referencedQueueFiles()) assets.delete(source)
                     }
                     path
                 } finally {
@@ -2873,7 +2889,8 @@ open class BookRepository(
 
     open suspend fun cleanOrphanCaches() = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        staging.sweep(now - STAGING_LIFETIME_MILLIS)
+        // A copy made since the start may still wait for an answer, however long the question stays open.
+        staging.sweep(minOf(now - STAGING_LIFETIME_MILLIS, startedAtMillis))
         sweepAbandonedTempCaches(now)
         val snapshot = ensureLoadedSnapshotSuspend()
         if (isIndexCorrupted || DatabaseManager.hasPendingRestoreArtifacts(filesRoot)) return@withContext
@@ -2921,7 +2938,7 @@ open class BookRepository(
     }
 
     internal fun canMutateStorage(): Boolean =
-        !isIndexCorrupted && !DatabaseManager.hasPendingRestoreArtifacts(filesRoot)
+        _libraryProblem.value == null && !DatabaseManager.hasPendingRestoreArtifacts(filesRoot)
 
     internal suspend fun referencedCoverFileNames(): Set<String> = withContext(Dispatchers.IO) {
         val current = ensureLoadedSnapshotSuspend()
@@ -3106,6 +3123,12 @@ open class BookRepository(
             ) {
                 file.delete()
             }
+            // Whole libraries: a backup or a restore the system killed.
+            if ((file.name.startsWith(BackupArchive.RESTORE_STAGE) || file.name.startsWith(BackupArchive.BACKUP_SNAPSHOT)) &&
+                !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.lastModified() < now - SHARED_BOOK_LIFETIME_MILLIS / 7
+            ) {
+                file.deleteRecursively()
+            }
         }
         val scanCoversDir = File(cacheRoot, "scan-covers")
         if (scanCoversDir.isDirectory && !java.nio.file.Files.isSymbolicLink(scanCoversDir.toPath())) {
@@ -3122,7 +3145,7 @@ open class BookRepository(
         if (sharedBooksDir.isDirectory && !java.nio.file.Files.isSymbolicLink(sharedBooksDir.toPath())) {
             val shareDeadline = now - SHARED_BOOK_LIFETIME_MILLIS
             sharedBooksDir.listFiles()?.forEach { dir ->
-                if (dir.isDirectory && !java.nio.file.Files.isSymbolicLink(dir.toPath()) &&
+                if (!java.nio.file.Files.isSymbolicLink(dir.toPath()) &&
                     dir.lastModified() < shareDeadline
                 ) {
                     dir.deleteRecursively()
@@ -3170,7 +3193,7 @@ open class BookRepository(
                     file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) &&
                     file.lastModified() < deadline
                 ) {
-                    file.delete()
+                    assets.delete(file)
                 }
             }
             for (file in coverCandidates) {
@@ -3178,14 +3201,15 @@ open class BookRepository(
                     file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) &&
                     file.lastModified() < deadline
                 ) {
-                    if (file.delete()) recordCoverRemoved(file.name)
+                    if (assets.delete(file)) recordCoverRemoved(file.name)
                 }
             }
         }
     }
 
     suspend fun editableMetadata(bookId: String): Pair<Book, EditableBookMetadata> = withContext(Dispatchers.IO) {
-        val book = ensurePdfAnnotations(bookId) ?: throw IOException("Book no longer exists.")
+        // Writing highlights makes a new file, and an edit begun on the old one could not be saved.
+        val book = withPdfAnnotationsIfPossible(bookId) ?: throw IOException("Book no longer exists.")
         if (book.format == BookFormat.PDF) return@withContext book to EditableBookMetadata.from(book)
         val file = bookFileFor(book) ?: throw IOException("Attach the book file before editing its metadata.")
         book to EditableBookMetadata.from(book, BookParsers.parseMetadata(file, book.format))
@@ -3317,7 +3341,7 @@ open class BookRepository(
         if (fileName.isBlank() || fileName in listOf(".", "..") || fileName != File(fileName).name) return false
         val target = File(directory, fileName)
         if (!target.isFile || java.nio.file.Files.isSymbolicLink(target.toPath())) return false
-        return target.delete()
+        return assets.delete(target)
     }
 
     private fun cleanupMetadataEditFiles(
@@ -3339,13 +3363,13 @@ open class BookRepository(
             booksDir.listFiles()?.filter {
                 it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) &&
                     it.name.startsWith("$bookId-edit-") && it.name !in keptBooks
-            }?.forEach { it.delete() }
+            }?.forEach(assets::delete)
             coversDir.listFiles()?.filter {
                 it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) &&
                     (it.name.startsWith("$bookId-edit-") || it.name.startsWith("$bookId-pdf-")) &&
                     it.name !in keptCovers
             }?.forEach {
-                it.delete()
+                assets.delete(it)
                 recordCoverRemoved(it.name)
             }
         }
@@ -3568,8 +3592,32 @@ open class BookRepository(
         }
     }
 
+    /** The reader has already said that the highlights could not be written: the book itself can still be used. */
+    internal suspend fun withPdfAnnotationsIfPossible(bookId: String): Book? = try {
+        ensurePdfAnnotations(bookId)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        bookById(bookId)
+    }
+
+    /** One file that cannot take its highlights must not stop the others: the highlights themselves are in the database. */
     internal suspend fun flushPdfAnnotations() {
-        books.value.filter { it.format == BookFormat.PDF }.forEach { ensurePdfAnnotations(it.id) }
+        books.value.filter { it.format == BookFormat.PDF }.forEach { book ->
+            try {
+                ensurePdfAnnotations(book.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("BookRepository", "Highlights stay out of a PDF file", failure)
+            }
+        }
+    }
+
+    /** The pages highlighted at the last writing stand behind the fingerprint. Null when they are unknown: an older version wrote it, or the file came from elsewhere. */
+    private fun writtenPages(book: Book): Set<Int>? = when (val saved = book.pdfAnnotationFingerprint) {
+        null -> emptySet()
+        else -> saved.substringAfter(PagesMark, "?").takeIf { it != "?" }?.split(',')?.mapNotNullTo(HashSet(), String::toIntOrNull)
     }
 
     private fun annotationFingerprint(quotes: List<Quote>): String {
@@ -3585,16 +3633,16 @@ open class BookRepository(
                 if (original.format != BookFormat.PDF) return@withContext original
                 val desired = original.quotes
                 val fingerprint = annotationFingerprint(desired)
-                if (original.pdfAnnotationFingerprint == fingerprint) return@withContext original
+                if (original.pdfAnnotationFingerprint?.substringBefore(PagesMark) == fingerprint) return@withContext original
                 val source = bookFileFor(original)
-                if (source == null || (original.pdfAnnotationFingerprint == null &&
+                if (source == null || (original.pdfAnnotationFingerprint.isNullOrEmpty() &&
                         desired.none { it.pdfSelection.isNotEmpty() })
                 ) return@withContext original
                 val target = File(booksDir, "$bookId-edit-${UUID.randomUUID()}.pdf")
                 var committed = false
                 var accepted = false
                 try {
-                    writePdfAnnotations!!.invoke(source, target, bookId, desired, pdfPasswords[bookId])
+                    writePdfAnnotations!!.invoke(source, target, bookId, desired, pdfPasswords[bookId], writtenPages(original))
                     val hash = ContentHash.of(target)
                     withContext(NonCancellable) {
                         mutateSnapshot(syncCurrentReadingsAfter = false) { before ->
@@ -3607,7 +3655,7 @@ open class BookRepository(
                                         fileName = target.name,
                                         contentHash = hash,
                                         sizeBytes = target.length(),
-                                        pdfAnnotationFingerprint = fingerprint,
+                                        pdfAnnotationFingerprint = fingerprint + PagesMark + desired.flatMap { quote -> quote.pdfSelection.map { it.pageIndex } }.toSortedSet().joinToString(","),
                                     )
                                 }
                             )
@@ -3617,7 +3665,7 @@ open class BookRepository(
                     }
                     if (committed) {
                         val current = bookById(bookId)
-                        if (current == null || current.pdfAnnotationFingerprint == annotationFingerprint(current.quotes)) {
+                        if (current == null || current.pdfAnnotationFingerprint?.substringBefore(PagesMark) == annotationFingerprint(current.quotes)) {
                             return@withContext current
                         }
                     }
@@ -3790,7 +3838,6 @@ open class BookRepository(
         forceFullRewrite: Boolean = false,
         transform: (Snapshot) -> Snapshot,
     ) = withContext(Dispatchers.IO) {
-        var libraryChanged = false
         writeMutex.withLock {
             val before = ensureLoadedSnapshotSuspend()
             if (isIndexCorrupted) {
@@ -3854,11 +3901,7 @@ open class BookRepository(
                 }
             }
 
-            libraryChanged = after.books != before.books || after.shelves != before.shelves
             publishSnapshot(after)
-        }
-        if (libraryChanged) {
-            requestWidgetRefresh()
         }
     }
 

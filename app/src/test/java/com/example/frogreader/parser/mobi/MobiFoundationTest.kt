@@ -5,7 +5,7 @@ import com.example.frogreader.data.parser.ResourceLimitKind
 import com.example.frogreader.data.parser.mobi.Exth
 import com.example.frogreader.data.parser.mobi.HuffCdicDecoder
 import com.example.frogreader.data.parser.mobi.MobiDoc
-import com.example.frogreader.data.parser.mobi.MobiDrmException
+import com.example.frogreader.data.parser.ProtectedBookException
 import com.example.frogreader.data.parser.mobi.PalmDocDecoder
 import com.example.frogreader.data.parser.mobi.PdbFile
 import com.example.frogreader.data.parser.mobi.TrailingEntries
@@ -114,7 +114,7 @@ class MobiHeadersTest {
 
     @Test
     fun `drm-protected book is rejected with the dedicated exception`() {
-        assertThrows(MobiDrmException::class.java) {
+        assertThrows(ProtectedBookException::class.java) {
             docWith(
                 MobiBuilder.record0(
                     compression = 2, textLength = 10, textRecords = 1, encryption = 2,

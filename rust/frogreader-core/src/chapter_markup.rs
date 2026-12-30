@@ -15,7 +15,10 @@ const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const MAX_TREE_BYTES: usize = 128 * 1024 * 1024;
-const MAX_XML_DEPTH: usize = 512;
+/// Below the depth at which the mappers stop, so that text lifted out of a deeper place is still read.
+const MAX_XML_DEPTH: usize = 240;
+/// html5ever looks through all open elements for every tag. A tree this deep is not a book any more.
+const MAX_OPEN_HTML_DEPTH: u32 = 10_000;
 const HTML_CHUNK_BYTES: usize = 64 * 1024;
 const DOCUMENT: usize = 0;
 
@@ -497,9 +500,57 @@ impl Arena {
         }
     }
 
-    fn finish(self, html: bool) -> Option<Document> {
+    /// Keeps an HTML tree within the depth the XML parser allows: what lies deeper moves up beside
+    /// its ancestor, in document order. Later passes walk the tree recursively.
+    fn limit_depth(&mut self) {
+        let mut depth = 0;
+        let mut node = DOCUMENT;
+        loop {
+            if depth == MAX_XML_DEPTH - 1 {
+                self.lift_children(node);
+            }
+            if let Some(child) = self.nodes[node].first_child {
+                node = child;
+                depth += 1;
+                continue;
+            }
+            while self.nodes[node].next_sibling.is_none() {
+                let Some(parent) = self.nodes[node].parent else {
+                    return;
+                };
+                node = parent;
+                depth -= 1;
+            }
+            node = self.nodes[node].next_sibling.expect("checked above");
+        }
+    }
+
+    /// Moves the first child element of `node`, and all that follows it, behind `node`.
+    fn lift_children(&mut self, node: usize) {
+        let Some(parent) = self.nodes[node].parent else {
+            return;
+        };
+        let after = self.nodes[node].next_sibling;
+        let mut next = self.nodes[node].first_child;
+        let mut lifting = false;
+        while let Some(child) = next {
+            next = self.nodes[child].next_sibling;
+            lifting |= matches!(
+                self.nodes[child].kind,
+                Kind::Element { .. } | Kind::Document
+            );
+            if lifting {
+                self.attach(child, parent, after);
+            }
+        }
+    }
+
+    fn finish(mut self, html: bool) -> Option<Document> {
         if self.exhausted {
             return None;
+        }
+        if html {
+            self.limit_depth();
         }
         let preindex = Preindex::build(&self.nodes)?;
         Some(Document {
@@ -1700,12 +1751,15 @@ impl HtmlHandle {
 
 struct HtmlSink {
     arena: RefCell<Arena>,
+    /// Depth of every node at the moment it was attached.
+    depths: RefCell<Vec<u32>>,
     templates: RefCell<Vec<(usize, usize)>>,
 }
 
 fn parse_html(text: &str) -> Option<Document> {
     let sink = HtmlSink {
         arena: RefCell::new(Arena::new()),
+        depths: RefCell::new(Vec::new()),
         templates: RefCell::new(Vec::new()),
     };
     let mut options = html5ever::ParseOpts::default();
@@ -1727,6 +1781,22 @@ fn parse_html(text: &str) -> Option<Document> {
 }
 
 impl HtmlSink {
+    /// False when the child would stand too deep.
+    fn note_depth(&self, parent: usize, child: &NodeOrText<HtmlHandle>) -> bool {
+        let NodeOrText::AppendNode(child) = child else {
+            return true;
+        };
+        let mut depths = self.depths.borrow_mut();
+        let depth = depths.get(parent).copied().unwrap_or(0) + 1;
+        if child.index != usize::MAX {
+            if depths.len() <= child.index {
+                depths.resize(child.index + 1, 0);
+            }
+            depths[child.index] = depth;
+        }
+        depth <= MAX_OPEN_HTML_DEPTH
+    }
+
     fn insert(&self, kind: Kind) -> HtmlHandle {
         HtmlHandle::leaf(self.arena.borrow_mut().insert(kind).unwrap_or(usize::MAX))
     }
@@ -1808,6 +1878,10 @@ impl TreeSink for HtmlSink {
     fn append(&self, parent: &Self::Handle, child: NodeOrText<Self::Handle>) {
         let mut arena = self.arena.borrow_mut();
         if !arena.exhausted {
+            if !self.note_depth(parent.index, &child) {
+                arena.exhausted = true;
+                return;
+            }
             append_html(&mut arena, parent.index, None, child);
         }
     }
@@ -1820,7 +1894,12 @@ impl TreeSink for HtmlSink {
     ) {
         let mut arena = self.arena.borrow_mut();
         if !arena.exhausted {
-            if let Some(parent) = arena.nodes[element.index].parent {
+            let parent = arena.nodes[element.index].parent;
+            if !self.note_depth(parent.unwrap_or(previous_element.index), &child) {
+                arena.exhausted = true;
+                return;
+            }
+            if let Some(parent) = parent {
                 append_html(&mut arena, parent, Some(element.index), child);
             } else {
                 append_html(&mut arena, previous_element.index, None, child);
@@ -1862,6 +1941,10 @@ impl TreeSink for HtmlSink {
         let mut arena = self.arena.borrow_mut();
         if !arena.exhausted {
             if let Some(parent) = arena.nodes[sibling.index].parent {
+                if !self.note_depth(parent, &child) {
+                    arena.exhausted = true;
+                    return;
+                }
                 append_html(&mut arena, parent, Some(sibling.index), child);
             }
         }
@@ -1946,6 +2029,80 @@ fn append_html(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paragraphs_of_blocks_never_closed_all_stay_within_reach_of_the_mapper() {
+        let source: String = (0..1_000).map(|n| format!("<div>text {n}")).collect();
+        let document = parse(&source, true).unwrap();
+        let texts = document
+            .nodes
+            .iter()
+            .filter(|node| matches!(&node.kind, Kind::Text(text) if text.starts_with("text ")))
+            .count();
+        assert_eq!(texts, 1_000);
+        let mut deepest = 0;
+        for mut index in 0..document.nodes.len() {
+            let mut depth = 0;
+            while let Some(parent) = document.nodes[index].parent {
+                index = parent;
+                depth += 1;
+            }
+            deepest = deepest.max(depth);
+        }
+        assert!(deepest <= MAX_XML_DEPTH);
+    }
+
+    #[test]
+    fn a_tree_without_a_bottom_is_refused_instead_of_read_for_minutes() {
+        let started = std::time::Instant::now();
+        assert!(parse(&"<ol><li>".repeat(100_000), true).is_none());
+        assert!(started.elapsed().as_secs() < 60);
+    }
+
+    #[test]
+    fn html_trees_keep_the_xml_depth_and_the_order_of_text() {
+        let deep = |n: usize| {
+            let open: String = (0..n).map(|i| format!("<span>a{i} ")).collect();
+            let close: String = (0..n).rev().map(|i| format!("b{i} </span>")).collect();
+            format!("<p>{open}{close}</p>")
+        };
+        for n in [3, 600, 5_000] {
+            let doc = parse(&deep(n), true).unwrap();
+            let mut deepest = 0;
+            for mut node in 0..doc.nodes.len() {
+                let mut depth = 0;
+                while let Some(parent) = doc.nodes[node].parent {
+                    node = parent;
+                    depth += 1;
+                }
+                deepest = deepest.max(depth);
+            }
+            assert!(deepest <= MAX_XML_DEPTH, "{n} levels gave {deepest}");
+            let mut text = String::new();
+            let mut node = DOCUMENT;
+            'walk: loop {
+                if let Kind::Text(value) = &doc.nodes[node].kind {
+                    text.push_str(value);
+                }
+                if let Some(child) = doc.nodes[node].first_child {
+                    node = child;
+                    continue;
+                }
+                while doc.nodes[node].next_sibling.is_none() {
+                    match doc.nodes[node].parent {
+                        Some(parent) => node = parent,
+                        None => break 'walk,
+                    }
+                }
+                node = doc.nodes[node].next_sibling.unwrap();
+            }
+            let wanted: String = (0..n)
+                .map(|i| format!("a{i} "))
+                .chain((0..n).rev().map(|i| format!("b{i} ")))
+                .collect();
+            assert_eq!(text, wanted, "{n} levels");
+        }
+    }
 
     fn element<'a>(document: &'a Document, wanted: &str) -> &'a Node {
         document

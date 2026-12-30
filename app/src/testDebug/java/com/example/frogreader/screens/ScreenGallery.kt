@@ -110,6 +110,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             longClick("Dune")
             shot("15_continue_card_menu")
         },
+        "backup-problem" to { backupProblem(theme, app) },
         "removed" to {
             fun open() {
                 click("Profile")
@@ -788,6 +789,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
         "footnotes-book" to { footnotesInBook(app) },
         "figures" to { figures(app) },
         "genres" to { genreTags(theme) },
+        "library-trouble" to { libraryTrouble(theme) },
         "canvas" to { canvasBoard(theme) },
         "insights" to { allInsights(theme) },
         "personas" to { personas(theme) },

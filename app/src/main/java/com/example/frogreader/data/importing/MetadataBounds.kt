@@ -1,5 +1,6 @@
 package com.example.frogreader.data.importing
 
+import com.example.frogreader.data.db.withoutBrokenCharacters
 import com.example.frogreader.data.model.BookMetadata
 
 /**
@@ -26,7 +27,7 @@ internal fun BookMetadata.bounded(): BookMetadata = BookMetadata(
     description = description?.bounded(MAX_ABOUT_CHARS),
     language = language?.bounded(),
     additionalMetadata = if (additionalMetadata.size <= MAX_EXTRAS && additionalMetadata.all { (key, value) ->
-            key.length <= MAX_LINE_CHARS && value.length <= MAX_ABOUT_CHARS
+            key == key.bounded() && value == value.bounded(MAX_ABOUT_CHARS)
         }) additionalMetadata
     else additionalMetadata.entries.take(MAX_EXTRAS).associate { (key, value) -> key.bounded() to value.bounded(MAX_ABOUT_CHARS) },
 ).also {
@@ -37,12 +38,8 @@ internal fun BookMetadata.bounded(): BookMetadata = BookMetadata(
 /** The app keeps notes of its own next to what a book says about itself. A book must not be able to write them. */
 internal fun Map<String, String>.withoutOwnKeys(): Map<String, String> = filterKeys { !it.startsWith("frogreader.", ignoreCase = true) }
 
-/** Cut without leaving half of a character at the end. */
-internal fun String.bounded(max: Int = MAX_LINE_CHARS): String = when {
-    length <= max -> this
-    this[max - 1].isHighSurrogate() -> substring(0, max - 1)
-    else -> substring(0, max)
-}
+/** Cut without leaving half of a character at the end, and without what the database would garble. */
+internal fun String.bounded(max: Int = MAX_LINE_CHARS): String = (if (length <= max) this else substring(0, max)).withoutBrokenCharacters()
 
 /** All of them together make one line, so together they have to fit. */
 private fun List<String>.bounded(): List<String> {

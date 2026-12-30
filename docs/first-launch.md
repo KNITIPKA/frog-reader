@@ -74,7 +74,7 @@ A new installation records pending before any choices are persisted. An unfinish
 starts again at the next launch. Updating the version never resets that state.
 
 The activity reads preferences and checks the marker before resolving startup
-navigation. It waits for the setup to finish before handling file-manager or widget
+navigation. It waits for the setup to finish before handling file-manager
 intents, and keeps pending intent state across activity recreation. App lock stays ahead
 of the setup. Choices are a draft until Open library, which writes only what the setup
 asks about (bars, theme with its day and night pair, Material You, volume keys, and the reading mode if

@@ -32,6 +32,7 @@ pub(crate) const FB2_STATUS_ERR_IO: u8 = 3;
 pub(crate) const LIMIT_KIND_ENTRY_SIZE: u8 = 3; // ResourceLimitKind.ENTRY_SIZE
 pub(crate) const LIMIT_KIND_STRUCTURAL_DEPTH: u8 = 6; // ResourceLimitKind.STRUCTURAL_DEPTH
 
+const MAX_IDS_AT_ONE_NOTE: usize = 32;
 const INLINE_IMAGE_TAG: &str = "inlineImage";
 const INLINE_IMAGE_ALT_TAG: &str = "inlineImageAlt";
 const INLINE_CONTENT_TAG: &str = "androidx.compose.foundation.text.inlineContent";
@@ -2788,7 +2789,14 @@ impl ParserState {
     fn record_anchored_notes(&mut self, elements: &[Element], anchors: HashMap<String, usize>) {
         let mut starts: Vec<usize> = anchors.values().copied().collect();
         starts.sort_unstable();
+        let mut copies: HashMap<usize, usize> = HashMap::new();
         for (key, start) in anchors {
+            // Every id keeps a copy of its note; no real one stands under many.
+            let copies = copies.entry(start).or_default();
+            *copies += 1;
+            if *copies > MAX_IDS_AT_ONE_NOTE {
+                continue;
+            }
             let next = starts.partition_point(|&at| at <= start);
             let end = starts.get(next).copied().unwrap_or(elements.len());
             if start < end && !self.note_index.contains_key(&key) {

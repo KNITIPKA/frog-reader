@@ -7,4 +7,6 @@ import kotlinx.serialization.Serializable
 internal data class PdfAnnotationPayload(
     val bookId: String = "",
     val quotes: List<Quote> = emptyList(),
+    /** Pages that may still carry highlights of the last writing, null when nobody remembers. */
+    val writtenPages: Set<Int>? = null,
 )

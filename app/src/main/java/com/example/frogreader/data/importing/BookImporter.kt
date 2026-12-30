@@ -183,9 +183,9 @@ internal class BookImporter(private val store: ImportStore) {
 
     private fun removeUnpublished(book: Book) {
         arriving -= book.id
-        book.fileName?.let { File(store.booksDir, it).delete() }
+        book.fileName?.let { store.deleteAsset(File(store.booksDir, it)) }
         book.coverFileName?.let {
-            File(store.coversDir, it).delete()
+            store.deleteAsset(File(store.coversDir, it))
             store.recordCoverRemoved(it)
         }
     }
@@ -263,10 +263,10 @@ internal class BookImporter(private val store: ImportStore) {
         }
 
         existing.fileName?.takeIf { it != stored.name && it !in store.referencedQueueFiles() }
-            ?.let { File(store.booksDir, it).delete() }
+            ?.let { store.deleteAsset(File(store.booksDir, it)) }
         val retainedCovers = store.referencedCovers()
         previousCovers.filterNot { it in retainedCovers }.forEach {
-            File(store.coversDir, it).delete()
+            store.deleteAsset(File(store.coversDir, it))
             store.recordCoverRemoved(it)
         }
         store.purgeDerived(bookId)

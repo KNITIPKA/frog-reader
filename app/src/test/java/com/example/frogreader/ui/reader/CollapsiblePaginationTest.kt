@@ -380,7 +380,7 @@ class CollapsiblePaginationTest {
         assertEquals(listOf(0, 1, 2), visiblePages.flatMap { it.parts }.map { it.itemIndex })
 
         // PaginationSpec.key determinism, canonical ordering, and engine version bump.
-        assertEquals(36, LAYOUT_ENGINE_VERSION)
+        assertEquals(37, LAYOUT_ENGINE_VERSION)
         val baseSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = true)
         val hiddenPropsSpec = spec(toggledCollapsibleIds = emptySet(), showMarkdownProperties = false)
         val settingsHiddenPropsSpec = spec(settings = ReaderSettings(showMarkdownProperties = false))

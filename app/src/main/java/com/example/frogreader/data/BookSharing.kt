@@ -54,7 +54,7 @@ internal data class SharedBookFile(val file: File, val mimeType: String, val tit
 /** Shares a separate snapshot, so later edits/removal cannot change an attachment being sent. */
 internal object BookSharing {
     suspend fun prepare(repository: BookRepository, cacheDir: File, bookId: String): SharedBookFile = withContext(Dispatchers.IO) {
-        val book = repository.ensurePdfAnnotations(bookId) ?: throw IOException("Book no longer exists.")
+        val book = repository.withPdfAnnotationsIfPossible(bookId) ?: throw IOException("Book no longer exists.")
         val source = repository.bookFileFor(book) ?: throw IOException("Book file is missing.")
         val nativeLabel = runCatching { repository.metadataFileInfo(book).label }.getOrNull()
         val zippedFb2 = book.format == BookFormat.FB2 &&

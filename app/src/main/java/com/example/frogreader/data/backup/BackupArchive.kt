@@ -2,6 +2,7 @@ package com.example.frogreader.data.backup
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.frogreader.data.db.DatabaseBackupManager
+import com.example.frogreader.data.ContentHash
 import com.example.frogreader.data.db.DbJson
 import com.example.frogreader.data.model.BackupManifest
 import com.example.frogreader.data.model.BackupMode
@@ -10,16 +11,20 @@ import com.example.frogreader.data.parser.MarkdownBundleArchive
 import com.example.frogreader.data.parser.ResourceLimitException
 import com.example.frogreader.data.parser.ThrowingBoundedInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -48,6 +53,9 @@ object BackupArchive {
     internal const val BOOKS_DIR = "books/"
     internal const val COVERS_DIR = "covers/"
     internal const val FONTS_DIR = "fonts/"
+    internal const val BACKUP_SNAPSHOT = "frogreader-backup-snapshot-"
+    internal const val RESTORE_STAGE = "frogreader-restore-stage-"
+    private val RESTORED_NAME = Regex("^(restore-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-)+")
     private const val MAX_MANIFEST_BYTES = 64L * 1024
     private const val MAX_SETTINGS_BYTES = 8L * 1024 * 1024
 
@@ -78,6 +86,44 @@ object BackupArchive {
         val restoredFonts: Set<String>,
     )
 
+    /** The library as it was at one moment: its database copied, its files only listed. */
+    class Prepared internal constructor(
+        internal val database: File,
+        internal val export: DatabaseBackupManager.SnapshotExportResult,
+        internal val fonts: List<File>,
+    ) : Closeable {
+        override fun close() {
+            database.delete()
+        }
+    }
+
+    /** The quick part of a backup, the only one the library has to stand still for. */
+    suspend fun prepare(
+        filesRoot: File,
+        mode: BackupMode,
+        booksDir: File? = File(filesRoot, "books"),
+        fontsDir: File? = File(filesRoot, "fonts"),
+    ): Prepared = withContext(Dispatchers.IO) {
+        val snapshot = Files.createTempFile(BACKUP_SNAPSHOT, ".db").toFile()
+        try {
+            val export = DatabaseBackupManager.exportSnapshot(filesRoot, snapshot, fontsDir)
+            if (mode == BackupMode.FULL) {
+                for (asset in export.assets) {
+                    val name = asset.fileName?.takeIf(::isBundleName) ?: continue
+                    val file = booksDir?.let { root -> safeName(name)?.let { File(root, it) } }
+                    if (file == null || !file.isFile) throw missingBundle(asset.id)
+                    if (file.length() > MarkdownBundleArchive.MAX_ARCHIVE_BYTES) {
+                        throw BackupFormatException("Markdown bundle for ${asset.id} exceeds the size limit.")
+                    }
+                }
+            }
+            Prepared(snapshot, export, fontsDir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty())
+        } catch (failure: Throwable) {
+            snapshot.delete()
+            throw failure
+        }
+    }
+
     /**
      * Exports a complete `DATA` or `FULL` backup archive from [filesRoot] into [out].
      */
@@ -92,93 +138,99 @@ object BackupArchive {
         coversDir: File? = File(filesRoot, "covers"),
         fontsDir: File? = File(filesRoot, "fonts"),
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ) = prepare(filesRoot, mode, booksDir, fontsDir).use { prepared ->
+        write(out, prepared, settings, mode, appVersion, createdAtMillis, booksDir, coversDir, fontsDir, onProgress)
+    }
+
+    /** The library files [write] is going to copy. Fonts are not deleted through the library. */
+    internal fun files(prepared: Prepared, mode: BackupMode, booksDir: File, coversDir: File): Set<File> = buildSet {
+        val export = prepared.export
+        fun add(dir: File, name: String?) { name?.let(::safeName)?.let { add(File(dir, it)) } }
+        export.logCoverFileNames.forEach { add(coversDir, it) }
+        if (mode == BackupMode.FULL) export.assets.forEach {
+            add(booksDir, it.fileName)
+            add(coversDir, it.coverFileName)
+        }
+    }
+
+    /** Copies what [prepare] listed. The files must be kept from deletion until this ends. */
+    suspend fun write(
+        out: OutputStream,
+        prepared: Prepared,
+        settings: BackupSettings,
+        mode: BackupMode,
+        appVersion: String,
+        createdAtMillis: Long,
+        booksDir: File?,
+        coversDir: File?,
+        fontsDir: File?,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ) = withContext(Dispatchers.IO) {
-        val tempSnapshot = Files.createTempFile("frogreader-backup-snapshot-", ".db").toFile()
-        try {
-            val export = DatabaseBackupManager.exportSnapshot(
-                filesRoot = filesRoot,
-                snapshotDbFile = tempSnapshot,
-                fontsDir = fontsDir,
-            )
-            val portableSettings = settings.copy(
-                reader = settings.reader.relativizeCustomFontPaths(fontsDir),
-            )
-            if (mode == BackupMode.FULL) {
-                for (asset in export.assets) {
-                    val name = asset.fileName?.takeIf(::isBundleName) ?: continue
-                    val file = booksDir?.let { root -> safeName(name)?.let { File(root, it) } }
-                    if (file == null || !file.isFile) throw missingBundle(asset.id)
-                    if (file.length() > MarkdownBundleArchive.MAX_ARCHIVE_BYTES) {
-                        throw BackupFormatException("Markdown bundle for ${asset.id} exceeds the size limit.")
+        val export = prepared.export
+        val portableSettings = settings.copy(
+            reader = settings.reader.relativizeCustomFontPaths(fontsDir),
+        )
+        val manifest = BackupManifest(
+            formatVersion = BackupManifest.FORMAT_VERSION,
+            appVersion = appVersion,
+            createdAtMillis = createdAtMillis,
+            mode = mode,
+            bookCount = export.bookCount,
+            quoteCount = export.quoteCount,
+            readingQueueCount = export.readingQueueCount,
+            readingLogCount = export.readingLogCount,
+        )
+
+        ZipOutputStream(out.buffered()).use { zip ->
+            // Manifest first so `readManifest` inspects large archives in O(1) without unpacking.
+            zip.putText(MANIFEST, json.encodeToString(BackupManifest.serializer(), manifest))
+            zip.putFile(DATABASE, prepared.database)
+            zip.putText(SETTINGS, json.encodeToString(BackupSettings.serializer(), portableSettings))
+
+            // User-imported custom fonts are small and irreplaceable: pack in both DATA and FULL modes.
+            val writtenFonts = HashSet<String>()
+            prepared.fonts.forEach { fontFile ->
+                val safe = safeName(fontFile.name) ?: return@forEach
+                // A font removed since is one the user no longer wants.
+                if (fontFile.isFile && writtenFonts.add(safe)) {
+                    zip.putFile("$FONTS_DIR$safe", fontFile)
+                }
+            }
+
+            // Reading Log art includes irreplaceable photos, so DATA archives retain it too.
+            val writtenCovers = HashSet<String>()
+            if (coversDir != null) {
+                for (coverName in export.logCoverFileNames) {
+                    val safe = safeName(coverName) ?: continue
+                    val file = File(coversDir, safe)
+                    if (file.isFile && writtenCovers.add(safe)) {
+                        zip.putFile("$COVERS_DIR$safe", file)
                     }
                 }
             }
-            val manifest = BackupManifest(
-                formatVersion = BackupManifest.FORMAT_VERSION,
-                appVersion = appVersion,
-                createdAtMillis = createdAtMillis,
-                mode = mode,
-                bookCount = export.bookCount,
-                quoteCount = export.quoteCount,
-                readingQueueCount = export.readingQueueCount,
-                readingLogCount = export.readingLogCount,
-            )
 
-            ZipOutputStream(out.buffered()).use { zip ->
-                // Manifest first so `readManifest` inspects large archives in O(1) without unpacking.
-                zip.putText(MANIFEST, json.encodeToString(BackupManifest.serializer(), manifest))
-                zip.putFile(DATABASE, tempSnapshot)
-                zip.putText(SETTINGS, json.encodeToString(BackupSettings.serializer(), portableSettings))
-
-                // User-imported custom fonts are small and irreplaceable: pack in both DATA and FULL modes.
-                val writtenFonts = HashSet<String>()
-                fontsDir?.listFiles()
-                    ?.filter { it.isFile }
-                    ?.sortedBy { it.name }
-                    ?.forEach { fontFile ->
-                        val safe = safeName(fontFile.name) ?: return@forEach
-                        if (writtenFonts.add(safe)) {
-                            zip.putFile("$FONTS_DIR$safe", fontFile)
-                        }
-                    }
-
-                // Reading Log art includes irreplaceable photos, so DATA archives retain it too.
-                val writtenCovers = HashSet<String>()
-                if (coversDir != null) {
-                    for (coverName in export.logCoverFileNames) {
-                        val safe = safeName(coverName) ?: continue
-                        val file = File(coversDir, safe)
-                        if (file.isFile && writtenCovers.add(safe)) {
-                            zip.putFile("$COVERS_DIR$safe", file)
-                        }
-                    }
-                }
-
-                if (mode != BackupMode.FULL) {
-                    onProgress(export.bookCount, export.bookCount)
-                    return@use
-                }
-
-                export.assets.forEachIndexed { index, asset ->
-                    asset.fileName?.let(::safeName)?.let { safeBookName ->
-                        val file = booksDir?.let { File(it, safeBookName) }
-                        if (file != null && file.isFile) {
-                            val ext = file.extension.takeIf { it.isNotBlank() }
-                            val entryFileName = if (ext != null) "${asset.id}.$ext" else asset.id
-                            zip.putFile("$BOOKS_DIR$entryFileName", file)
-                        }
-                    }
-                    asset.coverFileName?.let(::safeName)?.let { safeCoverName ->
-                        val file = coversDir?.let { File(it, safeCoverName) }
-                        if (file != null && file.isFile && writtenCovers.add(safeCoverName)) {
-                            zip.putFile("$COVERS_DIR$safeCoverName", file)
-                        }
-                    }
-                    onProgress(index + 1, export.assets.size)
-                }
+            if (mode != BackupMode.FULL) {
+                onProgress(export.bookCount, export.bookCount)
+                return@use
             }
-        } finally {
-            tempSnapshot.delete()
+
+            export.assets.forEachIndexed { index, asset ->
+                asset.fileName?.let(::safeName)?.let { safeBookName ->
+                    val file = booksDir?.let { File(it, safeBookName) }
+                    if (file != null && file.isFile) {
+                        val ext = file.extension.takeIf { it.isNotBlank() }
+                        val entryFileName = if (ext != null) "${asset.id}.$ext" else asset.id
+                        zip.putFile("$BOOKS_DIR$entryFileName", file)
+                    }
+                }
+                asset.coverFileName?.let(::safeName)?.let { safeCoverName ->
+                    val file = coversDir?.let { File(it, safeCoverName) }
+                    if (file != null && file.isFile && writtenCovers.add(safeCoverName)) {
+                        zip.putFile("$COVERS_DIR$safeCoverName", file)
+                    }
+                }
+                onProgress(index + 1, export.assets.size)
+            }
         }
     }
 
@@ -328,7 +380,9 @@ object BackupArchive {
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
         beforeCommit: suspend (BackupSettings?) -> Unit = {},
     ): RestoredArchive = withContext(Dispatchers.IO) {
-        val stagingDir = Files.createTempDirectory("frogreader-restore-stage-").toFile()
+        val stagingDir = Files.createTempDirectory(RESTORE_STAGE).toFile()
+        val created = ArrayList<File>()
+        var committed = false
         try {
             val staged = read(
                 input = input,
@@ -341,26 +395,31 @@ object BackupArchive {
 
             // Never overwrite live assets. A failed or interrupted restore leaves all previous
             // bytes intact; colliding names are rebased in the staged database and settings.
-            val bookNames = copyDirectoryFiles(File(stagingDir, "books"), booksDir)
-            val coverNames = copyDirectoryFiles(File(stagingDir, "covers"), coversDir)
-            val fontNames = copyDirectoryFiles(File(stagingDir, "fonts"), fontsDir)
+            val bookNames = moveFiles(File(stagingDir, "books"), booksDir, created)
+            val coverNames = moveFiles(File(stagingDir, "covers"), coversDir, created)
+            val fontNames = moveFiles(File(stagingDir, "fonts"), fontsDir, created)
             val restoredBookFiles = staged.restoredBookFiles.mapValues { (_, name) -> bookNames[name] ?: name }
             val rebasedSettings = staged.settings?.let { raw ->
                 raw.copy(reader = raw.reader.rebaseCustomFontPaths(fontsDir, fontNames))
             }
 
-            val counts = DatabaseBackupManager.restoreStagedIntoLive(
-                targetFilesRoot = targetFilesRoot,
-                stagedDbFile = staged.stagedDbFile,
-                booksDir = booksDir,
-                coversDir = coversDir,
-                fontsDir = fontsDir,
-                restoredBookFiles = restoredBookFiles,
-                restoredCoverFiles = coverNames,
-                restoredFontFiles = fontNames,
-                reconcileFiles = reconcileFiles,
-                beforeCommit = { beforeCommit(rebasedSettings) },
-            )
+            ensureActive()
+            // From here on a cancellation could no longer tell whether the new library is in place.
+            val counts = withContext(NonCancellable) {
+                DatabaseBackupManager.restoreStagedIntoLive(
+                    targetFilesRoot = targetFilesRoot,
+                    stagedDbFile = staged.stagedDbFile,
+                    booksDir = booksDir,
+                    coversDir = coversDir,
+                    fontsDir = fontsDir,
+                    restoredBookFiles = restoredBookFiles,
+                    restoredCoverFiles = coverNames,
+                    restoredFontFiles = fontNames,
+                    reconcileFiles = reconcileFiles,
+                    beforeCommit = { beforeCommit(rebasedSettings) },
+                )
+            }
+            committed = true
 
             RestoredArchive(
                 manifest = staged.manifest,
@@ -371,21 +430,33 @@ object BackupArchive {
                 restoredFonts = staged.restoredFonts.mapTo(linkedSetOf()) { fontNames[it] ?: it },
             )
         } finally {
+            if (!committed) created.forEach { it.delete() }
             stagingDir.deleteRecursively()
         }
     }
 
-    private fun copyDirectoryFiles(fromDir: File, toDir: File?): Map<String, String> {
+    /** Moves, so that restoring needs room for the library once. [created] gets every new file. */
+    private fun moveFiles(fromDir: File, toDir: File?, created: MutableList<File>): Map<String, String> {
         if (toDir == null || !fromDir.isDirectory) return emptyMap()
         val files = fromDir.listFiles()?.filter { it.isFile } ?: return emptyMap()
         toDir.mkdirs()
         return files.associate { file ->
-            val target = if (File(toDir, file.name).exists()) {
-                File(toDir, "restore-${UUID.randomUUID()}-${file.name}")
-            } else File(toDir, file.name)
-            // CREATE_NEW refuses a racing writer instead of truncating its file.
-            Files.copy(file.toPath(), target.toPath())
-            FileOutputStream(target, true).use { it.fd.sync() }
+            val present = File(toDir, file.name)
+            if (present.isFile && present.length() == file.length() && ContentHash.of(present) == ContentHash.of(file)) {
+                return@associate file.name to present.name
+            }
+            // Restoring again must not make the name longer each time.
+            val plain = file.name.replace(RESTORED_NAME, "")
+            val target = if (present.exists()) File(toDir, "restore-${UUID.randomUUID()}-$plain") else present
+            FileOutputStream(file, true).use { it.fd.sync() }
+            created += target
+            // Without REPLACE_EXISTING a racing writer keeps its file.
+            try {
+                Files.move(file.toPath(), target.toPath())
+            } catch (taken: FileAlreadyExistsException) {
+                created -= target
+                throw taken
+            }
             file.name to target.name
         }
     }

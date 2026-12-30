@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,6 +55,8 @@ internal object SvgRasterDiskCache {
     internal val svgWorkerDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private val workScope = CoroutineScope(SupervisorJob() + svgWorkerDispatcher)
+    /** Drawings given up on. They would hold up all others again each time they come into view. */
+    internal val refused: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val inFlightWrites = ConcurrentHashMap.newKeySet<String>()
     private val inFlightDecodes = ConcurrentHashMap<String, Deferred<DecodeResult?>>()
     private val writesSinceTrim = AtomicInteger(0)
@@ -266,7 +269,16 @@ internal class CachedSvgDecoder(
                     )
                 }
             }
-            val decoded = delegate.decode() ?: return@decodeCoalesced null
+            if (cacheKey in SvgRasterDiskCache.refused || !SvgWeight.isDrawable(source.source().peek().readByteArray())) {
+                runCatching { source.close() }
+                throw IOException("This drawing repeats itself too many times")
+            }
+            val decoded = try {
+                delegate.decode() ?: return@decodeCoalesced null
+            } catch (endless: EndlessDrawingException) {
+                cacheKey?.let(SvgRasterDiskCache.refused::add)
+                throw endless
+            }
             val bitmap = (decoded.image as? BitmapImage)?.bitmap
             if (bitmap != null) {
                 runCatching { bitmap.prepareToDraw() }
@@ -287,7 +299,7 @@ internal class CachedSvgDecoder(
 
     class Factory(
         private val cacheDirProvider: () -> File,
-        private val delegateFactory: SvgDecoder.Factory = SvgDecoder.Factory(),
+        private val delegateFactory: SvgDecoder.Factory = SvgDecoder.Factory(parser = PatientSvgParser()),
         private val writeAsync: Boolean = true,
     ) : Decoder.Factory {
         override fun create(

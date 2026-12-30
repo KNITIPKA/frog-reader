@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.frogreader.BuildConfig
 import com.example.frogreader.R
 import com.example.frogreader.data.AppLockDelay
 import com.example.frogreader.data.AppSettings
@@ -340,7 +341,11 @@ internal fun PrivacySettingsPage(
                 }
             }
         }
-        SettingsHelper(stringResource(R.string.settings_privacy_helper))
+        SettingsHelper(
+            stringResource(
+                if (BuildConfig.GITHUB_UPDATES) R.string.settings_privacy_helper_updates else R.string.settings_privacy_helper,
+            ),
+        )
     }
 }
 

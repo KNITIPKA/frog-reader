@@ -536,6 +536,8 @@ fun TableBlock(
     itemIndex: Int = -1,
     /** Available viewport width for bounded horizontal scrolling on wide tables. */
     viewportWidthPx: Int = layout.tableWidthPx,
+    /** False for a piece of a table that is scrolled sideways as a whole. */
+    sideScroll: Boolean = true,
 ) {
     val density = LocalDensity.current
     val stacked = layout.stackedCellHeightsPx != null
@@ -636,11 +638,6 @@ fun TableBlock(
             )
         }
     }
-    val needsHorizontalScroll = table.allowHorizontalScroll &&
-        !stacked &&
-        viewportWidthPx > 0 &&
-        layout.tableWidthPx > viewportWidthPx
-
     val tableGridContent: @Composable (Modifier) -> Unit = { gridModifier ->
     Layout(
         modifier = gridModifier.drawBehind {
@@ -853,75 +850,91 @@ fun TableBlock(
     }
     }
 
-    if (needsHorizontalScroll) {
-        val scrollState = rememberScrollState()
-        val viewportWidthDp = with(density) { viewportWidthPx.toDp() }
-        val fadeWidthDp = 18.dp
-        val indicatorTrackColor = colors.track
-        val indicatorThumbColor = colors.secondaryText
-        Box(
-            modifier = modifier
-                .width(viewportWidthDp)
-                .clipToBounds()
-                .drawWithContent {
-                    drawContent()
-                    val fadePx = fadeWidthDp.toPx().coerceAtMost(size.width * 0.25f)
-                    if (scrollState.canScrollForward && fadePx > 1f) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, surroundingBackground),
-                                startX = size.width - fadePx,
-                                endX = size.width,
-                            ),
-                            topLeft = Offset(size.width - fadePx, 0f),
-                            size = Size(fadePx, size.height),
-                        )
-                    }
-                    if (scrollState.canScrollBackward && fadePx > 1f) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(surroundingBackground, Color.Transparent),
-                                startX = 0f,
-                                endX = fadePx,
-                            ),
-                            topLeft = Offset(0f, 0f),
-                            size = Size(fadePx, size.height),
-                        )
-                    }
-                    val maxScroll = scrollState.maxValue
-                    if (maxScroll > 0 && maxScroll < Int.MAX_VALUE && size.width > 0f && size.height > 2.dp.toPx()) {
-                        val barHeight = 2.dp.toPx()
-                        val barTop = size.height - barHeight
-                        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
-                        drawRoundRect(
-                            color = indicatorTrackColor,
-                            topLeft = Offset(0f, barTop),
-                            size = Size(size.width, barHeight),
-                            cornerRadius = corner,
-                        )
-                        val totalSpan = (size.width + maxScroll.toFloat()).coerceAtLeast(size.width)
-                        val thumbWidth = (size.width * (size.width / totalSpan))
-                            .coerceIn(24.dp.toPx().coerceAtMost(size.width), size.width)
-                        val progress = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
-                        val thumbLeft = (size.width - thumbWidth) * progress
-                        drawRoundRect(
-                            color = indicatorThumbColor,
-                            topLeft = Offset(thumbLeft, barTop),
-                            size = Size(thumbWidth, barHeight),
-                            cornerRadius = corner,
-                        )
-                    }
-                },
-        ) {
-            tableGridContent(
-                Modifier.horizontalScroll(
-                    state = scrollState,
-                    enabled = scrollState.maxValue > 0,
-                ),
-            )
-        }
+    if (sideScroll && needsTableSideScroll(table, layout, viewportWidthPx)) {
+        TableSideScroll(viewportWidthPx, colors, surroundingBackground, modifier, tableGridContent)
     } else {
         tableGridContent(modifier)
+    }
+}
+
+internal fun needsTableSideScroll(table: ContentElement.Table, layout: TableLayout, viewportWidthPx: Int): Boolean =
+    table.allowHorizontalScroll && layout.stackedCellHeightsPx == null && viewportWidthPx > 0 && layout.tableWidthPx > viewportWidthPx
+
+/** A window onto a table wider than the page, with faded edges and a mark of the place. */
+@Composable
+internal fun TableSideScroll(
+    viewportWidthPx: Int,
+    colors: ReaderColors,
+    surroundingBackground: Color,
+    modifier: Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val viewportWidthDp = with(density) { viewportWidthPx.toDp() }
+    val fadeWidthDp = 18.dp
+    val indicatorTrackColor = colors.track
+    val indicatorThumbColor = colors.secondaryText
+    Box(
+        modifier = modifier
+            .width(viewportWidthDp)
+            .clipToBounds()
+            .drawWithContent {
+                drawContent()
+                val fadePx = fadeWidthDp.toPx().coerceAtMost(size.width * 0.25f)
+                if (scrollState.canScrollForward && fadePx > 1f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, surroundingBackground),
+                            startX = size.width - fadePx,
+                            endX = size.width,
+                        ),
+                        topLeft = Offset(size.width - fadePx, 0f),
+                        size = Size(fadePx, size.height),
+                    )
+                }
+                if (scrollState.canScrollBackward && fadePx > 1f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(surroundingBackground, Color.Transparent),
+                            startX = 0f,
+                            endX = fadePx,
+                        ),
+                        topLeft = Offset(0f, 0f),
+                        size = Size(fadePx, size.height),
+                    )
+                }
+                val maxScroll = scrollState.maxValue
+                if (maxScroll > 0 && maxScroll < Int.MAX_VALUE && size.width > 0f && size.height > 2.dp.toPx()) {
+                    val barHeight = 2.dp.toPx()
+                    val barTop = size.height - barHeight
+                    val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+                    drawRoundRect(
+                        color = indicatorTrackColor,
+                        topLeft = Offset(0f, barTop),
+                        size = Size(size.width, barHeight),
+                        cornerRadius = corner,
+                    )
+                    val totalSpan = (size.width + maxScroll.toFloat()).coerceAtLeast(size.width)
+                    val thumbWidth = (size.width * (size.width / totalSpan))
+                        .coerceIn(24.dp.toPx().coerceAtMost(size.width), size.width)
+                    val progress = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                    val thumbLeft = (size.width - thumbWidth) * progress
+                    drawRoundRect(
+                        color = indicatorThumbColor,
+                        topLeft = Offset(thumbLeft, barTop),
+                        size = Size(thumbWidth, barHeight),
+                        cornerRadius = corner,
+                    )
+                }
+            },
+    ) {
+        content(
+            Modifier.horizontalScroll(
+                state = scrollState,
+                enabled = scrollState.maxValue > 0,
+            ),
+        )
     }
 }
 

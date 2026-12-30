@@ -10,7 +10,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
 
@@ -146,15 +145,19 @@ class ReaderSettingsWriterTest {
     }
 
     @Test
-    fun `failed write releases pending state instead of keeping an unsaved choice`() {
-        lateinit var writer: ReaderSettingsWriter
-        assertThrows(IOException::class.java) {
-            runTest {
-                writer = ReaderSettingsWriter(this) { throw IOException("Cannot save settings") }
-                writer.update(ReaderSettings()) { it.copy(pageTurnAnimation = PageTurnAnimation.PAGE_CURL) }
-                runCurrent()
-            }
+    fun `failed write goes back to the stored choice and the next one is saved`() = runTest {
+        var full = true
+        val saved = mutableListOf<PageTurnAnimation>()
+        val writer = ReaderSettingsWriter(this) {
+            if (full) throw IOException("Cannot save settings")
+            saved += it.pageTurnAnimation
         }
+        writer.update(ReaderSettings()) { it.copy(pageTurnAnimation = PageTurnAnimation.PAGE_CURL) }
+        runCurrent()
         assertNull(writer.pending.value)
+        full = false
+        writer.update(ReaderSettings()) { it.copy(pageTurnAnimation = PageTurnAnimation.PAGE_CURL) }
+        runCurrent()
+        assertEquals(listOf(PageTurnAnimation.PAGE_CURL), saved)
     }
 }
