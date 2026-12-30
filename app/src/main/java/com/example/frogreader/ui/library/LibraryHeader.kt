@@ -86,7 +86,8 @@ internal fun LibraryHeader(
                 exit = FrogMotion.fold(),
             ) {
                 Box(
-                    modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                    // The gap the header keeps between its own rows, so the notice stands evenly between them.
+                    modifier = Modifier.padding(bottom = 12.dp),
                 ) {
                     lastBanner?.invoke()
                 }

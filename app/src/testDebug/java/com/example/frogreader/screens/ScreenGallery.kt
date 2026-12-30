@@ -111,6 +111,7 @@ abstract class ScreenGallery(private val theme: AppTheme) {
             shot("15_continue_card_menu")
         },
         "backup-problem" to { backupProblem(theme, app) },
+        "updates" to { updates(theme) },
         "removed" to {
             fun open() {
                 click("Profile")

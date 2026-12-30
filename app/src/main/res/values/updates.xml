@@ -52,14 +52,13 @@
     <string name="updates_notification_ready_title">Update ready to install</string>
     <string name="updates_notification_ready_body">FrogReader %1$s is downloaded and verified. Tap to install.</string>
     <string name="updates_download_size">Download · %1$s</string>
-    <string name="updates_installed_detail">Installed · %1$s</string>
+    <string name="updates_installed_detail">You have %1$s</string>
     <string name="updates_expanded">Expanded</string>
     <string name="updates_collapsed">Collapsed</string>
     <plurals name="updates_releases_count">
         <item quantity="one">%1$d new release</item>
         <item quantity="other">%1$d new releases</item>
     </plurals>
-    <string name="updates_version_transition_cd">Update from %1$s to %2$s</string>
     <string name="updates_badge_latest">Latest</string>
     <string name="updates_badge_prerelease">Pre-release</string>
     <string name="updates_badge_installed">Installed</string>
@@ -68,16 +67,11 @@
     <string name="updates_category_performance">Performance</string>
     <string name="updates_category_improvements">Improvements</string>
     <string name="updates_category_other">Other</string>
-    <string name="updates_chip_new">%1$d new</string>
-    <string name="updates_chip_fixes">%1$d fixes</string>
-    <string name="updates_chip_perf">%1$d performance</string>
-    <string name="updates_chip_improvements">%1$d improved</string>
-    <string name="updates_chip_other">%1$d other</string>
     <string name="updates_show_all">Show all (%1$d)</string>
     <string name="updates_show_less">Show less</string>
     <string name="updates_timeline_title">Release history</string>
     <string name="updates_settings_section">Update settings</string>
-    <string name="updates_up_to_date_detail">You are running the latest version of FrogReader (%1$s).</string>
+    <string name="updates_up_to_date_detail">This is the latest version.</string>
     <string name="updates_banner_downloading">Downloading · %1$d%%</string>
     <string name="updates_banner_verifying">Verifying update…</string>
     <string name="updates_banner_installing">Installing update…</string>

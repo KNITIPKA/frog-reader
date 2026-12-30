@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,14 +47,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -88,6 +84,7 @@ import com.example.frogreader.ui.motion.Unfolding
 import com.example.frogreader.ui.motion.rememberLast
 import com.example.frogreader.ui.motion.LocalFrogHaptics
 import com.example.frogreader.ui.motion.turnedWhen
+import com.example.frogreader.ui.pluralText
 import com.example.frogreader.ui.theme.problemSurface
 import java.text.DateFormat
 import java.util.Date
@@ -209,8 +206,6 @@ internal fun UpdateSettingsPage(
         else -> UpdatePageMode.STATUS
     }
 
-    val colors = MaterialTheme.colorScheme
-
     val offer = primaryUpdate.takeIf { pageMode == UpdatePageMode.OFFER }
 
     Box(Modifier.fillMaxSize()) {
@@ -267,7 +262,7 @@ internal fun UpdateSettingsPage(
                 }
             }
 
-            Unfolding(pageMode != UpdatePageMode.ACTIVE_TRANSFER, gap = 16.dp) {
+            Unfolding(pageMode != UpdatePageMode.ACTIVE_TRANSFER, gap = 24.dp) {
                 UpdateSettingsCard(
                     state = state,
                     onCheck = onCheck,
@@ -281,15 +276,6 @@ internal fun UpdateSettingsPage(
                 DebugUpdateLabCard(
                     state = state,
                     debugControls = debugControls,
-                )
-            }
-
-            Unfolding(pageMode == UpdatePageMode.OFFER && state.installedVersion.isNotBlank(), gap = 16.dp) {
-                Text(
-                    text = stringResource(R.string.updates_installed_detail, state.installedVersion),
-                    modifier = Modifier.padding(start = 8.dp),
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
                 )
             }
 
@@ -348,7 +334,6 @@ private fun OfferDetailsSection(
     onInstall: () -> Unit,
     onDownload: (GitHubUpdate) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val headerLabel = when (transfer) {
         is UpdateTransfer.Ready -> R.string.updates_ready
         is UpdateTransfer.Failed -> R.string.updates_banner_failed
@@ -356,35 +341,25 @@ private fun OfferDetailsSection(
     }
     val timelineEntries = remember(update) { buildTimelineItems(update) }
     val newReleases = remember(update.releases) { update.releases.filter { !it.isInstalled } }
-    val releaseCount = if (newReleases.isNotEmpty()) newReleases.size else 1
-    val categoryCounts = remember(update, newReleases) {
-        aggregateCategoryCounts(
-            if (newReleases.isNotEmpty()) newReleases.map { it.notes } else listOf(update.notes),
-        )
-    }
-    val fromVersion = state.installedVersion.ifBlank {
-        if (state.installedVersionCode > 0L) "v${state.installedVersionCode}" else ""
-    }
-    val toVersion = update.versionName.ifBlank { update.title }
+    val date = remember(update.publishedAt) { formatReleaseDate(update.publishedAt) }
+    val releases = if (newReleases.size > 1) pluralText(R.plurals.updates_releases_count, newReleases.size, newReleases.size) else null
     val isReadyAndVerified = transfer is UpdateTransfer.Ready && hasInstallPermission && transfer.installError == null
     val needsInlineCallout = (transfer is UpdateTransfer.Ready && !isReadyAndVerified) ||
         transfer is UpdateTransfer.Failed
 
     Column {
-        SettingsCard {
-            ReleaseHeading(
-                label = stringResource(headerLabel),
-                title = update.title,
-                detail = formatReleaseDate(update.publishedAt),
-                verifiedBadge = if (isReadyAndVerified) {
-                    stringResource(R.string.updates_verified_ready)
-                } else {
-                    null
-                },
-                badgeContainer = colors.primaryContainer,
-                badgeContent = colors.onPrimaryContainer,
-            )
-        }
+        UpdateHero(
+            label = stringResource(headerLabel),
+            title = update.title,
+            detail = listOfNotNull(date, releases).joinToString(" · "),
+            look = when (transfer) {
+                is UpdateTransfer.Ready -> if (transfer.installError == null) FrogLook.CHECKS else FrogLook.CROSSES
+                is UpdateTransfer.Failed -> FrogLook.CROSSES
+                else -> FrogLook.STARS
+            },
+            installed = state.installedVersion.takeIf { it.isNotBlank() }?.let { stringResource(R.string.updates_installed_detail, it) },
+            verifiedBadge = if (isReadyAndVerified) stringResource(R.string.updates_verified_ready) else null,
+        )
 
         Unfolding(needsInlineCallout, gap = 16.dp) {
             rememberLast(transfer.takeIf { needsInlineCallout })?.let { transfer ->
@@ -401,20 +376,12 @@ private fun OfferDetailsSection(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        VersionTransitionCard(
-            fromVersion = fromVersion,
-            toVersion = toVersion,
-            releaseCount = releaseCount,
-            categoryCounts = categoryCounts,
-        )
-
         if (timelineEntries.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (timelineEntries.size > 1) {
+                Spacer(Modifier.height(24.dp))
                 SettingsSectionLabel(stringResource(R.string.updates_timeline_title))
-                ReleaseTimelineList(releases = timelineEntries)
-            }
+            } else Spacer(Modifier.height(12.dp))
+            ReleaseTimelineList(releases = timelineEntries)
         }
     }
 }
@@ -431,36 +398,22 @@ private fun StatusOverviewSection(
         state.check == UpdateCheckStatus.RATE_LIMITED
 
     Column {
-        SettingsCard {
-            val headingLabel = when (state.check) {
-                UpdateCheckStatus.CHECKING -> stringResource(R.string.updates_checking)
-                UpdateCheckStatus.UP_TO_DATE -> stringResource(R.string.app_name)
-                else -> stringResource(R.string.updates_installed_version)
-            }
-            val headingTitle = when (state.check) {
-                UpdateCheckStatus.UP_TO_DATE -> stringResource(R.string.updates_current)
-                UpdateCheckStatus.CHECKING -> stringResource(R.string.updates_title)
-                else -> state.installedVersion.ifBlank { stringResource(R.string.updates_installed_version) }
-            }
-            val detail = when (state.check) {
-                UpdateCheckStatus.UP_TO_DATE -> state.installedVersion.takeIf { it.isNotBlank() }?.let {
-                    stringResource(R.string.updates_up_to_date_detail, it)
-                }
-                else -> state.installedVersion.takeIf { it.isNotBlank() }
-            }
-            ReleaseHeading(
-                label = headingLabel,
-                title = headingTitle,
-                detail = detail,
-            )
-            Unfolding(state.check == UpdateCheckStatus.CHECKING) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-                )
-            }
+        val headingLabel = when (state.check) {
+            UpdateCheckStatus.CHECKING -> stringResource(R.string.updates_checking)
+            UpdateCheckStatus.UP_TO_DATE -> stringResource(R.string.updates_current)
+            else -> stringResource(R.string.updates_installed_version)
         }
+        UpdateHero(
+            label = headingLabel,
+            title = state.installedVersion.ifBlank { stringResource(R.string.app_name) },
+            detail = if (state.check == UpdateCheckStatus.UP_TO_DATE) stringResource(R.string.updates_up_to_date_detail) else "",
+            look = when {
+                isError -> FrogLook.CROSSES
+                state.check == UpdateCheckStatus.CHECKING -> FrogLook.DOTS
+                state.check == UpdateCheckStatus.UP_TO_DATE -> FrogLook.CHECKS
+                else -> FrogLook.PLAIN
+            },
+        )
 
         Unfolding(isError && checkMessage != null, gap = 12.dp) {
             Surface(
@@ -821,70 +774,6 @@ private fun DebugUpdateLabCard(
 }
 
 @Composable
-private fun ReleaseHeading(
-    label: String,
-    title: String,
-    detail: String? = null,
-    verifiedBadge: String? = null,
-    badgeContainer: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer,
-    badgeContent: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onPrimaryContainer,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, top = 20.dp, end = 16.dp, bottom = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Swap(label, Modifier.fillMaxWidth(), Alignment.TopStart) {
-                Text(it, style = MaterialTheme.typography.labelLarge, color = colors.primary)
-            }
-            Swap(title, Modifier.fillMaxWidth().padding(top = 6.dp), Alignment.TopStart) {
-                Text(
-                    it,
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onSurface,
-                )
-            }
-            Unfolding(!detail.isNullOrEmpty(), gap = 6.dp) {
-                Swap(rememberLast(detail?.ifEmpty { null }).orEmpty(), Modifier.fillMaxWidth(), Alignment.TopStart) {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-            }
-            Unfolding(!verifiedBadge.isNullOrEmpty(), gap = 6.dp) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = badgeContainer,
-                    contentColor = badgeContent,
-                    tonalElevation = 0.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = frogIcon(R.drawable.ic_fr_circle_check),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = rememberLast(verifiedBadge).orEmpty(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    }
-                }
-            }
-        }
-        // The adaptive launcher artwork has transparent safety margins around the frog.
-        Image(painterResource(R.mipmap.ic_frogus_foreground), null, Modifier.size(70.dp).scale(1.6f))
-    }
-}
-
-@Composable
 private fun checkStatus(state: UpdateState): String? = when (state.check) {
     UpdateCheckStatus.IDLE -> null
     UpdateCheckStatus.CHECKING -> stringResource(R.string.updates_checking)
@@ -914,7 +803,9 @@ private fun buildTimelineItems(update: GitHubUpdate): List<TimelineReleaseItem> 
             ),
         )
     }
-    return update.releases.mapIndexed { index, entry ->
+    // Next to a single new release the installed one says nothing: the top of the page names it already.
+    val shown = update.releases.filter { !it.isInstalled }.takeIf { it.size == 1 } ?: update.releases
+    return shown.mapIndexed { index, entry ->
         TimelineReleaseItem(
             key = "${entry.tagName}-${entry.versionCode ?: index}",
             title = entry.title.ifBlank { entry.tagName },
@@ -925,15 +816,4 @@ private fun buildTimelineItems(update: GitHubUpdate): List<TimelineReleaseItem> 
             isInstalled = entry.isInstalled,
         )
     }
-}
-
-private fun aggregateCategoryCounts(notesList: List<String>): Map<ReleaseCategory, Int> {
-    val totals = mutableMapOf<ReleaseCategory, Int>()
-    notesList.forEach { notes ->
-        val parsed = UpdateChangelogParser.parse(notes)
-        parsed.sections.forEach { section ->
-            totals[section.category] = (totals[section.category] ?: 0) + section.items.size
-        }
-    }
-    return totals
 }

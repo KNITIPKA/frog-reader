@@ -123,4 +123,13 @@ class UpdateChangelogParserTest {
             Locale.setDefault(previous)
         }
     }
+
+    @Test
+    fun `a change is split into a headline and what it means`() {
+        assertEquals("Statistics is here" to "Charts and timeline", splitChange("Statistics is here: charts and timeline"))
+        assertEquals("Dusk" to "A new dark grey theme for the night", splitChange("Dusk, a new dark grey theme for the night"))
+        for (whole in listOf("Page curl follows your finger, bends like paper, and moves more smoothly", "Books open right on your page, with no loading screen", "Opens at 12:30 sharp", "Adjustable paragraph spacing")) {
+            assertEquals(whole to null, splitChange(whole))
+        }
+    }
 }

@@ -1,10 +1,11 @@
 package com.example.frogreader.ui.settings
 
+/** In the order they stand on the page. */
 internal enum class ReleaseCategory {
     NEW,
-    FIXES,
     PERFORMANCE,
     IMPROVEMENTS,
+    FIXES,
     OTHER,
 }
 
@@ -128,15 +129,7 @@ internal object UpdateChangelogParser {
 
         flushParagraph()
 
-        val orderedCategories = listOf(
-            ReleaseCategory.NEW,
-            ReleaseCategory.PERFORMANCE,
-            ReleaseCategory.IMPROVEMENTS,
-            ReleaseCategory.FIXES,
-            ReleaseCategory.OTHER,
-        )
-
-        val sections = orderedCategories.mapNotNull { category ->
+        val sections = ReleaseCategory.entries.mapNotNull { category ->
             val items = grouped[category]?.filter { it.isNotBlank() }.orEmpty()
             if (items.isEmpty()) {
                 null

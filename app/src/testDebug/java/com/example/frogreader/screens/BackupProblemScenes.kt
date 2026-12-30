@@ -41,4 +41,5 @@ internal fun AppDriver.backupProblem(theme: AppTheme, app: FrogReaderApp) {
         }
     }
     shot("33_update_notifications_off")
+    restart()
 }

@@ -21,6 +21,7 @@ import com.example.frogreader.ui.reader.verdictInk
 import com.example.frogreader.ui.reader.selectionMenuPalette
 import kotlin.math.pow
 import kotlin.math.sqrt
+import com.example.frogreader.ui.settings.UpdateHeroInk
 import com.example.frogreader.ui.stats.insights.InsightInk
 import com.example.frogreader.ui.stats.insights.InsightTopic
 import org.junit.Assert.assertEquals
@@ -55,6 +56,14 @@ class ThemePaletteTest {
             assertContrast("$theme $topic words on a picture", ink.card, ink.fill)
             assertContrast("$theme $topic words on a soft picture", ink.text, ink.soft)
             assertContrast("$theme $topic value on a pale picture", ink.text, ink.faint)
+        }
+    }
+
+    @Test
+    fun `words of the frog on Updates are readable in every theme`() {
+        for (theme in AppTheme.entries) {
+            val ink = UpdateHeroInk(colorSchemeFor(theme))
+            for ((name, color) in listOf("label" to ink.label, "text" to ink.text, "quiet" to ink.quiet)) assertContrast("$theme $name", color, ink.bubble)
         }
     }
 
