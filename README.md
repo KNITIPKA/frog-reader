@@ -6,14 +6,17 @@
 
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
-[![Download](https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4)
-[![Android](https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
-[![CI](https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge)](https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
-<br />
-[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Rust](https://img.shields.io/badge/Rust-CE422B?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+<p>
+  <a href="https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4"><img src="https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge" alt="Download" /></a>
+  <picture><source media="(max-width: 600px)" srcset="assets/badges/line-break.svg" /><img src="assets/badges/blank.svg" alt="" /></picture>
+  <a href="https://developer.android.com/"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" /><img src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" /></picture></a>
+  <a href="https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?style=flat-square&branch=main&label=CI&logo=github" /><img src="https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge" alt="CI" /></picture></a>
+  <a href="LICENSE"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat-square" /><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge" alt="License" /></picture></a>
+  <br />
+  <a href="https://kotlinlang.org/"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /><img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" /></picture></a>
+  <a href="https://developer.android.com/compose"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" /><img src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" /></picture></a>
+  <a href="https://www.rust-lang.org/"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/Rust-CE422B?style=flat-square&logo=rust&logoColor=white" /><img src="https://img.shields.io/badge/Rust-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" /></picture></a>
+</p>
 
 [Changelog](CHANGELOG.md) · [All Releases](https://github.com/KNITIPKA/frog-reader/releases) · [Report a Bug](https://github.com/KNITIPKA/frog-reader/issues)
 
@@ -89,6 +92,14 @@ cargo install cargo-ndk --version 4.1.2 --locked
 ```
 
 Engine internals, benchmarks, and release signing are documented in [rust/README.md](rust/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## Say Thanks
+
+The app is free, with no ads. If you would like to say thanks, you can leave a tip. It is entirely optional.
+
+<a href="https://send.monobank.ua/jar/25FVZDGSDN"><img src="https://img.shields.io/badge/Leave%20a%20tip-db5f64?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Leave a tip" height="32" /></a>
 
 ---
 
