@@ -200,11 +200,13 @@ internal fun DrawScope.leftOnTable(w: Float, h: Float, part: Float) {
     }
     val center = (left + right + depth) / 2
     drawPath(polygon(center, 24f, center + 12, 27f, center, 30f, center - 12, 27f), gold)
-    drawPath(polygon(right, 40f, right + depth, 14f, right + depth, 78f, right, 104f), Color(0xFF4F243E))
-    drawPath(polygon(right - 4, 44f, right + depth - 4, 18f, right + depth - 4, 72f, right - 4, 98f), Color(0xFFC69473))
-    val cover = RoundRect(Rect(left, 39f, right, 104f), CornerRadius(8f), CornerRadius(1f), CornerRadius(1f), CornerRadius(8f))
-    drawPath(Path().apply { addRoundRect(cover) }, Color(0xFF713249))
+    // Only the spine, on the left, joins the two boards. On the other sides the pages lie open between them.
+    val board = Color(0xFF713249)
+    val shade = Color(0xFF4F243E)
     val pages = Rect(left + 8, 44f, right - 4, 98f)
+    drawPath(polygon(pages.right, 98f, pages.right + depth, 72f, right + depth, 72f, right, 98f), shade)
+    drawPath(polygon(pages.right, 44f, pages.right + depth, 18f, pages.right + depth, 72f, pages.right, 98f), Color(0xFFC69473))
+    drawPath(polygon(pages.right, 44f, pages.right + depth, 18f, pages.right + depth, stop - 26, pages.right, stop), Color(0xFFAE7751))
     drawRect(Color(0xFFFBE8BE), pages.topLeft, pages.size)
     drawRect(Color(0xFFDCAA71), pages.topLeft, Size(pages.width, stop - pages.top))
     repeat(20) { index ->
@@ -213,6 +215,13 @@ internal fun DrawScope.leftOnTable(w: Float, h: Float, part: Float) {
         drawLine(PhotoInk, Offset(pages.right, y), Offset(pages.right + depth, y - 26), .55f, alpha = .32f)
     }
     drawRect(Brush.horizontalGradient(listOf(Color(0x663C1E33), Color(0x003C1E33)), pages.left, pages.left + 21), pages.topLeft, pages.size)
+    // The upper board stands out over the pages and leaves a shadow on them.
+    drawPath(polygon(pages.left, 44f, pages.right, 44f, pages.right + depth, 18f, pages.right + depth, 21f, pages.right, 47f, pages.left, 47f), shade, .4f)
+    drawPath(polygon(right, 40f, right + depth, 14f, right + depth, 18f, right, 44f), shade)
+    drawPath(polygon(right, 98f, right + depth, 72f, right + depth, 78f, right, 104f), shade)
+    drawPath(Path().apply { addRoundRect(RoundRect(Rect(left, 39f, pages.left, 104f), CornerRadius(8f), CornerRadius.Zero, CornerRadius.Zero, CornerRadius(8f))) }, board)
+    drawRect(board, Offset(pages.left - 1, 39.5f), Size(right - pages.left + 1, 4.5f))
+    drawRect(board, Offset(pages.left - 1, 98f), Size(right - pages.left + 1, 6f))
     val tab = left + pages.width * .7f
     drawRect(LeafRed, Offset(pages.left, stop - 1), Size(pages.width, 2f))
     drawPath(polygon(tab - 8, stop - 1, tab + 8, stop - 1, tab + 8, 119f, tab, 112f, tab - 8, 119f), Color(0xFFCA4345))
