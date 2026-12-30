@@ -1,5 +1,60 @@
 # Changelog
 
+## Beta 5 — 2026-12-30
+
+Fifth beta release. Version code **9**, Android 9.0+ (`minSdk 28`). It installs over **BETA 4** and **BETA 3** and keeps the library, places, quotes and settings: the database moves from version 3 to 7 by itself.
+
+### What's new
+
+- A complete redesign of the whole app, from the library to the reader menus, with new animations and haptics
+- Dusk, a new dark grey theme you can also choose for the night
+- Statistics is here: charts, reading rhythm, timeline, and your reading style
+- Import whole Obsidian vaults and Markdown folders: each one appears as its own folder in the app
+- Support for .md.zip archives and .canvas boards
+- Adjustable paragraph spacing
+- Pick a color for a new quote and write a note without leaving the book
+- Bring back a removed book with its history, quotes, and bookmarks
+- Choose 3 to 5 books in a row, or make the list view compact
+- Sort books in a folder by series
+- App and optional book background noise texture
+- Hide the camera cutout with a black bar while you read
+- Dark PDF pages in dark themes
+- Sideways lock for zoomed PDF pages
+- You can now support the project with a donation from the About screen
+
+### Performance
+
+- The whole app feels faster and smoother
+- Books open right on your page, with no loading screen
+- Much faster PDF navigation: jump anywhere and that page loads first, without waiting for the ones before it
+- Smoother PDF scrolling: pages you fly past no longer slow it down
+- TXT files up to 64 MB open without freezing
+- Page turns keep up with fast tapping and the volume keys
+
+### Improvements
+
+- Markdown now looks like it does in Obsidian: callouts, properties, embeds, Mermaid diagrams, and LaTeX
+- Better right-to-left support: mislabeled Arabic and Hebrew books turn the right way, and the app mirrors correctly
+- Page curl follows your finger, bends like paper, and moves more smoothly
+- Tapping a footnote now shows it in a card instead of sending you to the last pages of the book
+- Publisher's formatting is closer to the original and on by default for new books: fonts, tables, drop caps, and text around pictures
+- TXT books find their encoding and chapters, with GB18030 and proper indents for Chinese
+- More precise text selection in books and PDFs
+- Send books to Frog Reader from other apps with Share
+- Adding many books shows progress, can be stopped, and lists the files that failed
+- The PDF scroll handle is easier to grab and more precise
+- The home screen widget is removed for now
+
+### Bug fixes
+
+- Your place, bookmarks, and notes are saved more reliably
+- Text no longer jumps right after a book opens
+- If an automatic backup fails, the app tells you why and how to fix it
+- A damaged library is no longer shown as an empty one
+- All FB2 books in a ZIP are added, not only the first
+- Better protection against broken and very heavy files
+- Fixed problems with app lock and update downloads
+
 ## BETA 4 — 2026-12-02
 
 Fourth beta release, introducing built-in GitHub updates, storage and cover optimization tools, Baseline Profile startup speedups, faster lazy EPUB/PDF loading, docked non-floating PDF bars, redesigned bottom navigation, Book Info/Edit, and Reading Log screens, and per-shelf sorting/filtering. The Android release label is **BETA 4**, version code **8**, requiring Android 9.0+ (`minSdk 28`). Moving from **BETA 3** to **BETA 4** works seamlessly in place via the permanent RSA-4096 signing certificate and Room 3 schema migration **`MIGRATION_2_3`** (version 3, adding per-shelf sort mode persistence and migrating legacy PDF Glass toolbar preferences to Solid).

@@ -1,13 +1,13 @@
 # Releasing Frog Reader
 
-The currently published version is **BETA 4**, tag `beta-4`, `versionName = BETA 4`,
-`versionCode = 8`, unified application ID `knitipka.frogreader`, display name
+The currently published version is **Beta 5**, tag `beta-5`, `versionName = Beta 5`,
+`versionCode = 9`, unified application ID `knitipka.frogreader`, display name
 **Frog Reader**, requiring Android 9.0+ (`minSdk = 28`, `targetSdk = 36`,
 `compileSdk = 37`). The source is licensed under GPL-3.0-only.
 
 **BETA 4** is the first release shipping the built-in GitHub updater
-(`FrogReader-GitHub-8-sdk28.apk`), upgrading seamlessly over **BETA 3**. A
-published BETA 4 build checks GitHub Releases in **Settings → Updates** and
+(`FrogReader-GitHub-8-sdk28.apk`), upgrading seamlessly over **BETA 3**. Every
+published build since then checks GitHub Releases in **Settings → Updates** and
 offers an update whenever a newer compatible release is published.
 
 ## Prepare and verify
@@ -100,7 +100,9 @@ format v4 SQLite backup restores work seamlessly. See
    `FrogReader-GitHub-<versionCode>-sdk<minSdk>.apk`. For example, a release with
    `versionCode=8` and `minSdk=28` uses `FrogReader-GitHub-8-sdk28.apk`.
    Verify that the APK contains `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
-3. Generate `SHA256SUMS.txt` from the renamed APK and upload both to the draft
+   Installed apps look for exactly this name, so never publish without it. Add a copy
+   of the same file for people, such as `Frog-Reader-Beta-5.apk`.
+3. Generate `SHA256SUMS.txt` from both APKs and upload all three to the draft
    release. Confirm GitHub's release asset API reports an `uploaded` asset with
    the same SHA-256 digest and byte count after publication. The updater uses
    the asset digest from the API and the APK's Android signing certificate.

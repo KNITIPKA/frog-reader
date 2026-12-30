@@ -7,7 +7,7 @@
 Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custom **Rust** reading engine — fast, distraction-free, and free of accounts or cloud lock-in.
 
 <p>
-  <a href="https://github.com/KNITIPKA/frog-reader/releases/tag/beta-4"><img src="https://img.shields.io/badge/Download-BETA%204-2f7356?style=for-the-badge" alt="Download" /></a>
+  <a href="https://github.com/KNITIPKA/frog-reader/releases/tag/beta-5"><img src="https://img.shields.io/badge/Download-Beta%205-2f7356?style=for-the-badge" alt="Download" /></a>
   <picture><source media="(max-width: 600px)" srcset="assets/badges/line-break.svg" /><img src="assets/badges/blank.svg" alt="" /></picture>
   <a href="https://developer.android.com/"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" /><img src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" /></picture></a>
   <a href="https://github.com/KNITIPKA/frog-reader/actions/workflows/ci.yml"><picture><source media="(max-width: 600px)" srcset="https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?style=flat-square&branch=main&label=CI&logo=github" /><img src="https://img.shields.io/github/actions/workflow/status/KNITIPKA/frog-reader/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge" alt="CI" /></picture></a>
@@ -35,7 +35,7 @@ Built natively with **Kotlin**, **Jetpack Compose**, **Material 3**, and a custo
 ## Why Frog Reader
 
 **Modern Material 3 UI**<br />
-Clean, cover-first library with chapter progress, **Light / Beige / Midnight** themes with optional Material You dynamic colors, and switchable **Floating** or **Classic** reader controls.
+Clean, cover-first library with chapter progress, **Light / Beige / Dusk / Midnight** themes with optional Material You dynamic colors, and switchable **Floating** or **Classic** reader controls.
 
 **Native Rust Reading Engine**<br />
 Renders books directly (not a WebView wrapper) while respecting publisher CSS, illustrations, tables, poetry, and footnotes. Supports paged (*Slide, Stack, Page curl*) and scroll modes, per-book typography, and custom TTF/OTF fonts.
@@ -56,7 +56,7 @@ No accounts, ads, or telemetry. What Statistics learns about your reading stays 
 | **FictionBook** | `FB2` `FB2 ZIP` |
 | **Kindle & Mobipocket** | `MOBI` `KF8` `AZW3` `PalmDoc` |
 | **PDF** | `PDF` |
-| **Markdown** | `MD` |
+| **Markdown** | `MD` `MD.ZIP` `CANVAS` `Obsidian vaults` |
 | **Plain Text** | `TXT` |
 
 > [!NOTE]
@@ -67,7 +67,7 @@ No accounts, ads, or telemetry. What Statistics learns about your reading stays 
 ## Roadmap
 
 - [ ] **Text-to-speech (TTS)** — built-in read-aloud functionality with optional on-device AI narration.
-- [ ] **Reading analytics** — detailed statistics and insights into reading habits.
+- [x] **Reading analytics** — detailed statistics and insights into reading habits.
 - [ ] **Achievements** — reading milestones and unlockable achievements.
 - [ ] **OLED theme** — a true-black theme for OLED and AMOLED displays.
 - [x] **RTL support** — full right-to-left text rendering, layout, and navigation for languages such as Arabic and Hebrew.
