@@ -13,6 +13,7 @@ import com.example.frogreader.ui.library.ScanRowState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,12 +138,20 @@ class ScanSelectionTest {
 
     @Test
     fun `books still being read are selectable before they resolve`() {
-        val scan = state()
-        scan.append(listOf(row(state = ScanRowState.PENDING), row(state = ScanRowState.PENDING)))
+        // Pending rows are read at once on another thread. Hold the answer back, or they resolve during the test.
+        val repository = object : BookRepository(filesRootOverride = testWorkspace("test_files")) {
+            override suspend fun inspectFile(uri: Uri): InspectedFile = awaitCancellation()
+        }
+        val scan = ScanFolderState(repository, CoroutineScope(Dispatchers.Unconfined), testWorkspace("scan_selection_test"))
+        try {
+            scan.append(listOf(row(state = ScanRowState.PENDING), row(state = ScanRowState.PENDING)))
 
-        scan.setAllSelected(true)
+            scan.setAllSelected(true)
 
-        assertEquals(2, scan.selectedCount)
+            assertEquals(2, scan.selectedCount)
+        } finally {
+            scan.dispose()
+        }
     }
 
     @Test

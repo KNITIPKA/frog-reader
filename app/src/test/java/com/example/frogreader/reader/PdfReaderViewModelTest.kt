@@ -257,11 +257,13 @@ class PdfReaderViewModelTest {
         awaitBooks(repository) { (it.single().progress.documentLocation as? DocumentLocation.Pdf)?.pageIndex == 0 }
         model.setReadingActive(false)
         awaitBooks(repository) { it.single().readingSeconds == 70L }
-        assertEquals(listOf(60L, 70L), repository.readingLog.value.map { it.readingSeconds })
+        // The log is published after the books.
+        repository.readingLog.first { log -> log.map { it.readingSeconds } == listOf(60L, 70L) }
         // And back again.
         model.undoReadingAgain(checkNotNull(model.earlier.restart.value))
         awaitBooks(repository) { it.single().readingSeconds == 60L }
-        assertEquals(DocumentLocation.Pdf(9), model.navigation.value)
+        // The reader turns to the old place only after the repository has published the book.
+        assertEquals(DocumentLocation.Pdf(9), model.navigation.first { it != null })
         assertEquals(1, repository.readingLog.value.size)
     }
 

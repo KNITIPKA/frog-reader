@@ -156,8 +156,11 @@ class BackupHostileDatabaseTest {
 
         DatabaseManager.closeForFilesRoot(target)
         version(current)
-        repository.startWarmup()
-        withTimeout(10_000) { assertEquals(listOf("old"), books.first { it.isNotEmpty() }.map { it.id }) }
+        // The books are published before the library counts as loaded: wait for all of it.
+        withTimeout(10_000) {
+            repository.startWarmup().await()
+            assertEquals(listOf("old"), books.first { it.isNotEmpty() }.map { it.id })
+        }
         assertNull(repository.libraryProblem.value)
         assertTrue(repository.isLoaded.value)
     }
