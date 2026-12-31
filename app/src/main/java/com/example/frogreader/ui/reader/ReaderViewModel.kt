@@ -1955,7 +1955,8 @@ class ReaderViewModel(
 
     private suspend fun finishPendingWrites() {
         readingWrite?.join()
-        pendingReadingWrites.drain()
+        // What is queued meanwhile is left to this drain, so closing the book must not cut it short.
+        withContext(NonCancellable) { pendingReadingWrites.drain() }
         _readingSaveError.value = false
     }
 
