@@ -28,4 +28,18 @@ class ReaderReadingWritesTest {
         assertTrue(finished)
         assertTrue(queue.isEmpty)
     }
+
+    @Test
+    fun `a write that queues another one is not run twice`() = runTest {
+        val queue = ReaderReadingWriteQueue()
+        val done = mutableListOf<String>()
+        queue.add {
+            done += "begin again"
+            queue.add { done += "position" }
+            queue.drain()
+        }
+        queue.drain()
+        assertEquals(listOf("begin again", "position"), done)
+        assertTrue(queue.isEmpty)
+    }
 }
