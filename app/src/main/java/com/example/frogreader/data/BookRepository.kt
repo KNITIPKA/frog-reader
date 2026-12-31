@@ -555,12 +555,13 @@ open class BookRepository(
 
     private fun publishSnapshot(next: Snapshot) {
         synchronized(stateLock) {
+            // First, so that whoever is woken by a flow below already finds the same books in [bookById].
+            currentSnapshot = next
+            persistedSnapshot = next
             publishBooks(next.books)
             _shelves.value = next.shelves
             _readingQueue.value = next.readingQueue
             _readingLog.value = next.readingLog
-            currentSnapshot = next
-            persistedSnapshot = next
             _isLoaded.value = true
         }
     }
