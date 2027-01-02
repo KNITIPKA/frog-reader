@@ -1,79 +1,39 @@
-# Reader panels and numeric side margins
+# Reader panels
 
-The Settings and Contents panels open from the reader footer. App Settings →
-Reading → Reading behavior contains two independent options, both off by default
-for new installs and existing settings without the new keys:
+The Contents, Saved and Settings panels of the reader open from its bottom bar. Books and PDF use the
+same parts. How they look is in [design-system.md](design-system.md).
 
-- **Show handle in collapsed menu** keeps the three-line grip above the footer
-  while the reader menu is visible and its panels are closed. An open panel
-  always shows its handle. Hiding the menu for reading always hides the grip.
-- **Expand panels on swipe** lets upward drags inside settings or chapter lists
-  expand the panel before scrolling. At full height the content keeps its scroll
-  and fling. Downward drags reach the content top before reducing panel height.
-  With the option off, content scrolls normally at compact height and does not
-  resize the panel.
+## Opening and resizing
 
-The visible grip is 20 × 7.5 dp in a 24 dp strip, with a wider centred tap target.
-Dragging it changes panel height regardless of the auto-expansion preference.
-Tapping opens the last panel, expands a compact panel, or returns an expanded
-panel to compact height. On a short window where compact fills the available
-space, collapse closes it. Android Back dismisses the panel before leaving the
-book. Fast pointer deltas accumulate before the next animation frame.
+Two options in App settings → Reading, both off by default:
 
-Both preferences are global AppSettings persisted with DataStore and included
-in settings backups. They are not stored as per-book reader overrides.
+- **Show handle in collapsed menu** keeps the handle above the bar while the menu is visible and the
+  panels are closed. An open panel always shows it, and hiding the menu always hides it.
+- **Expand panels on swipe** lets a drag up inside a panel expand it before its content scrolls. A
+  drag down first returns the content to its top and then lowers the panel. When it is off, the
+  content scrolls and the panel keeps its height.
 
-Settings have a slim, rounded 2 dp scrollbar whenever they overflow. A dedicated
-12 dp gutter in the measured content width separates it from buttons and cards.
-Its size and position follow the visible fraction; it brightens softly during
-scrolling and has no background rail. The handle remains outside scrolling
-content. Paired controls use equal columns; narrow windows and enlarged text
-stack the pairs before their values become cramped.
+Dragging the handle changes the height in any case. Tapping it opens the last panel, expands a compact
+one or returns an expanded one to compact height. Android Back closes the panel before leaving the
+book. Fast finger movements are added up and drawn once per frame.
 
-Pill choices such as reading mode, theme, font and reader chrome use the shared
-[animated segmented control](segmented-controls.md). Taps animate the capsule;
-dragging the selected capsule previews another choice and commits on release.
+Both options belong to the app, not to a book, and are in settings backups.
 
-The page counter has its own settings group with a switch and three selectable
-mini-page cards: **Page only**, **Page / Total**, and **Chapter**. Cards preview
-the open book's current page, complete page count, and pages remaining in the
-current chapter. Until complete pagination is available, they show dashes and a
-loading explanation. Chapter ownership matches the printed footer, including
-pages shared by two chapters. The existing per-book counter preferences still
-apply immediately and retain the selected style while the counter is off.
-Scrolling mode shows a disabled switch with a Pages-mode explanation.
+## Settings of the text
 
-The selectable preview tiles and the miniature pages inside them are square,
-with centered labels below each tile and no visible radio buttons. Selection
-uses the accent outline while retaining single-choice accessibility semantics.
-Numeric counters stay on one line and size
-their text to fit, including `30000/30000`. At narrow widths, larger font scales,
-or when the complete number needs more room, the tiles wrap into two or one
-centered columns. Labels always stay below their square previews.
-The miniature paper and counter ink use the fixed
-reading-page colors; borders, radio controls and selection fills follow the
-reader control palette, including Material You. Debug previews in
-`PageCounterSettingsPreviews.kt` cover all three fixed themes, dynamic Light and
-Midnight, narrow/large text, loading, off, scrolling and the full settings panel.
+Font size, side margins, line spacing and paragraph spacing have a minus and a plus. Holding a button
+takes the first step after 200 ms, then one every 100 ms, and after five of them every 60 ms. Letting
+go, starting to scroll or reaching the end stops it without an extra step.
 
-Line spacing, font size, and side margins all support press-and-hold. A held
-button takes its first step after 200 ms, then repeats every 100 ms, accelerating
-to every 60 ms after five repeats. Ordinary taps still take one step on release.
-Side margins range from 8 to 48 dp in 2 dp steps. Outward arrows widen the text
-by reducing margins; inward arrows narrow the text by increasing margins.
-Each repeat still changes only one normal step. Releasing, starting a scroll,
-hitting a bound, or removing the control stops repetition; release does not add
-an extra tap after a long press. Reading, measurement, pagination, linked documents
-and reader diagnostics all use the
-same bounded value. The setting belongs to the book and survives reopening and
-backup. Old Narrow, Normal and Wide values retain 10, 20 and 34 dp respectively.
-The old serialized preset is retained; the new optional field defaults to null.
-The existing backup format version is unchanged.
+- Side margins go from 0 to 48 dp in steps of 4 dp and are shown as 0 to 12. The old Narrow, Normal
+  and Wide values still mean 10, 20 and 34 dp.
+- Two columns become one on a narrow screen or with large text.
+- Reading, measuring, page cutting and linked documents take the same bounded value, and it is saved
+  for the book.
 
-Validation covers nested-scroll handoff, repeat acceleration and cancellation,
-frame-coalesced input, interrupted animation, per-book saving, legacy and numeric
-serialization, backup restoration and pagination cache widths. Native preview
-fixtures cover closed, compact, scrolled and expanded panels, Light/Beige/Midnight,
-narrow large text and numeric bounds.
-Device gesture feel and TalkBack require runtime checks in addition to those
-logic and layout checks.
+The page counter has four choices: no number, the page, the page of the total, and the pages left in
+the chapter. Each is drawn as the foot of a page with the numbers of this very book. Until the pages
+are counted there is a dash instead of a number. A page shared by two chapters is counted the same way
+as in the printed footer.
+
+Choice rows use the [segmented control](segmented-controls.md).

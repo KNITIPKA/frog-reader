@@ -130,5 +130,3 @@ Surface(
   supplements labels, shapes and semantics; it must not be the only state cue.
 - Phone rendering, touch, brightness, system bars and TalkBack need their own
   runtime checks when those behaviors change. Screenshots cannot prove them.
-
-Past review evidence: [archive/beige-theme-qa-2026-10.md](archive/beige-theme-qa-2026-10.md).

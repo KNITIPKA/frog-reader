@@ -11,17 +11,18 @@
 
 ## 2. How to Build Signed Release Artifacts
 
-Use APK for GitHub / direct install and AAB for Google Play.
+The APK for GitHub is the `githubRelease` build: only it has the updater. Google Play gets the AAB and
+F-Droid the APK of the ordinary `release` build. All release steps are in [releasing.md](releasing.md).
 
 - **macOS `JAVA_HOME`**: `"/Applications/Android Studio.app/Contents/jbr/Contents/Home"`
-- **Signed APK + AAB**:
+- **Signed GitHub APK + Play AAB**:
   ```sh
   JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-    ./gradlew :app:assembleRelease :app:bundleRelease \
+    ./gradlew :app:assembleGithubRelease :app:bundleRelease \
     -PsigningProperties="$HOME/.frogreader-signing/signing.properties"
   ```
 - **Outputs**:
-  - `app/build/outputs/apk/release/app-release.apk`
+  - `app/build/outputs/apk/githubRelease/app-githubRelease.apk`
   - `app/build/outputs/bundle/release/app-release.aab`
 - **Alternative credential sources** supported by `app/build.gradle.kts`:
   - Environment variables (`FROGREADER_KEYSTORE_PATH`, `FROGREADER_KEYSTORE_PASSWORD`, `FROGREADER_KEY_ALIAS`, `FROGREADER_KEY_PASSWORD`)
@@ -45,21 +46,22 @@ Run these checks on every release APK before installing or uploading:
 
 1. **Verify 16 KB page alignment (`zipalign`)**:
    ```sh
-   zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk
+   zipalign -c -P 16 -v 4 app/build/outputs/apk/githubRelease/app-githubRelease.apk
    ```
 2. **Verify signature & public certificate SHA-256 (`apksigner`)**:
    ```sh
-   apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+   apksigner verify --verbose --print-certs app/build/outputs/apk/githubRelease/app-githubRelease.apk
    ```
    Confirm **V2 verified** AND that the certificate SHA-256 matches `27fa5c18991fe953ac25bebd7a6461994a9042aaba93e8956aac99da6bb9a770`.
 3. **Verify manifest & metadata (`aapt2`)**:
    ```sh
-   aapt2 dump badging app/build/outputs/apk/release/app-release.apk
+   aapt2 dump badging app/build/outputs/apk/githubRelease/app-githubRelease.apk
    ```
    Confirm `package: name='knitipka.frogreader'`, `application-label:'Frog Reader'`, non-debuggable, and the expected `versionCode` / `versionName`.
-4. **Generate checksums for GitHub Releases**:
+4. **Name the APK and generate checksums for GitHub Releases** (installed apps look for exactly this name):
    ```sh
-   shasum -a 256 FrogReader-<VERSION>.apk > SHA256SUMS.txt
+   cp app/build/outputs/apk/githubRelease/app-githubRelease.apk FrogReader-GitHub-<versionCode>-sdk<minSdk>.apk
+   shasum -a 256 FrogReader-GitHub-<versionCode>-sdk<minSdk>.apk > SHA256SUMS.txt
    ```
 
 ## 4. Hard Rules for AI Agents (NEVER Violate)

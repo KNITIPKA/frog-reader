@@ -1,15 +1,11 @@
-# Reader engine build and cache
+# Reader engine
 
-Parsed content uses one Rust FRB v2 format. The lightweight whole-book index,
-heavy global model tables and each chapter are independently serialized,
-LZ4-compressed and CRC-checked. EPUB metadata, complete parses and targeted
-source windows read the ZIP directory and expand entries through Rust. The
-EPUB container, OPF, NCX and NAV readers return typed package and navigation
-fields to Kotlin, which maps chapter XHTML and CSS into the reader model.
-A missing or invalid FRB is rebuilt from the original book. No old cache
-format is read or migrated.
+`frogreader-core` is the native part of the app, called from Kotlin over JNI. It reads
+archives, parses books, stores and searches parsed text, and draws the background grain.
 
-Install rustup and put Cargo on `PATH`. `rust-toolchain.toml` pins Rust 1.90.0,
+## Build
+
+Install rustup and put Cargo on `PATH`. `rust-toolchain.toml` pins Rust 1.90.0, the
 Android targets, rustfmt and Clippy. Install the pinned Android builder:
 
 ```sh
@@ -17,71 +13,45 @@ rustup show
 cargo install cargo-ndk --version 4.1.2 --locked
 ```
 
-The Android SDK must contain NDK `30.0.16248370` and CMake `3.22.1`.
-Rust is required for every APK and for host JNI tests. Gradle selects the exact
-NDK, API 28, four ABIs and 16 KiB ELF alignment, independently of the PDF CMake build.
+The Android SDK must contain NDK `30.0.16248370` and CMake `3.22.1`. Rust is required for
+every APK and for unit tests. Gradle selects the NDK, API 28, four ABIs and 16 KiB ELF
+alignment.
 
 ```sh
 cargo test --workspace --manifest-path rust/Cargo.toml --locked
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew test assembleDebug
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-  ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PrustEngineApp=true
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew test :app:assembleDebug
 ```
 
-On Linux use the installed JDK instead of the macOS `JAVA_HOME` above.
-`-PcargoExecutable=/absolute/path/to/cargo` selects a nonstandard Cargo install;
-its toolchain and cargo-ndk must be available in the build environment.
+On Linux use the installed JDK 21 instead of the macOS `JAVA_HOME` above.
+`-PcargoExecutable=/absolute/path/to/cargo` selects a nonstandard Cargo install; its
+toolchain and cargo-ndk must be available in the build environment.
 
-The default application ID is `knitipka.frogreader`. `-PrustEngineApp=true`
-changes it to `knitipka.frogreader.rust` and labels it **FrogReader (Rust)** so
-it can be installed beside the existing app with separate books, SQLite and
-caches. The property controls identity, not which cache implementation is used.
-Use that separate identity for phone verification during development.
+`cargoBuildHost` builds the library for unit tests into `app/build/rust/host`. Its
+`test-hooks` feature adds a deliberate panic for those tests and must never be in an APK.
+`cargoNdkBuild` builds without it and publishes to `app/build/generated/rustJniLibs`.
 
-`cargoBuildHost` builds JNI into `app/build/rust/host`. Its `test-hooks` feature
-adds a deliberate panic probe for host tests. `cargoNdkBuild` uses the separate
-`app/build/rust/android` directory without that feature and publishes libraries
-to `app/build/generated/rustJniLibs`. Derived cache operations can return a
-miss after a JNI failure. The EPUB source reader requires the library to load
-and pass the ABI handshake. It does not depend on the derived-cache session
-remaining healthy. Cancellation and fatal JVM errors propagate.
+## Reading a book
 
-The EPUB reader holds a native file session for one parse. The ZIP library
-validates entry CRCs; the JNI reader also requires the decoded size to match
-the directory. Kotlin checks safe paths, per-entry size and compression ratio,
-and the open's aggregate expansion budget. Images are streamed into temporary
-files and published only when extraction completes. The mixed ZIP import
-probe and the metadata ZIP rewrite still use their separate Java I/O paths.
+- **EPUB**: `epub_frb.rs` reads the package, maps XHTML and CSS, finds notes and writes the
+  finished book into the cache. Kotlin (`EpubParser`, `HtmlMapper`, `CssResolver`) maps the
+  first document shown while the book is being prepared, and takes over when the native
+  path refuses a book. Both must give the same result, so change them together.
+- **FB2, TXT and single Markdown files** are written into the cache by Rust. Vaults are put
+  together in Kotlin. **MOBI** records are unpacked by Rust and mapped by Kotlin.
+- The ZIP reader checks entry checksums and sizes. Kotlin checks safe paths, size, the
+  compression ratio and the total budget of one opening. Images go to temporary files and
+  are published only when complete.
 
-See [FRB_FORMAT.md](FRB_FORMAT.md) for the binary contract, native session
-ownership and bounds. Readers retain an open file descriptor, so replacement
-cannot mix cache generations. Each requested block returns as a bounded byte
-array and Kotlin decodes it in memory. Writes publish the completed FRB
-atomically. Interrupted write scratch is swept without touching live sessions.
-The binary model codec covers the manifest, global tables and chapters.
+## Cache
 
-The existing ReaderCacheBudget pin and LRU mechanism covers FRB, opening
-previews, images/fonts and pagination. Combined and parsed-content quotas stay
-128 MiB and 64 MiB. A book entry can use that 64 MiB parsed budget; the old 8 MiB
-monolithic per-book cap is gone. Opening snapshots are independently capped at
-8 MiB and share the per-book budget with the complete file.
+- [FRB_FORMAT.md](FRB_FORMAT.md) describes the container, its limits and who owns a native
+  session. `ChunkedContentCache` is the Kotlin side.
+- [PAGE_INDEX_FORMAT.md](PAGE_INDEX_FORMAT.md) describes saved page positions.
+- `openIndexed` reads chapters and navigation without the text. `readChapter` reads one
+  chapter, search goes chapter by chapter, and notes are read when one is opened.
+- A reader keeps its file open, so a cache replaced meanwhile cannot mix with the old one.
+  Files are published atomically.
+- Sizes and eviction are in [large-books.md](../docs/large-books.md).
 
-`ChunkedContentCache.openIndexed` reads the complete navigation/chapter index
-without decoding notes, linked documents or sequential text. The native reader
-keeps one file generation open; explicit `readChapter(K)` accesses block K+2.
-The manifest also stores resource paths and the publisher typography summary,
-so those no longer require visiting every chapter during an indexed open.
-The manifest is capped at 8 MiB decoded. FRB v1 is invalidated, without a legacy
-reader; source books and user-authored storage are unaffected.
-
-With a valid FRB, ReaderScreen opens the index and a window of up to three
-chapters. The TOC, progress and destinations use global source coordinates.
-Search reads one chapter at a time, and opening a note or linked document
-requests the auxiliary tables. A cache miss prepares the book from its source.
-Storage and reader measurements are in [M2-random-access.md](../docs/benchmarks/M2-random-access.md).
-The Rust [page index](PAGE_INDEX_FORMAT.md) stores exact global page anchors
-for a matching book generation and layout. Chapter-break layouts use a
-standalone index. Continuous layouts bundle the index and exact page geometry
-in `layout.frb` so the reader can restore pages across source chapters.
-The M1 baseline is in [M1-cache.md](../docs/benchmarks/M1-cache.md); the historical
-M0 baseline remains in [M0-baseline.md](../docs/benchmarks/M0-baseline.md).
+A failed cache call is only a cache miss: the book is parsed again from its file. Panics are
+caught at the JNI border; cancellation and fatal JVM errors go through.

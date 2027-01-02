@@ -1,12 +1,12 @@
-# FRB version 2
+# FRB version 3
 
 `.frb` is rebuildable parsed content, not user-authored storage. Invalid files
 are cache misses. Source identity and semantic model validation belong to the
 Kotlin cache. The Rust layer treats metadata and payload bytes as opaque and
 checks their framing, checksums, lengths, and coordinates.
 
-Only version 2 is read or written. Version 1 caches are discarded and rebuilt
-from the original ebook; there is no compatibility reader or migration.
+Only version 3 is read or written. Older caches are discarded and rebuilt from
+the original ebook; there is no compatibility reader or migration.
 
 Container integers are unsigned little endian. Every integer is read from checked byte
 slices; no in-memory structs, pointers, or native ABI layout are serialized.
@@ -16,9 +16,9 @@ slices; no in-memory structs, pointers, or native ABI layout are serialized.
 | Offset | Type | Value |
 | ---: | --- | --- |
 | 0 | 8 bytes | ASCII `FRBCACHE` |
-| 8 | u32 | Format version `2` |
+| 8 | u32 | Format version `3` |
 | 12 | u32 | Header bytes `64` |
-| 16 | u32 | Complete flag, exactly `1` |
+| 16 | u32 | Codec, exactly `2` (raw DEFLATE) |
 | 20 | u32 | Number of chapters N |
 | 24 | u32 | Source metadata length |
 | 28 | u32 | Index entry bytes `48` |
@@ -30,7 +30,7 @@ slices; no in-memory structs, pointers, or native ABI layout are serialized.
 | 60 | u32 | Reserved, zero |
 
 The header is followed by opaque source metadata, then N+2 index entries, then
-N+2 independently compressed LZ4 blocks. Block 0 is the lightweight `BookIndex`
+N+2 independently compressed blocks. Block 0 is the lightweight `BookIndex`
 manifest: whole-book chapter/navigation coordinates and metadata, without the
 sequential texts or heavy note/linked-document tables. Block 1 is the global
 `BookContent` without sequential chapters. Chapter K (zero-based) is stored at
@@ -38,12 +38,12 @@ block K+2. The two prefix blocks are independently readable: opening the index
 never requires decoding heavy global tables or sequential chapters. No images
 or embedded font bytes are duplicated into this container.
 
-## Content model payload, revision 5
+## Content model payload, revision 9
 
-The source metadata binds each content FRB to a model revision. Revision 5
+The source metadata binds each content FRB to a model revision. Revision 9
 uses the same binary codec for `BookIndex`, global `BookContent` and each
-`Chapter`. A different revision is a cache miss. The outer container version
-stays 2. Geometry FRBs have their own metadata tag and payload.
+`Chapter`. A different revision is a cache miss. The outer container has
+its own version. Geometry FRBs have their own metadata tag and payload.
 
 The generated serialization descriptors define record fields, defaults and
 type names. Updating those definitions incompatibly requires a new model
@@ -102,11 +102,11 @@ at the exact file length. Flat starts equal the checked prefix sum of element
 counts, with a whole-book total fitting signed 32-bit reader coordinates. Empty
 chapters keep separate entries and may have the same flat start.
 
-Compression uses LZ4 raw block encoding, with decoded length supplied by the
-index rather than an embedded allocation hint. `lz4_flex` 0.14.0 is pinned with
-`std`, `safe-encode`, `safe-decode`, and `checked-decode` enabled; frame support is
-not needed. CRC32 uses pinned `crc32fast` 1.5.0. CRCs detect corruption and do not
-serve as cryptographic authentication. Source metadata includes the source hash
+Compression is raw DEFLATE, level 5, through `flate2` with the `zlib-rs` backend.
+The zlib header and trailer are left out: the index supplies the decoded length,
+and a block must use up its compressed bytes and give exactly that length. CRC32
+uses `crc32fast`. Exact versions are pinned in `frogreader-core/Cargo.toml`. CRCs
+detect corruption and do not serve as cryptographic authentication. Source metadata includes the source hash
 in the owning Kotlin layer.
 
 ## Limits and publication

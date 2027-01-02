@@ -69,9 +69,11 @@ No accounts, ads, or telemetry. What Statistics learns about your reading stays 
 - [ ] **Text-to-speech (TTS)** — built-in read-aloud functionality with optional on-device AI narration.
 - [x] **Reading analytics** — detailed statistics and insights into reading habits.
 - [ ] **Achievements** — reading milestones and unlockable achievements.
-- [ ] **OLED theme** — a true-black theme for OLED and AMOLED displays.
+- [x] **OLED theme** — Midnight, with a true-black background for OLED and AMOLED displays.
 - [x] **RTL support** — full right-to-left text rendering, layout, and navigation for languages such as Arabic and Hebrew.
 - [ ] **Localization** — multilingual interface with translations beyond English.
+- [ ] **Quick view** — open a file to read without adding it to the library.
+- [ ] **Manual order** — arrange the books in a folder by hand.
 - [ ] **F-Droid release** — distribution through the F-Droid repository.
 
 ---
@@ -84,14 +86,14 @@ No accounts, ads, or telemetry. What Statistics learns about your reading stays 
 * **rustup** (`frogreader-core` is compiled natively via Rust)
 
 ```sh
-git clone [https://github.com/KNITIPKA/frog-reader.git](https://github.com/KNITIPKA/frog-reader.git)
+git clone https://github.com/KNITIPKA/frog-reader.git
 cd frog-reader
 rustup show
 cargo install cargo-ndk --version 4.1.2 --locked
 ./gradlew test :app:assembleDebug
 ```
 
-Engine internals, benchmarks, and release signing are documented in [rust/README.md](rust/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+More in [ARCHITECTURE.md](ARCHITECTURE.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [documentation index](docs/README.md).
 
 ---
 

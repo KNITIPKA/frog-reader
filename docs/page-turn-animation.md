@@ -1,8 +1,7 @@
 # Paper page turn
 
-In the reader settings, choose **Pages → Page curl**. The saved `PAGE_CURL`
-identifier now selects the paper renderer. Existing animation preferences keep
-their values; Slide remains available and Cascade still uses the slide renderer.
+**Curl** in the reader settings, next to Stack, Slide and None.
+It is saved as `PAGE_CURL`; Stack is saved as `CASCADE`.
 
 The sheet bends over a cylinder in 3D, with perspective, a finger-controlled
 diagonal fold, a shaded reverse face and a cast shadow. Swipes control the fold
@@ -121,7 +120,7 @@ follow the same rule.
   them it stays under 20 ms. Next to the ridge the ink fades into bare paper
   (`ridgeCover`): letters squeezed there into less than a pixel showed up as a dotted
   line along the fold. No per-strip `saveLayer`,
-  dynamic blur, `RenderEffect` or API 28+ shadow call is needed on Android 8.
+  dynamic blur, `RenderEffect` or system shadow is needed, so Android 9 draws the same page.
 - Read gesture progress in drawing and layer callbacks. The half-page change
   of `currentPage` does not change the logical sheet or its continuous progress.
   Standard Compose animation timing respects the system animator duration scale.
@@ -169,16 +168,7 @@ cancelled jobs and stale finish callbacks, partial Pager positions and rapid tap
 before the first visible frame of a programmatic animation.
 The geometry tests also bound the initial corner displacement when a small
 vertical movement inside the page first crosses touch slop.
-The CLI build verifies integration, not the phone's graphics driver or frame rate.
 
-Owner phone checks: slow drags from upper/middle/lower text heights and the actual
-top/bottom corners, bottom-right pull upward then back to the right without UP,
-release before and after the halfway point, fast reversals,
-successive swipes and edge taps without waiting for settling, reversing the next
-gesture while the previous one is still settling,
-held corner near its reach limit, final cancellation frames from an interior
-text-height grab,
-forward/back edge taps, volume keys,
-the page/chapter footer moving with its sheet and showing the neighbour's number,
-chapter boundaries, last page and completion, Light/Beige/OLED, RTL books, images,
-footnotes, selection auto-advance, oversized tables, rotation and animator scale 0.
+Tests do not show how smooth the turn is on a phone. After changing it, try slow
+drags from the middle and the corners, quick swipes and taps without waiting, a
+turn taken back, the first and last page, a right-to-left book and all four themes.

@@ -1,21 +1,15 @@
 # Releasing Frog Reader
 
-The currently published version is **Beta 5**, tag `beta-5`, `versionName = Beta 5`,
-`versionCode = 9`, unified application ID `knitipka.frogreader`, display name
-**Frog Reader**, requiring Android 9.0+ (`minSdk = 28`, `targetSdk = 36`,
-`compileSdk = 37`). The source is licensed under GPL-3.0-only.
-
-**BETA 4** is the first release shipping the built-in GitHub updater
-(`FrogReader-GitHub-8-sdk28.apk`), upgrading seamlessly over **BETA 3**. Every
-published build since then checks GitHub Releases in **Settings → Updates** and
-offers an update whenever a newer compatible release is published.
+The application ID is `knitipka.frogreader` and the name is **Frog Reader**. The version comes from
+`version.properties`. Installed apps from GitHub check its releases in **Settings → Updates** and offer
+a newer compatible one.
 
 ## Prepare and verify
 
 1. Compare the previous release tag with the complete source tree. Update
    `CHANGELOG.md`, `README.md`, and release notes without rewriting history.
-2. Set the release `code` and `name` in `version.properties` deliberately. Android
-   version codes must monotonically increase (BETA 2 used `code = 6`).
+2. Set the release `code` and `name` in `version.properties` deliberately. Each
+   release needs a higher `code` than the one before.
    Rebuilding must not mutate tracked files.
 3. Review every staged path. Keep signing material (`*.p12`, `*.jks`,
    `*.keystore`, `signing.properties`), local books, generated reports, and
@@ -71,20 +65,11 @@ No signing password or keystore belongs in source control. An incomplete
 signing configuration fails the build loudly rather than silently emitting an
 unsigned artifact.
 
-### Production key transition (BETA 3)
+### The release key
 
-Earlier alpha and beta builds (Alpha 3 through BETA 2) were signed with a
-temporary local debug certificate (SHA-256
-`a93ff3d583a37246449213a267e9e4f4f4d78adb878e0202fb5b3abdf5458603`). Starting
-with **BETA 3**, Frog Reader uses a permanent external **PKCS12 RSA-4096**
-production release keystore (`CN=KNITIPKA`) compatible with Google Play and
-future in-place updates. Because Android enforces certificate continuity and
-BETA 3 switches from pre-SQLite storage/backups to Room 3 + SQLite backup
-format v4, moving from BETA 2 or earlier to BETA 3 requires a clean reinstall:
-uninstall the older debug-signed beta, install BETA 3, and re-import your
-original ebook/PDF files (pre-SQLite BETA 2 format v2 backups cannot be
-restored directly into BETA 3). From BETA 3 onward, both in-place updates and
-format v4 SQLite backup restores work seamlessly. See
+Since BETA 3 every release is signed with one permanent key, so updates install over each other and
+backups (format 4) restore. Alpha versions, BETA 1 and BETA 2 had a temporary key and another storage:
+moving from them needs a clean install and importing the books again. See
 [Android app signing](https://developer.android.com/studio/publish/app-signing).
 
 ## Distribution
@@ -98,7 +83,7 @@ format v4 SQLite backup restores work seamlessly. See
 2. Verify the APK with `apksigner` and `zipalign`. Take `versionCode` and `minSdk`
    from `aapt2 dump badging`, and copy the verified APK to
    `FrogReader-GitHub-<versionCode>-sdk<minSdk>.apk`. For example, a release with
-   `versionCode=8` and `minSdk=28` uses `FrogReader-GitHub-8-sdk28.apk`.
+   `versionCode=9` and `minSdk=28` uses `FrogReader-GitHub-9-sdk28.apk`.
    Verify that the APK contains `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
    Installed apps look for exactly this name, so never publish without it. Publish
    only this APK: a renamed copy makes update managers such as Obtainium ask people
@@ -113,9 +98,7 @@ format v4 SQLite backup restores work seamlessly. See
    can lock the assets and tag against changes after publication.
 4. Use the release title and the start of its notes for the version and changes
    people will see in FrogReader. Include installation requirements, known
-   limitations, verification performed, licensing and the source tag. A BETA 3
-   user installs the first updater-enabled GitHub APK over BETA 3 once. Later
-   releases appear in **Settings → Updates**.
+   limitations, verification performed, licensing and the source tag.
 
 Publish store artifacts from the ordinary `release` build. Its Play Store AAB
 uses `:app:bundleRelease`, and the F-Droid APK uses `:app:assembleRelease`.

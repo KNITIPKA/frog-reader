@@ -39,7 +39,4 @@ owned by their existing theme sources.
 
 `SegmentedControlGeometryTest` covers grip preservation, overlap/tie decisions,
 unequal widths, RTL, bounds, release-only commitment and gesture cancellation.
-Native preview fixtures cover fixed themes, Material You, large text and actual
-reader, welcome, saved-passage and library contexts. Native stills and JVM tests
-do not establish physical-device gesture feel, animation smoothness or TalkBack
-behavior; those require runtime checks.
+How a drag feels and what TalkBack says has to be checked on a phone.

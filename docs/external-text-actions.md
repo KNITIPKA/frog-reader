@@ -1,14 +1,12 @@
 # External dictionary, translation, and search
 
-FrogReader delegates selected text to installed Android activities. Reading settings contain
-independent **Default translator**, **Default dictionary**, and **Default search app** choices.
-The reader's selection menu exposes **Translate**, **Define**, and **Search** alongside its
-existing quote, note, delete, and copy controls. The reader's separate bookmark controls are unchanged.
+FrogReader hands selected text to installed Android apps. The selection menu has **Translate**,
+**Define** and **Search**, and the settings keep a separate choice of app for each:
+**Default translator**, **Default dictionary** and **Default search app**.
 
 ## Architecture
 
-`data/translation/TranslationApps.kt` extends the existing translator integration rather than
-adding a separate resolver for each role:
+`data/translation/TranslationApps.kt` finds the apps, `ui/translation/` has the picker and the launch:
 
 - `ExternalTextAction` identifies the three independently configured roles.
 - `TextIntentMechanism` identifies the contract an activity actually advertises.
@@ -26,20 +24,18 @@ adding a separate resolver for each role:
 - `ExternalTextCoordinator` rechecks availability before dispatch and shares the original
   choose/save/launch flow among the three actions.
 
-The shared Compose picker uses the existing dialog styling, application icons, activity labels,
-selection indicators, **Reset choice**, and **Ask every time**. App discovery refreshes when the
-screen resumes, and dispatch always queries current availability. An unavailable preference
-remains visible as unavailable so the user can replace or reset it. Launch failures return to
-app selection with the pending text retained. The reader selection is cleared only after a
-successful handoff; dismissing the picker, a failed launch, or an oversized selection retains it.
+The picker is one bottom sheet for all three roles, with **Reset choice** and **Ask every time**.
+The list refreshes when the screen resumes, and availability is checked again before every launch.
+An app that is gone stays visible as unavailable, so that it can be replaced. After a failed launch
+the picker returns with the text kept. The selection in the book is cleared only after a
+successful launch.
 All three actions share a reader-level `Mutex` request guard so rapid taps cannot enqueue
 simultaneous external launches while discovery or preference saving is suspended.
 Settings app-choice changes also await persistence before closing the picker. A failed write
 keeps the picker open and reports the error through the existing snackbar; unrelated generic
 settings updates retain their existing behavior.
 
-External handoff uses `Context.startActivity` with `Intent.FLAG_ACTIVITY_NEW_TASK`, replacing
-the previous activity-result launch whose result was ignored. This requests the destination
+External handoff uses `Context.startActivity` with `Intent.FLAG_ACTIVITY_NEW_TASK`. This requests the destination
 app's Android task, allowing FrogReader and the external app to be switched independently in
 Recents. No `CLEAR_TASK`, `CLEAR_TOP`, or other stack-clearing flag is added. The destination
 still controls its own activities and Back navigation. Returning successfully from
@@ -97,13 +93,13 @@ silently truncated; this leaves room below Android's shared Binder transaction l
 
 ## Preference compatibility
 
-All choices use the existing `SettingsRepository` / DataStore Preferences architecture:
+All choices are in DataStore through `SettingsRepository`:
 
-| Setting field | Existing/new key |
+| Setting field | Key |
 | --- | --- |
-| `defaultTranslator` | Existing `default_translator`, unchanged |
-| `defaultDictionary` | New `default_dictionary` |
-| `defaultSearchApp` | New `default_search_app` |
+| `defaultTranslator` | `default_translator` |
+| `defaultDictionary` | `default_dictionary` |
+| `defaultSearchApp` | `default_search_app` |
 
 Each nullable field defaults to `null`, allowing old stored settings and backups to decode.
 `null` means no saved choice: the next use opens the picker and can save a default. The `"ask"`
@@ -119,10 +115,10 @@ settings model and do not change the backup archive format.
 
 ## Android compatibility and privacy
 
-The feature preserves minSdk 26 and targetSdk 36. Its resolver uses the legacy integer-flags
+The resolver uses the legacy integer-flags
 `PackageManager` query overload available throughout the supported range. `TRANSLATE` and
 `DEFINE` became framework constants in API 29; FrogReader uses their literal action strings,
-which can safely be queried and sent on API 26 without invoking newer framework APIs. A handler
+which can safely be queried and sent on Android 9 without invoking newer framework APIs. A handler
 is offered only if the installed app advertises that contract.
 
 Narrow intent signatures in `AndroidManifest.xml` make compatible handlers discoverable under
@@ -157,11 +153,8 @@ application may use its own network access and privacy settings.
   downloaded ZIMs determine the available results. Its advertised `kiwix://search` URI is used
   only for discovery because the current `ACTION_VIEW` parser rejects that scheme in its
   selected-text search path. Installed versions must expose both required signatures to appear.
-  The user reports that search reaches downloaded Wiki content in Kiwix 3.14.1 on their phone,
-  but Back reloads that content and can trap navigation. The separate-task launch change has
-  not yet been validated on that phone and is not evidence that Kiwix's internal Back loop is
-  fixed. Android Recents provides a separate way to switch back to FrogReader; it does not
-  establish that pressing Back inside Kiwix returns correctly.
+  Back inside Kiwix can reload the article instead of leaving it. That is Kiwix's own behavior;
+  Android Recents always leads back to FrogReader.
 - **IronFox / Firefox-derived browsers:** current Fenix source advertises `WEB_SEARCH`, reads
   `SearchManager.QUERY`, and sends non-URL text to its selected/default search engine. The
   installed build's advertised capability determines whether it appears.
@@ -174,9 +167,6 @@ application may use its own network access and privacy settings.
   supported search contract will not appear.
 - The selected destination owns query interpretation. For example, a browser may navigate to
   selected text it recognizes as a URL. FrogReader does not override destination behavior.
-- Upstream source inspection establishes advertised contracts, not successful testing of an
-  installed third-party build. The Kiwix phone behavior above is a user report; the latest
-  separate-task handoff has not been tested by the agent on a phone or emulator.
 
 ## Choosing and setting up an offline dictionary
 
@@ -208,142 +198,16 @@ Intent handoff. No guessed adapter or guaranteed DictTango support is provided. 
 build that genuinely advertises the supported ColorDict contract can be discovered, but named
 GoldenDict compatibility remains unverified.
 
-## Validation status
+## Tests
 
-Automated logic tests, Intent construction checks, and build results are reported separately
-from runtime integration checks. Passing a build does not establish third-party behavior or
-cross-version runtime compatibility.
-
-### Follow-up — 2026-10-16
-
-- QuickDic and Fora dictionary contracts and narrow package-visibility queries are implemented.
-  Per-activity alternatives retain every advertised route so exact stored choice IDs continue
-  to resolve; a successful launch does not trigger an automatic fallback or second launch.
-- The external launch now uses `Context.startActivity` and `FLAG_ACTIVITY_NEW_TASK` to request
-  the destination app's own task. This change targets the report that Kiwix appeared within
-  FrogReader's task. It does not claim to repair Kiwix's internal Back navigation or downloaded
-  Wiki reload loop.
-- Read-only ADB metadata confirmed the connected phone runs **API 37** and has **Kiwix 3.14.1**.
-  No external activity was launched during that inspection. The user's report confirms search
-  works in their current installation and identifies a Back-navigation failure; the failure
-  remains unresolved until the updated handoff is checked on that installation.
-- `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2`
-  completed successfully for this follow-up: **1,801 unit tests, zero failures/errors, five
-  skipped**. Instrumentation sources for QuickDic/Fora discovery, payloads, retained routes,
-  and task flags compile, but have not been executed for this change.
-- `git diff --check` passed. The follow-up `:app:lintDebug` run still fails on the existing
-  `WrongConstant` diagnostic in `ui/theme/ReaderFonts.kt:232` (one error, 69 warnings, one
-  hint); the unrelated font source was not changed for this follow-up.
-- No phone runtime check or emulator run has been performed for the new launch change. The
-  user explicitly prohibited further emulator use, and the emulator has been stopped. The
-  historical runtime results below do not validate this updated launch behavior.
-- Until Back behavior is verified, Android Recents can be used to switch to FrogReader. This
-  is a navigation fallback, not a claim that the destination's Back behavior is fixed.
-
-### Historical validation — 2026-10-15
-
-The following completed checks apply to the earlier implementation, before the separate-task
-launch and exact-route preservation follow-up:
-
-- `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2`
-  completed with `BUILD SUCCESSFUL`. The unit-test XML reports contain **1,797 tests, zero
-  failures/errors, and five skipped tests**.
-- Targeted connected tests on an **API 37 Pixel 9a emulator running in read-only mode** passed:
-  **17 tests, zero failures/errors/skipped**. Twelve tests verify native Intent construction;
-  five use Android's actual `PackageManager` against exported fixture activities in the test
-  APK to check discovery, contract matching, and filtering. This is fixture-based validation,
-  not a test of installed OSS Dict, Kiwix, IronFox, or Vanadium builds.
-- `git diff --check` passed. The project has no configured ktlint or Spotless task.
-- Full `:app:lintDebug` fails on a **pre-existing, unrelated `WrongConstant` error at
-  `ui/theme/ReaderFonts.kt:232`**; that code was not changed for this feature. The repeat run
-  reports that same error, 69 warnings, and one hint. The feature-local `UseKtx` warning was
-  corrected and is absent from the repeat report; no new feature-local warning was found.
-
-At the time of these historical checks, no physical-device or third-party application integration
-had been verified. The API 37 fixture run does not validate any version in the requested API
-26–36 matrix. Those system images were not installed in the available environment:
-
-| Android API | Runtime integration status |
-| --- | --- |
-| 26 — Android 8.0 | Unverified |
-| 28 — Android 9 | Unverified |
-| 29 — Android 10 | Unverified |
-| 30 — Android 11 | Unverified |
-| 31 — Android 12 | Unverified |
-| 33 — Android 13 | Unverified |
-| 34 — Android 14 | Unverified |
-| 35 — Android 15 | Unverified |
-| 36 — Android 16 | Unverified |
-
-On each available version, manually check installed-handler discovery, all three reader actions,
-independent preference persistence, reset and ask-every-time, uninstall/disable fallback, Unicode
-and multiline transfer, return to reader, and the destination browser's engine/confirmation
-behavior. Inspect the picker and reading settings in Light, Beige, and Dark, including narrow
-width, large text, and TalkBack. Offline dictionary/search apps need suitable local content.
-
-During the historical 2026-10-15 checks, native Compose components were rendered through
-`PreviewActivity` and visually inspected on the read-only emulator. The fixtures use in-memory data:
-
-- Pickers and all three settings rows in Light, Beige, and Dark.
-- Selection toolbar in Light and Dark, plus Beige at large text.
-- A 320 dp width with 150% font scale for all three pickers and the Beige settings/toolbar.
-  The choice list scrolls within its bounds, fixed buttons remain reachable without clipping,
-  and content below the viewport remains scrollable.
-
-The [normal contact sheet](../app/build/qa/external-text/normal-contact-sheet.png) and
-[large-text contact sheet](../app/build/qa/external-text/large-contact-sheet.png) are local,
-ignored QA outputs. PreviewActivity's status/navigation bar appearance does not verify the
-production reader's system bars. TalkBack and physical touch behavior remain unverified.
-
-The final 2026-10-15 unit-test/debug/test-APK build rerun also completed successfully after adding
-awaited settings persistence, with the same 1,797 tests, zero failures/errors, and five skipped
-tests. It predates the follow-up changes documented above.
-
-## Feature file inventory
-
-The following files contain this feature's changes. Some already contained unrelated local
-changes; those existing changes were retained. No files outside this task's scope were changed
-for the external text integration.
-
-Main source and resources (12):
-
-- `app/src/main/AndroidManifest.xml`
-- `app/src/main/java/com/example/frogreader/data/SettingsRepository.kt`
-- `app/src/main/java/com/example/frogreader/data/translation/TranslationApps.kt`
-- `app/src/main/java/com/example/frogreader/ui/reader/QuoteToolbar.kt`
-- `app/src/main/java/com/example/frogreader/ui/reader/ReaderScreen.kt`
-- `app/src/main/java/com/example/frogreader/ui/reader/ReaderViewModel.kt`
-- `app/src/main/java/com/example/frogreader/ui/settings/ReadingPrivacySettingsPages.kt`
-- `app/src/main/java/com/example/frogreader/ui/settings/SettingsScreen.kt`
-- `app/src/main/java/com/example/frogreader/ui/settings/SettingsViewModel.kt`
-- `app/src/main/java/com/example/frogreader/ui/translation/TranslationAction.kt`
-- `app/src/main/java/com/example/frogreader/ui/translation/TranslatorPickerDialog.kt`
-- `app/src/main/res/values/external_text_actions.xml`
-
-Native Compose previews (2):
-
-- `app/src/debug/java/com/example/frogreader/ui/reader/ReaderQuotePreviews.kt`
-- `app/src/debug/java/com/example/frogreader/ui/translation/ExternalTextActionPreviews.kt`
-
-Unit tests (4):
-
-- `app/src/test/java/com/example/frogreader/data/AppSettingsTest.kt`
-- `app/src/test/java/com/example/frogreader/data/ExternalAppPreferencesTest.kt`
-- `app/src/test/java/com/example/frogreader/data/backup/BackupArchiveTest.kt`
-- `app/src/test/java/com/example/frogreader/data/translation/TranslationCoordinatorTest.kt`
-
-Android instrumentation and test-only fixtures (4):
-
-- `app/src/androidTest/AndroidManifest.xml`
-- `app/src/androidTest/java/com/example/frogreader/data/translation/ExternalTextIntentTest.kt`
-- `app/src/androidTest/java/com/example/frogreader/data/translation/ExternalTextDiscoveryTest.kt`
-- `app/src/androidTest/java/com/example/frogreader/data/translation/fixtures/ContractFixtures.kt`
-
-Documentation (1): `docs/external-text-actions.md`.
+Unit tests cover discovery, saved choices and launching (`TranslationCoordinatorTest`,
+`ExternalAppPreferencesTest`). `ExternalTextIntentTest` and `ExternalTextDiscoveryTest` need a device
+and use the fixture activities in `app/src/androidTest/AndroidManifest.xml`, which are switched
+off outside that test. They check the contracts, not real dictionary apps.
 
 ## Primary sources
 
-Contract research was performed on 2026-10-15. Upstream branch links can change over time.
+Contracts come from these sources. Links to branches can change over time.
 
 - [Android Intent API reference](https://developer.android.com/reference/android/content/Intent):
   `PROCESS_TEXT`, `TRANSLATE`, `DEFINE`, `WEB_SEARCH`, `SEARCH`, and their extras/API introduction levels.

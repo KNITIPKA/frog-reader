@@ -38,8 +38,5 @@ local.properties
 AGENTS.md
 CLAUDE.md
 
-# Local session notes and unpublished review evidence
-/docs/plans/epub-engine-next-session.md
-
 # Rebuildable Rust outputs; Cargo.lock is checked in for reproducible builds.
 /rust/target/

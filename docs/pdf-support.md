@@ -1,9 +1,10 @@
-# Native PDF support
+# PDF
 
-FrogReader uses Google's AndroidX PDF **1.0.0-beta01**, released August 26, 2026.
-The version was checked against the [official release notes](https://developer.android.com/jetpack/androidx/releases/pdf)
-and the published source jars/AAR metadata in [Google Maven](https://maven.google.com/web/index.html#androidx.pdf).
-On December 27, 2026 it was still the latest published version.
+PDF books are shown by Google's AndroidX PDF **1.0.0-beta01**
+([release notes](https://developer.android.com/jetpack/androidx/releases/pdf)), whose viewer module is
+forked in `pdf-viewer/`. What was changed there, and what to check when updating, is in
+[UPSTREAM.md](../pdf-viewer/UPSTREAM.md). Text, contents and annotations come from PDFium in a separate
+process.
 
 ## Application integration
 
@@ -18,17 +19,15 @@ fields remain readable as embedded metadata. Missing fields stay empty. Creation
 timestamps are retained as returned, never inferred to be a publication year. The original source
 filename without its extension is the fallback title, including password-protected imports.
 New imports do not extract XMP, custom Info keys, publisher, publication year, language, ISBN,
-series or translators. Previously stored values remain supported and are never migrated away.
-Library metadata and custom covers use the existing book-details editor and repository. PDF metadata edits update
-the library index only. Exporting or sharing the document always preserves its original bytes.
+series or translators. Library metadata and custom covers use the existing book-details editor and repository. PDF metadata edits update
+the library database only and never rewrite the file.
 Removing a cover persists a defaulted flag so a later open cannot undo that choice.
 
 The import preview, folder inspection, Reading Queue attachments and committed library all use
 the same extracted data. A reader Info button opens the shared book-details screen without
 counting that time as reading. Other embedded properties expand on the import preview and
-book-details screen; they persist in `library.json` and both backup modes through a defaulted
-`additionalMetadata` field. Replacing a PDF respects removed/custom covers and gives newly
-generated art a fresh cache key. Sharing/export still returns the original document bytes.
+book-details screen; they are stored with the book in the `additionalMetadata` field. Replacing a PDF respects removed/custom covers and gives newly
+generated art a fresh cache key.
 
 Metadata and covers reuse `PdfTextService` and its single PDFium document, opened through the
 transferred read-only descriptor. There is no second PDF parser, path reopen, file scanning,
@@ -40,7 +39,6 @@ finishes before cancellation can release its handles. Extraction failure leaves 
 with its filename. A failed cover render does not discard successfully extracted text metadata;
 a failed metadata read can still return the cover. Password entry remains in the reader.
 
-The on-disk models, backup format and defaulted fields are unchanged by this simplification.
 Reimport/attach keeps nonempty library metadata and user corrections. Existing additional keys
 are merged with the returned Info fields so a narrower extractor cannot erase old XMP/custom
 properties. Chosen and removed covers remain authoritative; automatic first-page art refreshes
@@ -49,17 +47,15 @@ only for changed source bytes. AndroidX PDF continues to own page viewing and in
 `ReaderScreen` dispatches PDF books to a separate engine surface. It reuses `ReaderColors`,
 reader bar surfaces/buttons, the selection toolbar's actions, external Search/Define/Translate
 coordinator, rules for earlier readings and last page. PDF controls offer contents, page navigation, bookmarks,
-saved quotes, notes, quote colours, search, brightness, keep-screen-on and the existing per-book
-page counter. Inapplicable reflowable typography and page-turn settings are hidden. Native
+saved quotes, notes, quote colours, search, brightness and keep-screen-on. Inapplicable reflowable typography and page-turn settings are hidden. Native
 pinch/scroll/selection gestures remain owned by AndroidX. Volume navigation follows the app
-preference. Fixed PDF page artwork and colours remain authored content in every app theme.
+preference.
 
-PDF settings reuse the reflowable reader's compact brightness control, segmented choices and
-grouped device switches. **Reader theme: Light / Beige / Midnight** changes the reader chrome and
-the canvas around the PDF. The choice is saved for that book. A book follows the app theme until
-one is chosen, and the PDF page artwork keeps its original colors. Brightness and reading mode
-come next, followed by the **Panels** section. The panel also exposes the existing app-wide
-volume-key navigation preference (down for next, up for previous) and keep-screen-on setting.
+PDF settings reuse the parts of the book reader's panel. **Reader theme** (Light, Beige, Dusk,
+Midnight) changes the bars, panels and canvas around the page. It is saved for that book
+(`pdfTheme`); until one is chosen the book follows the app. **Auto-invert pages** darkens the pages
+themselves in dark themes and keeps their colors recognizable; it applies to every PDF. Brightness,
+reading mode, volume keys and keep-screen-on follow.
 
 The PDF reader's Settings panel offers **Reading mode: Scroll / Pages**, saved independently for
 each book and applied immediately. Continuous vertical scrolling remains the default for existing and new PDF books. In
@@ -108,8 +104,8 @@ by path, length and modification time. If the worker fails, pages are measured o
 `PdfReaderViewModel` writes through the same `BookRepository`, `StatsRepository`, reading-session
 clock and retryable ordered writes as the existing reader. Only resumed, visible reading counts
 as reading time. Loading, reader sheets, selection, search, errors and looking through a finished document do not.
-PDF progress is debounced while moving and flushed on pause/disposal. Bookmarks, notes and
-highlights remain in `userdata.json`; viewport position remains in `progress.json`. The library
+PDF progress is debounced while moving and flushed on pause/disposal. Everything is in the library
+database, like for other books. The library
 and profile use physical PDF page numbers and typed destinations. Replacing different source bytes
 detaches obsolete anchors while retaining passage text, notes and colours.
 
@@ -119,10 +115,7 @@ and follow the shared `EarlierReading` rules; **Read again** or **Start over** s
 reading** does. Page completion is explicit;
 opening the last page alone does not mark a book finished.
 
-Backup archive structure stays unchanged. Its manifest version is now 3 because the new `PDF`
-enum cannot be decoded by older readers. This reader continues to restore earlier supported
-backup versions; new model fields have defaults. Personal PDF annotations and cover preferences
-round-trip through both full and data-only backups.
+Highlights, notes and cover choices are in both kinds of backup.
 
 ## Engine and API choice
 
@@ -216,10 +209,6 @@ The supplied 64-bit binaries support 16 KiB ELF alignment. The upstream artifact
 identify an exact Chromium PDFium revision; dependency upgrades should include a native
 security and compatibility review rather than assuming the binary tracks Chromium releases.
 
-`pdf-compose` requires compileSdk 37 and AGP 9.1.0 according to its AAR metadata. The other
-PDF artifacts require compileSdk 36 extension 19 or a later SDK, and AGP 8.9.1. FrogReader's
-compileSdk 37 and AGP 9.4.1 already meet these requirements.
-
 Encrypted files use the platform password APIs on supported systems. The older compatibility
 renderer cannot accept a password. A password error can also indicate unsupported encryption;
 it must not cause an endless automatic retry. Passwords are transient input, not book metadata.
@@ -241,7 +230,7 @@ passage keeps its color and only its note is written.
 Saved separates Highlights, Notes and Bookmarks, and shows passages on the same `QuoteCard` as books. Tapping any marked line with a note opens
 its note sheet; gaps between lines retain the ordinary reading gesture.
 
-Quote colours, notes and page rectangles remain in existing user data and backups. They also
+Quote colours, notes and page rectangles are in the library database and backups. They also
 become standard Highlight annotations in the library's actual PDF: `/NM` identifies the owned
 annotation, `/Contents` contains the note (or selected text), and quads and appearance streams
 preserve the marked lines. Export and Share use the updated stored PDF. The original file
@@ -296,13 +285,10 @@ API references: [`PdfView`](https://developer.android.com/reference/androidx/pdf
 [`PdfDocument`](https://developer.android.com/reference/androidx/pdf/PdfDocument),
 [`PdfViewerState`](https://developer.android.com/reference/kotlin/androidx/pdf/compose/PdfViewerState).
 
-Build and JVM tests verify integration logic, coordinate safety and lifecycle ownership. They
-do not establish physical-device rendering, gesture smoothness, selection handles, TalkBack or
-large-document performance; these require device validation.
+## Contents of a PDF
 
-## Embedded PDF contents — October 20, 2026
-
-The navigation panel has Contents, Pages, Bookmarks and Quotes tabs. Contents preserves the
+The Contents panel has **Chapters** and **Pages**; page pictures in Pages are not built yet. The Saved
+panel has **Highlights**, **Notes** and **Bookmarks**. Chapters preserves the
 document's preorder hierarchy, including grouping entries without a valid page destination.
 Only real in-range page targets are clickable. The current section is the closest preceding
 target page (last authored entry wins ties); opening the panel scrolls near it. Empty outlines
@@ -323,7 +309,7 @@ through `AtomicJsonFile`. Cache schema, existing content hash (or path when abse
 modification time are checked; no full-file hashing is added to reader startup. Changed source
 fingerprints discard late extraction results. Records are capped at 1 MiB and the global LRU at
 8 MiB / 128 records, counting backups and temporary files. Eviction or corruption causes lazy
-re-extraction. The library/user/progress stores and backup archive schema remain unchanged.
+re-extraction.
 
 PDFiumAndroidKt 2.0.3's convenience outline method recursively creates an unbounded full tree
 and stops after sixteen levels. Instead, the worker uses an iterative preorder walker with cycle
@@ -339,103 +325,13 @@ injection (`PdfiumCoreU` / `NativeFactory` / `NativeCoreContract`). Only the des
 value is captured inside the isolated process. Direct outline calls hold PDFium's same global
 blocking lock and the engine's native lifetime monitor; native pointers never cross Binder or
 enter stored models. This deliberately uses low-level library contracts intended for its own
-implementation and must be rechecked on dependency upgrades. There is no reflection, new JNI
-code, additional document within the worker session, new renderer or additional native binary. `pdfiumandroid-core:2.0.3`,
-already present at runtime, is now an explicit compile dependency for these contracts.
+implementation and must be rechecked on dependency upgrades. `pdfiumandroid-core:2.0.3` is an
+explicit compile dependency for these contracts.
 
-Verification: `./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
-:app:lintDebug -PlegacyReleaseSigning=true --max-workers=4` passed with Android Studio's JBR.
-There were 2,062 JVM tests (2,054 passed, 8 skipped), no test failures and no lint errors/fatal
-issues. Thirteen native Compose previews rendered cleanly and were visually inspected. Eleven
-PDF worker/import/text instrumentation tests passed on a physical Pixel 9a, including Unicode,
-groups, named/repeated targets, empty/deep/cyclic outlines, encrypted PDFs and unchanged source
-bytes. A separate Java-only instrumentation APK then verified the obfuscated release worker's
-outline through Binder (one passed test). The release is signed with the existing compatible
-legacy certificate and installed without clearing data. No emulator was used. This does not
-establish broad large-book performance, TalkBack or touch smoothness; those remain device QA
-tasks. Build logs, tests and previews are in `.artifacts/pdf-outline-ui/`; the independent release
-smoke harness is in `.artifacts/pdf-outline-release-smoke/`.
+## Continuous scrolling
 
-## Verification — October 18, 2026
-
-The final command completed successfully with Android Studio's JBR:
-
-```sh
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-  ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug
-```
-
-- 2,008 JVM tests: 2,000 passed, 8 skipped, no failures or errors.
-- Lint: no errors or fatal issues; 76 warnings remain.
-- Debug APK, instrumentation APK and optimized unsigned release APK built successfully.
-- An installable optimized release also uses the project's existing compatible signing setup:
-  `./gradlew :app:assembleRelease -PlegacyReleaseSigning=true` with the same JBR.
-- Eight native Layoutlib/Compose previews rendered with no reported problems and were visually
-  inspected: Light, Beige, Midnight, page navigation, bookmarks, quotes and settings, including
-  320 dp and large text. This validates the new panels rather than PDF rendering itself.
-- The merged manifest has minSdk 28, targetSdk 36 and compileSdk 37. Both PDF services are
-  isolated and non-exported; there is no Internet permission.
-- Device instrumentation tests cover sandbox rendering/reopening, platform and forced
-  compatibility text search/selection, Unicode text, cropped/rotated coordinates, image-only
-  pages, immutable source bytes, and long-press → FrogReader Copy → cleared selection. Their
-  APK compiles; runtime device validation remains separate from JVM/build verification. No
-  emulator was used.
-
-Reproducible preview configuration, results and APK checksums are in the local
-`.artifacts/pdf-support/` directory.
-
-### PDFium-only import follow-up — October 18, 2026
-
-Import now uses only the existing PDFium service. The former secondary parser, its positional
-channel adapter, parser-specific tests, optional-decoder R8 suppression and dependency-only
-licence assets were removed along with the secondary parser's transitive dependencies.
-
-- `./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug -PlegacyReleaseSigning=true --max-workers=4`
-  passed with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
-- 2,018 JVM tests: 2,010 passed, 8 skipped, no failures/errors.
-- Lint: no errors/fatal issues, 83 warnings and 2 hints.
-- Physical Pixel 9a: all eight import/native-backend tests passed. They cover Unicode Info,
-  Subject mapping, both PDF timestamps without a publication year, filename fallback through
-  commit/reload, red first-page art versus blue second-page art, bounded transport, source
-  immutability, text search/selection and cancellation/close. No emulator was used.
-- PDF metadata now travels in the existing service's bounded primitive response, then maps once
-  into shared `BookMetadata`. Existing repository, preview, library/details and reader Info flows
-  are retained. Existing library fields and old additional-property keys survive reimport/backup.
-- Release classpath and R8 mapping contain no former parser/FontBox/Bouncy Castle artifacts.
-  The APK contains none of their assets; all 24 native binaries match the baseline byte-for-byte.
-- APK v2 signature and 16 KiB ZIP alignment checks passed. The optimized release was installed
-  on the Pixel via `adb install -r` after testing, without clearing application data.
-- Same signed, optimized release configuration: 39,679,524 → 33,618,779 bytes;
-  reduced by 6,060,745 bytes (15.27%).
-
-Logs, baseline APK, hashes and size comparison are in `.artifacts/pdfium-import/`.
-
-
-### Single-page reading — October 21, 2026
-
-- Full JVM suite: 2,084 tests, 2,076 passed, 8 skipped, no failures/errors; the new setting,
-  page adapter and swipe recognizer contribute 21 focused JVM checks.
-- Debug, instrumentation and signed optimized Release builds passed. Lint has no Error/Fatal
-  issues. The final APK passes signature verification and 16 KiB ZIP alignment checks.
-- Three native settings previews (Light, Beige at 320 dp/1.5x text, and Midnight) rendered
-  without reported problems and were visually inspected.
-- Five new physical Pixel 9a cases passed in separate instrumentation runs: real source-page
-  rendering, default and compatibility search/selection, native swipe page replacement, and the
-  production surface's page boundaries, whole-sheet fit, mode switching, stored source positions,
-  restored position, page input and full-document text search. Fixtures use disposable PDF files
-  and isolated library/progress/statistics stores; no emulator was used.
-- TalkBack behavior, volume-button gestures, and animation/performance at scale were not
-  specifically measured by these new device cases.
-
-
-## Continuous-scroll rendering — October 27, 2026
-
-The reader now builds `pdf-viewer/`, a source fork of AndroidX PDF viewer beta01.
-Gradle dependency substitution replaces only `androidx.pdf:pdf-viewer`; the published
-Compose wrapper, core API and isolated document service remain unchanged. Source/AAR
-hashes, licensing, extraction details and upgrade checks are in `pdf-viewer/UPSTREAM.md`.
-The sources and resources are checked in; builds do not patch binaries or download code.
-There is no reflection, second rendering engine, screenshot overlay or book-specific path.
+Gradle replaces only `androidx.pdf:pdf-viewer` with the fork; the published Compose wrapper, core API
+and isolated document service are used as they are.
 
 Upstream starts rendering a new page only when it becomes visible. Its "nearly visible"
 state retains old data but does not pre-render an unseen neighbour. On image-heavy books,
@@ -494,8 +390,8 @@ errors retain the existing error path. No whole-book rasterization or unbounded 
 
 Regression coverage includes pure planning/memory-bound and queue promotion/cancellation tests,
 plus physical-device draw-frame sampling through the production reading surface with actual
-finger events away from the fast-scroll thumb. The supplied textbook is an optional external
-test fixture (`pdfScrollFixture` instrumentation argument), never committed to the repository.
+finger events away from the fast-scroll thumb. Any PDF can be given to them through the
+`pdfScrollFixture` instrumentation argument; books are never committed to the repository.
 
 The fast-scroll thumb reports being held: `FastScroller.isDragging` puts `state_pressed` on the
 thumb drawable, the hotspot is where the finger took it, and `FastScrollThumb.setRoom` gives the
@@ -515,7 +411,7 @@ bar, or at the bottom of the screen while the bars are hidden. Holding the thumb
 thumb does not slide when it is let go at the end of a book. Only the bar itself pulls its panel out: the space
 beside "Finish reading" above it belongs to the page and to the thumb.
 
-## Zoom detail and pinch recognition — October 30, 2026
+## Zoom and pinch
 
 `BitmapFetcher` separates continuous display zoom from raster resolution. Quarter-octave
 resolution levels provide 6–26% sampling headroom when selected; downward hysteresis keeps
@@ -523,11 +419,7 @@ small zoom movements and reversals on the same level. Full-page rasters are used
 the viewer's texture dimensions and 8,388,608-pixel limit. Larger pages use a sparse 320 px grid
 for request planning and bounded pan caching, rather than allocating metadata for the whole page.
 
-### Coherent viewport replacement — November 10, 2026
-
-The earlier implementation grouped only missing cells. Cached cells, separately completed
-edge strips, and retained cells from older resolutions could still appear together. Drawing a
-shared raster through per-cell fractional clips also needlessly exposed the grid during zoom.
+### Replacing the picture as a whole
 
 Visible refinement renders the **entire requested viewport** when the visible area lacks detail.
 It adds 20% coverage on each side when the tile-aligned result still fits one native allocation.
@@ -556,25 +448,20 @@ drawn separately and do not fade.
 
 Presentation retains at most the displayed snapshot, one fading predecessor (limited to 32 MiB),
 and the latest completed candidate; it does not retain a chain of boards or historical tile levels.
-The old retained-tile list has been removed. Offscreen-only cache allocations remain bounded to
+Offscreen-only cache allocations remain bounded to
 8 MiB per page, with shared bitmaps counted once. Visible/staged rasters, full-page bases, display
 snapshots, native renderer memory and graphics references awaiting collection are additional to
 that cache budget. Overscan is skipped for oversized viewports to avoid inflating their working
 set. Published bitmaps are released by dropping references, never recycled underneath drawing.
 Form/content changes and disposal clear presentation and pending work together.
 
-For context, MJ PDF's [pinch handler](https://gitlab.com/mudlej_android/mj_pdf_reader/-/blob/286277c6a85a4068cbbfbd18c93a742f0b2087ed/AndroidPdfViewer/android-pdf-viewer/src/main/java/com/github/barteksc/pdfviewer/DragPinchManager.java) and
-[page loader](https://gitlab.com/mudlej_android/mj_pdf_reader/-/blob/286277c6a85a4068cbbfbd18c93a742f0b2087ed/AndroidPdfViewer/android-pdf-viewer/src/main/java/com/github/barteksc/pdfviewer/PagesLoader.java) request a viewport snapshot during scaling, with a preload margin,
-and its cache retains prior snapshots. These informed the viewport-level approach; FrogReader's
-implementation stays within its AndroidX viewer and existing isolated document service.
-
-`DetailRenderAheadPolicy` still predicts a window up to 1.5 viewport heights ahead during enlarged
+`DetailRenderAheadPolicy` predicts a window up to 1.5 viewport heights ahead during enlarged
 scrolling, retaining a smaller reverse margin. The viewer maps this through actual page locations.
 At most eight speculative tiles are requested across the window, no more than four per page;
 they share the bounded pan cache. Pages outside that detail window keep budgeted base previews.
 
 The two-finger recognizer uses touch slop and the actual span ratio. It avoids Android's large
-minimum scaling span (27 mm on the test Pixel), which otherwise delays or prevents close-finger
+minimum scaling span (27 mm on a Pixel), which otherwise delays or prevents close-finger
 pinches. Adding/removing a pointer rebases the span without jumping; coincident fingers cannot
 produce invalid scale factors. Android's detector still owns the one-finger quick-scale shortcut.
 The tracker receives the complete event stream and returns to idle on release. Pages-mode drag
@@ -590,41 +477,21 @@ large-viewport publication, cancellation ownership, content invalidation and cac
 zoom, exercise whole-viewport fading, soften exposed snapshot edges, retain useful intermediate
 zoom results, and clear stale pixels on invalidation. Pure tests cover resolution hysteresis, queue priority and pinch
 math. `PdfZoomUiTest` exercises the production Compose/native surface in Scroll and Pages modes,
-including a delayed second finger, repeated pinch/reversal, and a supplied textbook via the
-`pdfZoomFixture` instrumentation argument. The local 151-page Focus textbook is an external test
-input only; neither it nor its rendered pages are included in source control.
+including a delayed second finger, repeated pinch/reversal, and any PDF given through the
+`pdfZoomFixture` instrumentation argument.
 
 `PdfZoomRenderBenchmarkTest` separately times clipped native calls on the supplied file.
 It is an optional diagnostic, not a device-speed-dependent CI assertion. The fast zoomed-scroll
 test samples drawn frames, checks for missing base content across page boundaries, and records
 the time to full detail after the final finger stop.
 
-The October 30 2x2 visible-batch version was reported to sharpen in conspicuous blocks despite
-passing the initial fast-scroll checks. The October 31 revision replaces those visible batches
-with viewport publication and gives current detail precedence over offscreen base preparation.
-`suppliedTextbookMeasuresPinchRefinementLatency` reports repeated physical pinches separately from
-the fast-scroll scenario; timings are diagnostics, not a substitute for visual validation.
+`suppliedTextbookMeasuresPinchRefinementLatency` reports how long a page stays soft after a pinch. Times are
+for comparison; the result has to be judged by eye.
 
 Retaining detail prevents a quality reset. It does not remove the finite cost of first rendering
 previously unseen content or a substantially higher zoom level on a complex PDF.
 
-November 10 verification used Android Studio's JBR:
-
-```sh
-./gradlew test :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :app:lintDebug --max-workers=4
-```
-
-The final command passed. App JVM tests: 2,166 (8 skipped); viewer JVM tests: 38;
-zero failures/errors. This includes 11 additional rendering regression tests. Debug, unsigned
-optimized Release and the instrumentation APK built successfully. App lint has no errors/fatal
-issues (101 warnings). An additional standalone `:pdf-viewer:lintDebug` run failed on the existing
-untranslated `match_status_searching_description` in the imported viewer resources; that resource
-was not changed. Logs are in `.artifacts/pdf-seamless-zoom/`. No emulator, ADB, device installation
-or physical PDF/pinch validation was performed. Native Skia pixel tests establish software drawing
-behavior; they do not establish GPU frame pacing or subjective smoothness on a phone.
-
-
-## PDF annotation native adapter — October 28, 2026
+## Native annotation adapter
 
 The adapter is built from `app/src/main/cpp/` with NDK 30.0.16248370 and CMake 3.22.1.
 It is plain C, uses no C++ runtime, and supports the same four ABIs as the existing PDFium
@@ -636,21 +503,3 @@ PDFium. A missing symbol is a recoverable write failure; there is no reflection 
 Unsaved note drafts include selected text, source-page rectangles, typed text and a stable save ID.
 They live outside renderer identity keys and survive recreation. A new ViewModel clears a stale
 in-flight marker after process death, and retrying the stable note ID cannot create duplicates.
-
-
-October 28 validation: debug and signed optimized release builds and lint passed. The JVM suites
-reported 2,120 tests, zero failures/errors and eight skipped. Fifteen native Compose previews
-were rendered and visually inspected. Physical Pixel 9a checks covered native selection, six
-actions, note editor keyboard, save/reopen/edit by passage tap, actual PDF generations, portable
-Unicode notes, crop boxes, all four rotations, foreign annotation retention, edit/color/delete,
-latest pending note in Share, and encrypted save/password preservation. A separate Python pypdf
-inspection checked the actual files and mapped their quad coordinates back to the selected lines.
-The background-queue tests block a writer while persisting newer note/color/progress updates,
-reject stale completions, batch rapid changes and flush latest data before sharing. This proves
-that annotation serialization is outside acknowledgement; it does not establish timing or frame
-smoothness for every large document. No emulator was used.
-
-The signed optimized release also passed a standalone Java/Binder smoke test on the Pixel.
-An independent pypdf read verified its actual Highlight, Unicode `/Contents` and appearance
-stream after R8. APK v2 signature and 16 KiB ZIP/ELF checks passed. Existing PDFium binaries
-match their pinned dependency byte-for-byte; the additional native adapter is 9–12 KiB per ABI.
