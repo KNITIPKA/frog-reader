@@ -100,9 +100,11 @@ format v4 SQLite backup restores work seamlessly. See
    `FrogReader-GitHub-<versionCode>-sdk<minSdk>.apk`. For example, a release with
    `versionCode=8` and `minSdk=28` uses `FrogReader-GitHub-8-sdk28.apk`.
    Verify that the APK contains `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
-   Installed apps look for exactly this name, so never publish without it. Add a copy
-   of the same file for people, such as `Frog-Reader-Beta-5.apk`.
-3. Generate `SHA256SUMS.txt` from both APKs and upload all three to the draft
+   Installed apps look for exactly this name, so never publish without it. Publish
+   only this APK: a renamed copy makes update managers such as Obtainium ask people
+   which file to install. Put the friendly name in the download link of the release
+   notes instead, such as `[Frog Reader Beta 5](<APK URL>)`.
+3. Generate `SHA256SUMS.txt` from the APK and upload both files to the draft
    release. Confirm GitHub's release asset API reports an `uploaded` asset with
    the same SHA-256 digest and byte count after publication. The updater uses
    the asset digest from the API and the APK's Android signing certificate.
